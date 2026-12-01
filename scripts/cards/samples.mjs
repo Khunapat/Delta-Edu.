@@ -30,6 +30,10 @@ export function samples() {
       actionable: [{ ...tasks[2], _note: '2 days late' }, { ...tasks[0], _note: 'in 4 days' }],
     }) },
     { id: 'mine', title: 'My tasks (1:1)', chat: 'direct', you: 'my tasks', messages: F.taskListMessage(open.slice(0, 3), today) },
+    { id: 'subtasks', title: 'Parent task and a subtask (1:1)', chat: 'direct', you: 'my tasks', messages: F.taskListMessage([
+      { ...tasks[0], _subDone: 1, _subTotal: 3 },
+      { ...tasks[4], id: 'a6', title: 'Thermo I lesson 1 worked examples', stream: 'Uni', parent: 'a1', _parentTitle: tasks[0].title },
+    ], today) },
     { id: 'done', title: 'Done (1:1)', chat: 'direct', you: 'thermo slides done', messages: [
       F.resultMessage({ kind: 'done', task: { ...tasks[0], status: 'done' }, today, headline: 'Nice work! 🎉', note: 'The group will see it as a ✓', noteColor: '#5F6B5B', buttons: [F.say('My tasks', 'my tasks')] }),
     ] },

@@ -322,6 +322,25 @@ export function meetingMessage(m, today, { saved = false } = {}) {
 }
 
 // ---- tasks (like the kanban .tcard) -------------------------------------
+const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
+/** "↳ part of <parent>" and "Subtasks 2/3 done" (from team.tasks(): _parentTitle, _subDone, _subTotal). */
+export function familyText(task) {
+  return {
+    parent: task?._parentTitle ? `↳ part of ${clip(task._parentTitle, 60)}` : '',
+    subs: task?._subTotal ? `Subtasks ${task._subDone || 0}/${task._subTotal} done` : '',
+  };
+}
+function familyLines(task, { size = 'xxs' } = {}) {
+  const f = familyText(task);
+  return [
+    f.parent ? t(f.parent, { size, color: C.muted, margin: 'xs' }) : null,
+    f.subs ? box('horizontal', [
+      t(f.subs, { size, color: C.muted, flex: 0, wrap: false }),
+      box('vertical', [bar((100 * (task._subDone || 0)) / task._subTotal, C.done, { height: '4px' })], { flex: 1, margin: 'md', justifyContent: 'center' }),
+    ], { margin: 'xs', alignItems: 'center' }) : null,
+  ];
+}
+
 export function taskBubble(task, today, { actions = true, note } = {}) {
   const due = dueLabel(task.due, today, task.status);
   const footer = [];
@@ -341,6 +360,7 @@ export function taskBubble(task, today, { actions = true, note } = {}) {
       tags(streamTag(task.stream), tag(STATUS_LABEL[task.status], task.status), due.late ? tag('Overdue', 'overdue') : null),
       note ? t(note, { size: 'xs', color: C.warn, weight: 'bold', margin: 'md' }) : null,
       t(task.title, { weight: 'bold', size: 'md', margin: note ? 'xs' : 'md' }),
+      ...familyLines(task),
       task.status === 'blocked' && task.blocker ? box('horizontal', [t('🚧', { size: 'xs', flex: 0 }), t(task.blocker, { size: 'xs', color: C.blocked, margin: 'sm' })], { margin: 'xs' }) : null,
       box('horizontal', [dueChip(task.due, today, task.status), filler(), avatarStack(ownersOf(task), 24, C.panel2)], { margin: 'lg', alignItems: 'center' }),
     ],
@@ -439,7 +459,8 @@ function taskLine(x, today) {
     box('vertical', [filler()], { width: '4px', backgroundColor: streamColor(x.stream), cornerRadius: 'xxl', flex: 0 }),
     box('vertical', [
       t(x.title, { size: 'sm', weight: 'bold' }),
-      t(`${x.stream || 'Both'} · ${d.text}`, { size: 'xxs', color: d.late ? C.warn : C.muted }),
+      t([x.stream || 'Both', d.text, familyText(x).subs].filter(Boolean).join(' · '), { size: 'xxs', color: d.late ? C.warn : C.muted }),
+      familyText(x).parent ? t(familyText(x).parent, { size: 'xxs', color: C.muted }) : null,
     ], { flex: 1, margin: 'md' }),
   ], { margin: 'md' });
 }
@@ -560,6 +581,7 @@ export function resultMessage({ kind, task, today, note, noteColor, headline, bu
       box('horizontal', [chip(kind), filler()]),
       headline ? t(headline, { size: 'xs', color: C.muted, margin: 'md' }) : null,
       t(task.title, { weight: 'bold', size: 'lg', margin: headline ? 'xs' : 'md' }),
+      ...familyLines(task),
       note ? t(note, { size: 'sm', color: noteColor || k.color, margin: 'sm' }) : null,
       box('horizontal', [
         streamTag(task.stream), dueChip(task.due, today, kind === 'done' || kind === 'already' ? 'done' : task.status),

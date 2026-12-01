@@ -81,15 +81,22 @@ export class Team {
   }
 
   // ---- tasks ----
+  /**
+   * Every task. `parent` is the parent task's id ('' when none, or when that task was
+   * deleted). Cards read the computed `_parentTitle`, `_subDone` and `_subTotal`
+   * (not Sheet columns), so no extra Sheet reads are needed per task.
+   */
   async tasks() {
-    return (await this.db.all('Tasks')).filter((t) => t.id && t.title).map((t) => ({
+    const list = (await this.db.all('Tasks')).filter((t) => t.id && t.title).map((t) => ({
       ...t,
       status: STATUSES.includes(t.status) ? t.status : 'todo',
       priority: PRIORITIES.includes(t.priority) ? t.priority : 'med',
       due: normalizeDate(t.due),
       start: normalizeDate(t.start),
       stream: t.stream || DEFAULT_BRAND,
+      parent: String(t.parent || '').trim(),
     }));
+    return withFamily(list);
   }
   async task(id) { return (await this.tasks()).find((t) => t.id === id) || null; }
   async openTasksOf(nickname) {
@@ -143,6 +150,23 @@ export class Team {
       ...m, date: normalizeDate(m.date), done: /^(yes|true|1|done|✓)$/i.test(m.done),
     }));
   }
+}
+
+/** Clear parents that don't exist (or point at the task itself); add parent title and subtask counts. */
+export function withFamily(tasks) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  for (const t of tasks) if (t.parent && (t.parent === t.id || !byId.has(t.parent))) t.parent = '';
+  const kids = new Map();
+  for (const t of tasks) if (t.parent) kids.set(t.parent, [...(kids.get(t.parent) || []), t]);
+  return tasks.map((t) => {
+    const subs = kids.get(t.id) || [];
+    return {
+      ...t,
+      _parentTitle: t.parent ? byId.get(t.parent).title : '',
+      _subTotal: subs.length,
+      _subDone: subs.filter((x) => x.status === 'done').length,
+    };
+  });
 }
 
 export function byDue(a, b) {

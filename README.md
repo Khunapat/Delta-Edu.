@@ -129,8 +129,11 @@ The bot creates these tabs on first start (an empty Sheet is fine):
   `TEAM_SEED`, written `Nick/alias:role`, e.g. `Best:founder, Jai:admin, Kiak:tutor, Pure`.
   To re-link someone (new phone or account), clear their `line_user_id`.
 - **Tasks**: `title, owner, stream (the brand tag: Uni / LITE / Both), status,
-  priority, start, due, blocker, …`. You can edit rows by hand: keep `status` to
+  priority, start, due, blocker, …, parent`. You can edit rows by hand: keep `status` to
   todo / doing / blocked / done, and dates as `2026-11-20` or `20/11/2026`.
+  `parent` (last column, added to older Sheets automatically) is the `id` of the task
+  this one is a subtask of; empty = no parent. A parent id that no longer exists
+  counts as none.
 - **Milestones**: `title, date, stream, done`.
 - **Board**: everything else the board keeps (classes, decisions, meetings, notes,
   pay ladder, feedback form settings), one row per item. Leave it alone.
@@ -189,6 +192,12 @@ LITE gold) and font (Nunito). Pages:
   this week, open decisions, team, task progress donut, risks, milestones.
 - **Brands**: one card per brand (Uni, LITE, Both) with progress and classes.
 - **Tasks**: summary tiles, brand/owner filters, kanban (drag, ✓, bulk select).
+  Subtasks: pick a **parent** when creating or editing a task, and add or pick
+  subtasks from the parent's edit view. The server refuses a task as its own parent,
+  a loop (a parent that is already one of the task's subtasks) or a parent that
+  doesn't exist. Deleting a parent keeps its subtasks as normal tasks. In LINE a
+  subtask's card says "↳ part of …" and a parent's card "Subtasks 2/3 done" (also in
+  the 08:00 DM); the AI sees "title (part of X)".
 - **Classes**: schedule, tutor pay calculator, pay ladder.
 - **Timeline**: calendar (tasks, milestones, classes) or timeline bars.
 - **Decisions** (open / agreed / dropped), **Meetings**, **Notes** (private team

@@ -1,6 +1,7 @@
 // The web board's data, kept in the team Sheet so the bot and the board share it.
 //
-//   tasks/<id>       <-> Tasks tab       (same rows the bot reads and writes)
+//   tasks/<id>       <-> Tasks tab       (same rows the bot reads and writes;
+//                                        `parent` = id of the parent task, '' = none)
 //   milestones/<id>  <-> Milestones tab
 //   anything else    <-> Board tab       (one row per document: path, JSON in parts)
 //
@@ -10,12 +11,13 @@
 
 import { createHash } from 'node:crypto';
 import { normalizeDate } from '../dates.js';
+import { withLock } from '../lock.js';
 
 const PART = 45000;                 // a Sheet cell holds 50,000 characters
 const MAX_DOC = 900_000;            // one document (e.g. an imported table) at most ~0.9 MB
 const PATH = /^[A-Za-z][A-Za-z0-9_-]{0,40}\/[A-Za-z0-9_-]{1,80}$/;
 
-const TASK_COLS = ['title', 'owner', 'stream', 'status', 'priority', 'start', 'due', 'blocker', 'notify', 'created', 'updated'];
+const TASK_COLS = ['title', 'owner', 'stream', 'status', 'priority', 'start', 'due', 'blocker', 'notify', 'created', 'updated', 'parent'];
 const MS_COLS = ['title', 'date', 'stream', 'done', 'updated'];
 const STATUSES = new Set(['todo', 'doing', 'blocked', 'done']);
 const PRIOS = new Set(['high', 'med', 'low']);
@@ -35,6 +37,7 @@ export function taskToDoc(row) {
     status: STATUSES.has(row.status) ? row.status : 'todo', priority: PRIOS.has(row.priority) ? row.priority : 'med',
     start: normalizeDate(row.start), due: normalizeDate(row.due), blocker: row.blocker || '',
     notify: row.notify === '' ? false : yes(row.notify), created: row.created || '', updated: row.updated || '',
+    parent: str(row.parent),
   };
 }
 
@@ -48,6 +51,7 @@ export function docToTaskCols(doc) {
     status: STATUSES.has(doc.status) ? doc.status : 'todo', priority: PRIOS.has(doc.priority) ? doc.priority : 'med',
     start: normalizeDate(doc.start), due: normalizeDate(doc.due), blocker: str(doc.blocker).slice(0, 300),
     notify: doc.notify === false ? 'no' : 'yes', created: str(doc.created), updated: str(doc.updated) || new Date().toISOString(),
+    parent: str(doc.parent),
     extra: Object.keys(extra).length ? JSON.stringify(extra) : '',
   };
 }
@@ -70,6 +74,7 @@ export class BoardStore {
     this.db = db;
     this.team = team;
     this.now = now;
+    this.locks = new Map();
   }
 
   /** Every document the board shows: { docs: { path: data }, etag }. */
@@ -78,7 +83,13 @@ export class BoardStore {
       this.db.all('Tasks'), this.db.all('Milestones'), this.db.all('Board'), this.team.members(),
     ]);
     const docs = {};
-    for (const r of tasks) if (r.id && r.title) docs[`tasks/${r.id}`] = taskToDoc(r);
+    const ids = new Set(tasks.filter((r) => r.id && r.title).map((r) => r.id));
+    for (const r of tasks) {
+      if (!r.id || !r.title) continue;
+      const doc = taskToDoc(r);
+      if (doc.parent && (doc.parent === r.id || !ids.has(doc.parent))) doc.parent = ''; // deleted parent = no parent
+      docs[`tasks/${r.id}`] = doc;
+    }
     for (const r of ms) if (r.id && r.title) docs[`milestones/${r.id}`] = msToDoc(r);
     const parts = new Map();
     for (const r of board) {
@@ -116,6 +127,20 @@ export class BoardStore {
     return out.join(', ');
   }
 
+  /** A subtask's parent must exist, must not be the task itself, and must not sit under the task (no loops). */
+  async checkParent(id, parent) {
+    if (parent === id) throw httpError(400, "A task can't be its own parent");
+    const rows = (await this.db.all('Tasks', { fresh: true })).filter((r) => r.id && r.title);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    if (!byId.has(parent)) throw httpError(400, 'That parent task no longer exists');
+    // Walk up from the new parent: reaching this task means the parent is one of its subtasks.
+    const seen = new Set();
+    for (let cur = parent; cur && byId.has(cur) && !seen.has(cur); cur = str(byId.get(cur).parent)) {
+      if (cur === id) throw httpError(400, `"${byId.get(parent).title}" is already a subtask of this task, so it can't be its parent`);
+      seen.add(cur);
+    }
+  }
+
   async get(path) {
     return (await this.snapshot()).docs[path] ?? null;
   }
@@ -130,6 +155,13 @@ export class BoardStore {
     if (op !== 'delete' && (typeof data !== 'object' || data === null || Array.isArray(data))) throw httpError(400, 'bad data');
     const [coll, id] = path.split('/');
     if (coll === 'members') throw httpError(403, 'The team list comes from the Members tab in the Sheet');
+    // Task writes run one at a time, so the parent check and the row update see no other
+    // task write in between (two opposite parent links can't both pass and make a loop).
+    if (coll === 'tasks') return withLock(this.locks, 'tasks-write', () => this.applyWrite(op, path, coll, id, data, by));
+    return this.applyWrite(op, path, coll, id, data, by);
+  }
+
+  async applyWrite(op, path, coll, id, data, by) {
     const before = await this.get(path);
     if (op === 'update' && !before) throw httpError(404, 'not found');
     const after = op === 'delete' ? null : op === 'update' ? deepMerge(before, data) : { ...data };
@@ -141,6 +173,7 @@ export class BoardStore {
         const cols = docToTaskCols(after);
         cols.owner = await this.ownerNicknames(cols.owner);
         if (!cols.title) throw httpError(400, 'task needs a title');
+        if (cols.parent && cols.parent !== (before?.parent || '')) await this.checkParent(id, cols.parent);
         if (before) {
           // Through Team so the bot's rules apply (done_at, reminders reset when the date moves).
           await this.team.updateTask(id, cols);

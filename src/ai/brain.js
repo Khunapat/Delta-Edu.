@@ -93,8 +93,8 @@ export function contextBlock({ today, sender, members, mentioned = [], streams, 
   }
   const open = tasks.filter((t) => t.status !== 'done').slice(0, 80);
   const done = tasks.filter((t) => t.status === 'done').slice(-20);
-  lines.push('DATA tasks (title | owner | brand | status | due | blocker):');
-  lines.push([...open, ...done].map((t) => `${t.title} | ${ownersOf(t).join('+') || '-'} | ${t.stream} | ${t.status} | ${t.due || '-'} | ${t.blocker || ''}`).join('\n') || '(none)');
+  lines.push('DATA tasks (title | owner | brand | status | due | blocker); "(part of X)" = a subtask of task X:');
+  lines.push([...open, ...done].map((t) => `${t.title}${t._parentTitle ? ` (part of ${t._parentTitle})` : ''} | ${ownersOf(t).join('+') || '-'} | ${t.stream} | ${t.status} | ${t.due || '-'} | ${t.blocker || ''}`).join('\n') || '(none)');
   if (knowledge) lines.push('KNOWLEDGE (δelta Edu. basics, classes, decisions and team notes from the board; may be incomplete):', knowledge);
   lines.push('DATA milestones (title | date | done):');
   lines.push(milestones.map((m) => `${m.title} | ${m.date || '-'} | ${m.done ? 'yes' : 'no'}`).join('\n') || '(none)');

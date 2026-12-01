@@ -16,7 +16,9 @@ export const SCHEMA = {
   Members: ['nickname', 'aliases', 'role', 'line_user_id', 'linked_at', 'email', 'phone', 'line_id'],
   // Same field names as the team board (title, owner, stream, status, ...).
   Tasks: ['id', 'title', 'owner', 'stream', 'status', 'priority', 'start', 'due', 'blocker', 'notify',
-    'created', 'updated', 'created_by', 'done_at', 'source', 'reminded', 'overdue_tagged', 'extra'],
+    'created', 'updated', 'created_by', 'done_at', 'source', 'reminded', 'overdue_tagged', 'extra',
+    // parent = id of the task this one is a subtask of ('' = none). Added last so older Sheets get it appended.
+    'parent'],
   Milestones: ['id', 'title', 'date', 'stream', 'done', 'updated', 'extra'],
   // Everything else the web board keeps (contacts, interviews, orders, canvas, settings...):
   // one row per document, JSON split into parts when it is long.

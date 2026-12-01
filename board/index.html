@@ -479,6 +479,52 @@ details.past > .cls-list{margin-top:10px}
 .err-line{font-size:12.5px;color:var(--blocked);font-weight:700;overflow-wrap:anywhere}
 .person .r{font-size:11.5px;color:var(--muted);font-weight:600;display:block}
 
+/* subtasks and parents */
+.pchip{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;justify-self:start;font-size:11.5px;font-weight:700;color:var(--muted);
+  background:transparent;border:0;padding:0;text-align:left;line-height:1.3}
+.pchip::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+.pchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+button.pchip{cursor:pointer}
+button.pchip:hover{color:var(--accent)}
+button.pchip:hover span{text-decoration:underline}
+.tcard .meta .mr{display:inline-flex;align-items:center;gap:6px;flex:none}
+.tag.subc{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.tag.subc.all{background:var(--done-soft);color:var(--done);border-color:transparent}
+.tpick{position:relative}
+.tpick-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;list-style:none;margin:0;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 10px 28px rgba(0,0,0,.18);max-height:280px;overflow:auto;display:grid;gap:2px}
+.tpick-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;min-width:0}
+.tpick-row .tt{flex:1;min-width:0;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpick-row.hi,.tpick-row:hover{background:var(--accent-soft)}
+.tpick-note{padding:6px 10px;font-size:12px;color:var(--muted)}
+.psel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px;min-width:0}
+.psel .pchip{font-size:13px;color:var(--ink);flex:0 1 auto}
+.qbtn.x{width:24px;height:24px;font-size:13px}
+.qbtn.x:hover{border-color:var(--blocked);color:var(--blocked)}
+.subs{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.subs-head{display:flex;align-items:center;gap:10px}
+.subs-head h3{font-size:14px}
+.subs-head .num{font-size:12.5px;color:var(--muted);font-weight:600}
+.sbar{height:5px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);overflow:hidden}
+.sbar i{display:block;height:100%;background:var(--done);border-radius:999px;transition:width .3s}
+.sublist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.subrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);min-width:0}
+.subrow .subt{flex:1;min-width:0;border:0;background:transparent;padding:2px 0;text-align:left;font-weight:600;font-size:13.5px;overflow-wrap:anywhere;cursor:pointer}
+.subrow .subt:hover{color:var(--accent);text-decoration:underline}
+.subrow.done .subt{text-decoration:line-through;color:var(--muted)}
+.subrow .qbtn{flex:none}
+.sub-add{display:grid;gap:8px;padding:10px;border:1px dashed var(--line);border-radius:12px}
+.sub-add .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sub-add .row input[type=text]{flex:1 1 180px;min-width:0}
+.sub-add .row select{flex:0 1 150px;min-width:0}
+.sub-add input,.sub-add select,.psel + .tpick input,.tpick input{border:1px solid var(--line);background:var(--panel-2);border-radius:10px;padding:9px 11px;width:100%}
+.sub-add .row input[type=text]{width:auto}
+.sub-add .row select{width:auto}
+.sub-add .lbl{font-size:12px;color:var(--muted);font-weight:600}
+@media (max-width:860px),(pointer:coarse){.sub-add .tpick-list{position:static;margin-top:4px}} /* in flow: pushes the create row down, never covers it */
+@media (max-width:560px){.subrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"chk tt tt x" ". st tag .";row-gap:4px}
+  .subrow .check{grid-area:chk}.subrow .subt{grid-area:tt}.subrow .stack{grid-area:st;justify-self:start}.subrow > .tag{grid-area:tag;justify-self:end}.subrow .x{grid-area:x}}
+
 @media (max-width:1180px){
   .span3{grid-column:1/-1}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -884,8 +930,35 @@ details.past > .cls-list{margin-top:10px}
     return { id, title: str(d.title)||"Untitled task", stream: cleanStream(d.stream), owner: str(d.owner)||"Unassigned",
       status: STATUS[d.status] ? d.status : "todo", due: isDate(str(d.due)) ? str(d.due) : "",
       priority: PRIO[d.priority] ? d.priority : "med", blocker: str(d.blocker),
-      start: isDate(str(d.start)) ? str(d.start) : "", notify: d.notify !== false, updated: str(d.updated) };
+      start: isDate(str(d.start)) ? str(d.start) : "", notify: d.notify !== false, updated: str(d.updated), created: str(d.created),
+      parent: str(d.parent) };
   }
+  // ---- parents and subtasks: a task's parent is another task's id; a missing (deleted) parent counts as none ----
+  let tmapOf = null, tmap = new Map(), kidsMap = new Map();
+  function taskMap(){
+    if (tmapOf !== state.tasks){
+      tmapOf = state.tasks; tmap = new Map(state.tasks.map(t=>[t.id,t])); kidsMap = new Map();
+      state.tasks.forEach(t => { if (t.parent && t.parent !== t.id && tmap.has(t.parent)){ if (!kidsMap.has(t.parent)) kidsMap.set(t.parent, []); kidsMap.get(t.parent).push(t); } });
+    }
+    return tmap;
+  }
+  const parentOf = (t) => { const p = t && t.parent ? taskMap().get(t.parent) : null; return p && p.id !== t.id ? p : null; };
+  const childrenOf = (id) => { taskMap(); return (kidsMap.get(id) || []).filter(x => x.parent === id); };
+  /** Every task below this one (children, their children, …). */
+  function descendantIds(id){
+    const out = new Set(), q = [id];
+    while (q.length){ const c = q.shift(); for (const k of childrenOf(c)) if (k.id !== id && !out.has(k.id)){ out.add(k.id); q.push(k.id); } }
+    return out;
+  }
+  /** Every task above this one (parent, its parent, …). */
+  function ancestorIds(id){
+    const out = new Set(); let t = taskMap().get(id);
+    while (t){ const p = parentOf(t); if (!p || p.id === id || out.has(p.id)) break; out.add(p.id); t = p; }
+    return out;
+  }
+  /** How many tasks would lose their parent if these were deleted (the ones not deleted with them). */
+  function orphanCount(ids){ const g = new Set(ids); let n = 0; g.forEach(id => childrenOf(id).forEach(c => { if (!g.has(c.id)) n++; })); return n; }
+  const subWord = (n) => n === 1 ? "subtask" : "subtasks";
   const ownersOf = (t) => { const a = t.owner.split(/\s*,\s*/).map(x=>x.trim()).filter(x=>x && !/^unassigned$/i.test(x)); return a.length ? a : ["Unassigned"]; };
   const hasOwner = (t, o) => ownersOf(t).some(x => x.toLowerCase() === o.toLowerCase());
   function cleanMs(id,d){ return { id, title: str(d.title)||"Milestone", date: isDate(str(d.date)) ? str(d.date) : "", stream: cleanStream(d.stream), done: d.done===true || d.done==="yes" || d.done==="true" }; }
@@ -917,6 +990,21 @@ details.past > .cls-list{margin-top:10px}
     return "var("+SV[(i<0?0:i+2)%SV.length]+")";
   }
   const btag = (name) => h("span",{class:"btag",style:"--c:"+streamColor(name)}, name);
+  /** "↳ Parent title" above a subtask's title; a button that opens the parent unless the card is in select mode. */
+  function parentChip(t, clickable){
+    const p = parentOf(t); if (!p) return null;
+    const label = "Subtask of "+p.title;
+    return clickable
+      ? h("button",{type:"button",class:"pchip",style:"--c:"+streamColor(p.stream),title:"Open parent: "+p.title,"aria-label":"Open parent task: "+p.title,
+          onclick:(e)=>{ e.stopPropagation(); openTaskDialog(p); }}, h("span",null,"↳ "+p.title))
+      : h("span",{class:"pchip",style:"--c:"+streamColor(p.stream),title:label}, h("span",null,"↳ "+p.title));
+  }
+  /** "☑ 2/3" on a parent: its subtasks done out of all. */
+  function subCountChip(t){
+    const kids = childrenOf(t.id); if (!kids.length) return null;
+    const d = kids.filter(k=>k.status==="done").length;
+    return h("span",{class:"tag subc num"+(d===kids.length?" all":""),title:d+" of "+kids.length+" "+subWord(kids.length)+" done"}, "☑ "+d+"/"+kids.length);
+  }
   /** Team names for every people picker: the read-only members/ docs; task owners and tutors only as a fallback. */
   function people(){
     const set = new Set(state.members.map(m=>m.nickname).filter(Boolean));
@@ -1157,7 +1245,7 @@ details.past > .cls-list{margin-top:10px}
       const n = daysBetween(today,t.due);
       list.append(h("li",{class:"li click",onclick:()=>openTaskDialog(t)},
         h("span",{class:"ico"}, h("i",{style:"background:"+streamColor(t.stream)})),
-        h("div",{style:"min-width:0"}, h("div",{class:"t wrap-any"}, t.title), h("div",{class:"d"+(n<0?" late":"")}, n<0 ? relDays(n) : "Due "+fmtDate(t.due)+" · "+relDays(n))),
+        h("div",{style:"min-width:0;display:grid"}, parentChip(t, true), h("div",{class:"t wrap-any"}, t.title), h("div",{class:"d"+(n<0?" late":"")}, n<0 ? relDays(n) : "Due "+fmtDate(t.due)+" · "+relDays(n))),
         null));
     });
   }
@@ -1333,12 +1421,14 @@ details.past > .cls-list{margin-top:10px}
             h("button",{type:"button",class:"qbtn del",title:"Delete task","aria-label":"Delete "+t.title,
               onclick:(e)=>{ e.stopPropagation(); state.confirmDel = t.id; render(); }}, "🗑")),
           h("div",{class:"tags"}, selMode ? h("span",{class:"sel-dot"}, isSel ? "✓" : "") : null, btag(t.stream), h("span",{class:"tag "+t.priority}, PRIO[t.priority])),
+          parentChip(t, !selMode),
           h("div",{class:"tt wrap-any"}, t.title),
           t.status==="blocked" && t.blocker ? h("div",{class:"blk wrap-any"}, t.blocker) : null,
           t.start && t.due ? h("div",{class:"period num"}, fmtDate(t.start)+" → "+fmtDate(t.due)+" · "+(daysBetween(t.start,t.due)+1)+" days",
             t.status!=="done" && !late ? h("span",{class:"left"}, " · "+(daysBetween(today,t.due))+" left") : null) : null,
-          h("div",{class:"meta"}, h("span",{class:late?"late":""}, t.due ? (late ? fmtDate(t.due)+" · late" : "Due "+fmtDate(t.due)) : "No due date"), h("span",{class:"stack"}, ownersOf(t).map(o=>avatar(o,true)))),
-          state.confirmDel === t.id ? h("div",{class:"confirm",onclick:(e)=>e.stopPropagation()}, "Delete this task?",
+          h("div",{class:"meta"}, h("span",{class:late?"late":""}, t.due ? (late ? fmtDate(t.due)+" · late" : "Due "+fmtDate(t.due)) : "No due date"),
+            h("span",{class:"mr"}, subCountChip(t), h("span",{class:"stack"}, ownersOf(t).map(o=>avatar(o,true))))),
+          state.confirmDel === t.id ? h("div",{class:"confirm",onclick:(e)=>e.stopPropagation()}, "Delete this task?"+(orphanCount([t.id]) ? " Its "+orphanCount([t.id])+" "+subWord(orphanCount([t.id]))+" will stay as normal tasks." : ""),
             h("button",{type:"button",class:"btn danger",onclick:async(e)=>{ e.stopPropagation(); state.confirmDel = null; await deleteTasks([t.id]); }}, "Delete"),
             h("button",{type:"button",class:"btn",onclick:(e)=>{ e.stopPropagation(); state.confirmDel = null; render(); }}, "Keep")) : null);
         const activate = () => { if (selMode){ isSel ? state.sel.delete(t.id) : state.sel.add(t.id); render(); } else openTaskDialog(t); };
@@ -1369,7 +1459,8 @@ details.past > .cls-list{margin-top:10px}
     if (!state.sel.size) state.bulkConfirm = false;
     $("bulk-count").textContent = state.sel.size+" selected";
     $("bulk-done").disabled = $("bulk-del").disabled = !state.sel.size;
-    $("bulk-del").textContent = state.bulkConfirm ? "Confirm delete "+state.sel.size+"?" : "Delete";
+    const orph = state.bulkConfirm ? orphanCount([...state.sel]) : 0;
+    $("bulk-del").textContent = state.bulkConfirm ? "Confirm delete "+state.sel.size+"?"+(orph ? " ("+orph+" "+subWord(orph)+" "+(orph === 1 ? "stays" : "stay")+")" : "") : "Delete";
   }
   /** After a failed save: client.js restores the document and redraws, which replaces the task objects.
       Only if no fresh copy arrived (the same object is still in state.tasks) put the old status back here. */
@@ -1411,11 +1502,23 @@ details.past > .cls-list{margin-top:10px}
     const ok = await write(()=>state.db.doc('tasks/'+t.id).update({status:next, updated:stamp()}), next==="done" ? "Marked done: "+t.title : "Reopened: "+t.title);
     if (!ok) undoIfStale(t, prev);
   }
+  /** Deletes tasks. Their subtasks stay as normal tasks: each one's parent is cleared first. */
   async function deleteTasks(ids){
-    let n = 0;
-    for (const id of ids){ const ok = await write(()=>state.db.doc('tasks/'+id).delete()); if (!ok) break; n++; state.sel.delete(id); }
-    if (n) toast(n === 1 ? "Task deleted" : n+" tasks deleted");
+    const gone = new Set(ids);
+    let n = 0, freed = 0, failed = false;
+    for (const id of ids){
+      for (const c of childrenOf(id)){
+        if (gone.has(c.id)) continue;
+        const ok = await write(()=>state.db.doc('tasks/'+c.id).update({parent:"", updated:stamp()}));
+        if (!ok){ failed = true; break; }
+        c.parent = ""; freed++;
+      }
+      if (failed) break;
+      const ok = await write(()=>state.db.doc('tasks/'+id).delete()); if (!ok) break; n++; state.sel.delete(id);
+    }
+    if (n) toast((n === 1 ? "Task deleted" : n+" tasks deleted")+(freed ? " · "+freed+" "+subWord(freed)+" kept as normal tasks" : ""));
     render();
+    return n > 0;
   }
   async function markDone(ids){
     let n = 0;
@@ -1694,7 +1797,9 @@ details.past > .cls-list{margin-top:10px}
       const lt = svg("text",{x:20,y:L.y+L.h/2+4,class:"lane-label"}); lt.textContent = L.ln.length>16 ? L.ln.slice(0,15)+"…" : L.ln; s.append(lt);
       L.its.forEach(it => {
         const yy = L.y + pad/2 + it.lane*rowH;
-        const g = svg("g",{class:"tl-item",tabindex:"0",role:"button","aria-label":itemTip(it,today),"data-tip":itemTip(it,today)});
+        const par = it.kind === "task" ? parentOf(it.t) : null;
+        const tipText = itemTip(it,today)+(par ? " · subtask of "+par.title : "");
+        const g = svg("g",{class:"tl-item",tabindex:"0",role:"button","aria-label":tipText,"data-tip":tipText});
         g.addEventListener("click", ()=>openItem(it));
         g.addEventListener("keydown", (e)=>{ if (e.key==="Enter"||e.key===" "){ e.preventDefault(); openItem(it); } });
         if (it.kind === "ms"){
@@ -1868,12 +1973,14 @@ details.past > .cls-list{margin-top:10px}
     closeModal();
     const saveBtn = onSave ? h("button",{class:"btn primary",type:"submit"}, opts.saveLabel || "Save") : null;
     let delArmed = false;
+    const delNote = opts.onDelete && opts.deleteNote ? h("div",{class:"warnbox hidden",role:"alert"}) : null;
     const delBtn = opts.onDelete ? h("button",{class:"btn danger",type:"button",onclick:async()=>{
-      if (!delArmed){ delArmed = true; delBtn.textContent = "Confirm delete?"; return; }
+      if (!delArmed){ delArmed = true; delBtn.textContent = "Confirm delete?";
+        const note = delNote ? opts.deleteNote() : ""; if (note){ delNote.textContent = note; delNote.classList.remove("hidden"); } return; }
       if (await opts.onDelete()) closeModal();
     }},"Delete") : null;
     const form = h("form",{class:"modal",role:"dialog","aria-modal":"true","aria-label":title},
-      h("h2",{class:"wrap-any"},title), fieldsEl,
+      h("h2",{class:"wrap-any"},title), fieldsEl, opts.after || null, delNote,
       h("div",{class:"modal-actions"}, delBtn, opts.extra || null,
         h("div",{class:"right"}, h("button",{class:"btn",type:"button",onclick:closeModal}, onSave ? "Cancel" : "Close"), saveBtn)));
     form.addEventListener("submit", async (e)=>{ e.preventDefault(); if (!onSave) return; saveBtn.disabled = true; let ok = false; try { ok = await onSave(); } finally { saveBtn.disabled = false; } if (ok) closeModal(); });
@@ -1904,9 +2011,120 @@ details.past > .cls-list{margin-top:10px}
   }
   const pickField = (label, pick) => h("div",{class:"field full"}, h("label",null,label), pick.el);
 
-  function openTaskDialog(t){
+  /** Search box that finds tasks by title (brand tag + status on each row).
+      opts: { label, placeholder, exclude: () => Set of ids, hiddenNote: (q) => text, none: () => bool, onPick(task|null) } */
+  function taskSearch(opts){
+    const inp = h("input",{type:"search",id:nid(),placeholder:opts.placeholder||"Search tasks",autocomplete:"off",role:"combobox",
+      "aria-label":opts.label,"aria-autocomplete":"list","aria-expanded":"false"});
+    const list = h("ul",{class:"tpick-list hidden",role:"listbox",id:nid(),"aria-label":opts.label});
+    inp.setAttribute("aria-controls", list.id);
+    let rows = [], hi = 0, open = false;
+    const close = () => { open = false; list.classList.add("hidden"); inp.setAttribute("aria-expanded","false"); };
+    const pick = (x) => { inp.value = ""; close(); opts.onPick(x); };
+    function draw(){
+      const q = inp.value.trim().toLowerCase(); const ex = opts.exclude();
+      const cand = state.tasks.filter(x => !ex.has(x.id) && (!q || x.title.toLowerCase().includes(q)))
+        .sort((a,b) => (a.status==="done") - (b.status==="done") || a.title.localeCompare(b.title));
+      rows = (opts.none && opts.none() && !q ? [null] : []).concat(cand.slice(0, 8));
+      if (hi >= rows.length) hi = rows.length - 1; if (hi < 0) hi = 0;
+      list.replaceChildren(...rows.map((x,i) => h("li",{role:"option",class:"tpick-row"+(i===hi?" hi":""),"aria-selected":String(i===hi),
+          onmousedown:(e)=>e.preventDefault(), onclick:()=>pick(x)},
+        x ? [btag(x.stream), h("span",{class:"tt",title:x.title}, x.title), h("span",{class:"tag "+x.status}, STATUS[x.status])]
+          : h("span",{class:"tt muted"},"None (no parent)"))));
+      if (!cand.length) list.append(h("li",{class:"tpick-note"}, q ? "No matching tasks." : "No other tasks to pick."));
+      else if (cand.length > 8) list.append(h("li",{class:"tpick-note"}, "+"+(cand.length-8)+" more · keep typing to narrow it down"));
+      const note = opts.hiddenNote ? opts.hiddenNote(q) : ""; if (note) list.append(h("li",{class:"tpick-note"}, note));
+    }
+    const show = () => { open = true; draw(); list.classList.remove("hidden"); inp.setAttribute("aria-expanded","true"); };
+    inp.addEventListener("focus", show);
+    inp.addEventListener("input", () => { hi = 0; show(); });
+    inp.addEventListener("blur", () => setTimeout(close, 120));
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp"){ e.preventDefault(); if (!open) show(); hi = Math.max(0, Math.min(rows.length-1, hi + (e.key==="ArrowDown"?1:-1))); draw(); }
+      else if (e.key === "Enter"){ e.preventDefault(); if (open && rows.length) pick(rows[hi]); } // never submits the dialog
+      else if (e.key === "Escape" && open){ e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    return { el: h("div",{class:"tpick"}, inp, list), input: inp, refresh: () => { if (open) draw(); } };
+  }
+  /** Parent field for the task dialog: picks another task, or None. selfId is excluded with everything below it (no cycles). */
+  function parentField(initial, selfId, onChange){
+    let val = initial && initial !== selfId && taskMap().has(initial) ? initial : "";
+    const chip = h("div",{class:"psel"});
+    const blocked = () => { const s = selfId ? descendantIds(selfId) : new Set(); if (selfId) s.add(selfId); return s; };
+    const search = taskSearch({ label:"Parent task", placeholder:"Search tasks to set a parent",
+      exclude: () => { const s = blocked(); if (val) s.add(val); return s; },
+      none: () => !!val,
+      hiddenNote: (q) => { if (!selfId || !q) return ""; const n = [...descendantIds(selfId)].filter(id => (taskMap().get(id)||{title:""}).title.toLowerCase().includes(q)).length;
+        return n ? n+" of its own "+subWord(n)+" hidden: a task can't sit under its own subtask." : ""; },
+      onPick: (x) => { val = x ? x.id : ""; draw(); if (onChange) onChange(x); } });
+    function draw(){
+      const p = val ? taskMap().get(val) : null;
+      chip.replaceChildren(...(p ? [h("span",{class:"pchip",style:"--c:"+streamColor(p.stream)}, h("span",{title:p.title},"↳ "+p.title)), h("span",{class:"tag "+p.status}, STATUS[p.status]),
+          h("button",{type:"button",class:"qbtn x",title:"No parent","aria-label":"Remove parent",onclick:()=>{ val = ""; draw(); }}, "×")]
+        : [h("span",{class:"muted small"},"None · this is a top-level task")]));
+    }
+    draw();
+    return { el: h("div",{class:"field full"}, h("label",{for:search.input.id},"Parent"), chip, search.el), get: () => val, redraw: draw, search };
+  }
+  const wideFinePointer = () => window.innerWidth > 860 && !(window.matchMedia && matchMedia("(pointer:coarse)").matches);
+  /** Subtasks section of the edit dialog: children with ✓, open and unlink; link an existing task or create a new one. */
+  let subPanel = null;
+  function subtaskPanel(t, pendingParent){
+    const box = h("section",{class:"subs","aria-label":"Subtasks"});
+    const head = h("div",{class:"subs-head"}), barI = h("i"), bar = h("div",{class:"sbar",role:"progressbar","aria-label":"Subtasks done"}, barI);
+    const list = h("ul",{class:"sublist"});
+    const addBtn = h("button",{class:"btn sm",type:"button","aria-expanded":"false"}, icon("#i-plus"), "Add subtask");
+    const exclude = () => {
+      const s = ancestorIds(t.id); s.add(t.id);
+      const pp = pendingParent(); if (pp){ s.add(pp); ancestorIds(pp).forEach(x=>s.add(x)); }
+      childrenOf(t.id).forEach(c=>s.add(c.id)); return s;
+    };
+    const link = taskSearch({ label:"Add an existing task as a subtask", placeholder:"Search existing tasks to add",
+      exclude, onPick: async (x) => { if (!x) return;
+        await write(()=>state.db.doc('tasks/'+x.id).update({parent:t.id, updated:stamp()}), "Added as subtask: "+x.title); } });
+    const iNew = inputEl("text", "", {maxlength:"140",placeholder:"New subtask title","aria-label":"New subtask title"});
+    const iWho = selectEl([["","Unassigned"]].concat(people()), "");
+    iWho.setAttribute("aria-label","Owner of the new subtask");
+    const create = async () => {
+      const title = iNew.value.trim(); if (!title){ iNew.focus(); toast("Type the subtask's title first"); return; }
+      const parent = taskMap().get(t.id) || t;
+      const body = { title, parent:t.id, stream:parent.stream, owner:iWho.value || "", status:"todo", priority:"med", due:"", start:"", blocker:"", notify:true, created:stamp(), updated:stamp() };
+      const ok = await write(()=>state.db.collection('tasks').add(body), "Subtask added");
+      if (ok){ iNew.value = ""; iNew.focus(); }
+    };
+    iNew.addEventListener("keydown", (e)=>{ if (e.key === "Enter"){ e.preventDefault(); create(); } });
+    const addArea = h("div",{class:"sub-add hidden"},
+      h("span",{class:"lbl"},"Add an existing task"), link.el,
+      h("span",{class:"lbl"},"Or create a new subtask"),
+      h("div",{class:"row"}, iNew, iWho, h("button",{class:"btn sm primary",type:"button",onclick:create},"Create"),
+        h("button",{class:"btn sm",type:"button",title:"Open the full form with this task as the parent",onclick:()=>{ const p = taskMap().get(t.id) || t; openTaskDialog(null, {parent:t.id, stream:p.stream, title:iNew.value.trim(), owner:iWho.value}); }},"Full form")));
+    addBtn.addEventListener("click", ()=>{ const on = addArea.classList.toggle("hidden"); addBtn.setAttribute("aria-expanded", String(!on)); if (!on && wideFinePointer()) link.input.focus(); }); // on phones the keyboard and list would cover the create row
+    function redraw(){
+      const kids = childrenOf(t.id).slice().sort((a,b) => (a.status==="done") - (b.status==="done") || ({high:0,med:1,low:2}[a.priority]-{high:0,med:1,low:2}[b.priority]) || String(a.created).localeCompare(String(b.created)) || a.title.localeCompare(b.title));
+      const done = kids.filter(k=>k.status==="done").length, pct = kids.length ? Math.round(done/kids.length*100) : 0;
+      head.replaceChildren(...[h("h3",null,"Subtasks"), kids.length ? h("span",{class:"num"}, done+"/"+kids.length+" done") : null, h("span",{class:"sp"}), addBtn].filter(Boolean)); // replaceChildren would print null
+      bar.classList.toggle("hidden", !kids.length); barI.style.width = pct+"%"; bar.setAttribute("aria-valuenow", String(pct)); bar.setAttribute("aria-valuemin","0"); bar.setAttribute("aria-valuemax","100");
+      list.replaceChildren(...kids.map(k => h("li",{class:"subrow"+(k.status==="done"?" done":""),"data-id":k.id},
+        h("button",{type:"button",class:"qbtn check"+(k.status==="done"?" on":""),title:k.status==="done"?"Reopen":"Mark as done","aria-label":(k.status==="done"?"Reopen ":"Mark done: ")+k.title,onclick:()=>toggleDone(k)},"✓"),
+        h("button",{type:"button",class:"subt",title:"Open "+k.title,onclick:()=>openTaskDialog(k)}, k.title),
+        h("span",{class:"stack"}, ownersOf(k).map(o=>avatar(o,true))),
+        h("span",{class:"tag "+k.status}, STATUS[k.status]),
+        h("button",{type:"button",class:"qbtn x",title:"Remove from this task (it stays as a normal task)","aria-label":"Unlink subtask: "+k.title,
+          onclick:()=>write(()=>state.db.doc('tasks/'+k.id).update({parent:"", updated:stamp()}), "Unlinked: "+k.title)},"×"))));
+      if (!kids.length) list.append(h("li",{class:"empty"},"No subtasks yet. Break this task into smaller steps with Add subtask."));
+      link.refresh();
+    }
+    box.append(head, bar, list, addArea);
+    redraw();
+    subPanel = { el: box, redraw };
+    return box;
+  }
+  /** preset (new tasks only): { parent, stream, title, owner }, e.g. from a parent's Add subtask. */
+  function openTaskDialog(t, preset){
     const isNew = !t;
-    t = t || {title:"",stream:BRANDS.includes(state.f.stream) ? state.f.stream : "Uni",owner:state.meName||"",status:"todo",due:"",start:todayISO(),priority:"med",blocker:"",notify:true};
+    preset = preset || {};
+    t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),owner:preset.parent ? (preset.owner||"") : state.meName||"",
+      status:"todo",due:"",start:preset.parent ? "" : todayISO(),priority:"med",blocker:"",notify:true,parent:preset.parent||""};
     const iTitle = inputEl("text", t.title, {required:true,maxlength:"140",placeholder:"What needs doing?"});
     const iStream = selectEl(BRANDS, t.stream || "Uni"); // an old custom tag stays as it is until changed
     const iOwner = peoplePick(t.owner);
@@ -1915,17 +2133,27 @@ details.past > .cls-list{margin-top:10px}
     const iStart = inputEl("date", t.start), iDue = inputEl("date", t.due);
     const iNotify = selectEl([["on","On: tell new owners in LINE"],["off","Off: don't message new owners"]], t.notify ? "on" : "off");
     const iBlk = areaEl(t.blocker, 2, "What's in the way, and who can help?"); iBlk.maxLength = 300;
-    const fields = h("div",{class:"fields"}, field("Task",iTitle,true), field("Brand",iStream), field("Priority",iPrio), pickField("Owners",iOwner),
+    let streamTouched = false; iStream.addEventListener("change", ()=>{ streamTouched = true; });
+    // A new task follows its parent's brand until someone picks a brand by hand.
+    const iParent = parentField(t.parent, isNew ? "" : t.id, (p) => { if (isNew && p && !streamTouched && BRANDS.includes(p.stream)) iStream.value = p.stream; });
+    const fields = h("div",{class:"fields"}, field("Task",iTitle,true), iParent.el, field("Brand",iStream), field("Priority",iPrio), pickField("Owners",iOwner),
       field("Status",iStatus), field("Notify in LINE",iNotify), field("Start date",iStart), field("Due date",iDue), field("Blocker or risk note",iBlk,true),
       h("p",{class:"full muted",style:"margin:0;font-size:12px"},"New owners get a LINE message unless Notify is Off; done and blocked tasks show in the team group."));
-    modal(isNew?"Add task":"Edit task", fields, async () => {
+    subPanel = null;
+    modal(isNew?(preset.parent?"Add subtask":"Add task"):"Edit task", fields, async () => {
+      const parent = iParent.get();
       const body = { title:iTitle.value.trim(), stream:iStream.value, owner:iOwner.get()||"Unassigned", status:iStatus.value,
-        start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", updated:stamp() };
+        start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", parent, updated:stamp() };
       if (!body.title){ iTitle.focus(); toast("Add a title first"); return false; }
       if (body.start && body.due && body.start > body.due){ iStart.focus(); toast("Start date is after the due date."); return false; }
-      if (isNew){ body.created = stamp(); return write(()=>state.db.collection('tasks').add(body), "Task added"); }
+      if (parent && !taskMap().has(parent)){ toast("That parent task was deleted. Pick another one or None."); iParent.redraw(); return false; }
+      // Like the server, only a changed parent is checked, so an old loop never blocks a save.
+      if (parent && !isNew && parent !== (t.parent||"") && (parent === t.id || descendantIds(t.id).has(parent))){ toast("That task is one of this task's subtasks, so it can't be its parent."); return false; }
+      if (isNew){ body.created = stamp(); return write(()=>state.db.collection('tasks').add(body), preset.parent ? "Subtask added" : "Task added"); }
       return write(()=>state.db.doc('tasks/'+t.id).update(body), "Task saved");
-    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('tasks/'+t.id).delete(), "Task deleted") });
+    }, { onDelete: isNew ? null : () => deleteTasks([t.id]),
+         deleteNote: () => { const n = orphanCount([t.id]); return n ? "Its "+n+" "+subWord(n)+" will stay as normal tasks." : ""; },
+         after: isNew ? null : subtaskPanel(t, iParent.get) });
   }
   function openMsDialog(m){
     const isNew = !m;
@@ -2065,6 +2293,7 @@ details.past > .cls-list{margin-top:10px}
     if (state.ladderFresh){ Object.keys(keep).forEach(k=>{ if (k.startsWith("lad-")) delete keep[k]; }); state.ladderFresh = false; }
     restoreInputs(root, keep);
     if (state.animate){ state.animate = false; enter(root); }
+    if (subPanel){ if (subPanel.el.isConnected) subPanel.redraw(); else subPanel = null; }
     if (state.flashId){
       const el = document.querySelector('.tcard[data-id="'+state.flashId+'"]'); state.flashId = null;
       if (el && !REDUCE) anim(el, [{transform:"scale(.92)", boxShadow:"0 0 0 0 var(--accent)"},{transform:"scale(1.03)", boxShadow:"0 0 0 4px var(--accent-soft)", offset:.5},{transform:"none", boxShadow:"0 0 0 0 transparent"}], {duration:520, easing:EASE});
