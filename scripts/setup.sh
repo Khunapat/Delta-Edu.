@@ -56,13 +56,25 @@ ask() { # ask KEY "question" [secret] [optional]
 }
 
 bold "1/6  Google Cloud project"
+# The project is remembered in .env (GCP_PROJECT) after the first run, so a new
+# Cloud Shell window that opens on another project can't send Delta Edu there.
+PROJECT="${PROJECT:-$(getenv GCP_PROJECT)}"
 PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
-if [ -z "$PROJECT" ]; then read -r -p "   Project ID: " PROJECT; fi
+if [ -z "$PROJECT" ]; then read -r -p "   Project ID (the one with billing, where Norse runs is fine): " PROJECT; fi
 [ -n "$PROJECT" ] || die "No project."
+# A project number (all digits) works too: turn it into the project ID.
+if printf '%s' "$PROJECT" | grep -qE '^[0-9]+$'; then
+  PROJECT="$(gcloud projects describe "$PROJECT" --format='value(projectId)' 2>/dev/null || true)"
+  [ -n "$PROJECT" ] || die "Can't find a project with that number."
+fi
 gcloud config set project "$PROJECT" >/dev/null
 note "project: $PROJECT"
 BILLING="$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>/dev/null || true)"
-[ "$BILLING" = "True" ] || note "⚠ Billing looks OFF. Cloud Run needs a billing account even for the free tier: https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT"
+if [ "$BILLING" != "True" ]; then
+  die "Billing is OFF for project $PROJECT. Wrong project? Run: PROJECT=<your project id> SERVICE=$SERVICE ./scripts/setup.sh  (or turn billing on: https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT)"
+fi
+[ "$(getenv GCP_PROJECT)" = "$PROJECT" ] || setenv GCP_PROJECT "$PROJECT"
+[ "${SETUP_STOP_AFTER:-}" != "project" ] || { echo "project ok: $PROJECT"; exit 0; }
 
 bold "2/6  Settings (kept in .env, never committed)"
 ask LINE_CHANNEL_SECRET       "LINE channel secret (LINE Developers > your channel > Basic settings)" secret

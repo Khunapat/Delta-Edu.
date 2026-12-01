@@ -49,3 +49,38 @@ test('setup: in the Delta Edu folder the guard passes', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /guard ok: delta-edu-bot/);
 });
+
+/** A fake gcloud that records calls: config project = khsquare (no billing), the Delta project has billing. */
+function fakeGcloud(dir) {
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'gcloud'), `#!/bin/bash
+echo "$@" >> "${dir}/gcloud.log"
+case "$*" in
+  "config get-value project") echo khsquare ;;
+  "config set project"*) ;;
+  "projects describe 81596420680"*) echo delta-proj ;;
+  "billing projects describe delta-proj"*) echo True ;;
+  "billing projects describe"*) echo False ;;
+esac
+`, { mode: 0o755 });
+  return bin;
+}
+const runProject = (dir, extra = {}) => spawnSync('bash', [join(dir, 'scripts/setup.sh')], {
+  encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, SETUP_STOP_AFTER: 'project', ...extra },
+});
+
+test('setup: a project number works, the project is remembered in .env, and a no-billing project stops the run', () => {
+  const dir = sandbox({ env: 'BOT_NAME=Delta\n' });
+  fakeGcloud(dir);
+  let r = runProject(dir);
+  assert.notEqual(r.status, 0, 'Cloud Shell on khsquare (no billing): stop, nothing created');
+  assert.match(r.stderr, /Billing is OFF for project khsquare/);
+  r = runProject(dir, { PROJECT: '81596420680' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /project ok: delta-proj/);
+  assert.match(readFileSync(join(dir, '.env'), 'utf8'), /^GCP_PROJECT=delta-proj$/m);
+  r = runProject(dir); // a new Cloud Shell window, still on khsquare
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /project ok: delta-proj/, 'the saved project wins');
+});

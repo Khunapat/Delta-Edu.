@@ -178,6 +178,9 @@ Google Sheet.
    their own name.
 
 To update: `cd ~/delta-edu && git pull && SERVICE=delta-edu-bot ./scripts/setup.sh`.
+The script remembers the Google Cloud project in `.env` (`GCP_PROJECT`), so a new
+Cloud Shell window that opens on another project can't deploy there; it also
+stops if the project has no billing.
 Logs: `gcloud run services logs read delta-edu-bot --region asia-southeast1 --limit 80`.
 
 ## Web board (inside LINE)
