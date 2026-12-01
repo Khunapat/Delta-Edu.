@@ -2,7 +2,9 @@
 //   1. The page (inside LINE, via LIFF) gets a LINE ID token for the user.
 //   2. We ask LINE to verify it for our LINE Login channel (same provider as the bot,
 //      so the user id is the same one the bot stored in Members.line_user_id).
-//   3. Only a linked member gets a session: a signed cookie, 30 days.
+//   3. Only a linked member gets a session: a signed cookie, 30 days. Someone in the
+//      team group who hasn't linked yet gets their unlinked team names to tap
+//      (the bot's own rules decide: src/bot.js linkChoices / tryLink), no typing.
 // Every API call checks the cookie AND that the person is still linked.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -11,7 +13,8 @@ export const COOKIE = 'delta_board';
 const DAY = 86400_000;
 
 export class BoardAuth {
-  constructor({ secret, channelId, team, ttlDays = 30, now = () => Date.now(), verify = null }) {
+  constructor({ secret, channelId, team, linker = null, ttlDays = 30, now = () => Date.now(), verify = null }) {
+    this.linker = linker; // { linkChoices(uid), tryLink(uid, name) }: the bot
     this.secret = secret || '';
     this.channelId = channelId || '';
     this.team = team;
@@ -41,13 +44,38 @@ export class BoardAuth {
     } catch { return null; }
   }
 
-  /** ID token from LIFF -> { cookie, member } or throws with a status and a Thai message. */
+  /**
+   * ID token from LIFF -> { cookie, member }, or throws with a status and a message.
+   * Not linked yet: 403 with code 'not_linked' and `choices` (names this person may tap).
+   */
   async login(idToken) {
+    const uid = await this.uidFrom(idToken);
+    const member = await this.team.memberByUserId(uid);
+    if (!member) {
+      const { names = [], text = '' } = this.linker ? await this.linker.linkChoices(uid) : {};
+      throw Object.assign(err(403, names.length ? 'Tap your name to link this LINE account (once).' : (text || 'This board is for the δelta Edu. team only.')), { code: 'not_linked', choices: names });
+    }
+    return this.session(member);
+  }
+
+  /** "That's me": link this LINE account to a team name (same rules as the bot), then sign in. */
+  async linkAndLogin(idToken, nickname) {
+    if (!this.linker) throw err(403, 'Linking from the board is not available');
+    const uid = await this.uidFrom(idToken);
+    const r = await this.linker.tryLink(uid, String(nickname || '').slice(0, 60));
+    if (!r.ok) throw err(403, r.text);
+    return this.session(r.member);
+  }
+
+  async uidFrom(idToken) {
     if (!this.ready) throw err(503, "The board's LINE Login is not set up yet");
     if (!idToken) throw err(400, 'No token from LINE');
     const claims = await this.verifyToken(idToken);
-    const member = await this.team.memberByUserId(claims?.sub);
-    if (!member) throw err(403, 'This board is for the δelta Edu. team only, linked to Delta in LINE (send "I am <nickname>" in your chat with Delta first)');
+    if (!claims?.sub) throw err(401, 'LINE sign-in failed. Open the board again.');
+    return claims.sub;
+  }
+
+  session(member) {
     const cookie = this.sign({ uid: member.line_user_id, nick: member.nickname, exp: this.now() + this.ttl });
     return { cookie, member };
   }

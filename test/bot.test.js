@@ -196,7 +196,9 @@ test('team only: before the group exists only an admin links; after, only people
   assert.match(flat(await w.say('Jai', 'use this group')), /This is now the team group/);
   assert.match(flat(await w.dm('Ustranger', 'I am Kiak')), /Only people in the δelta Edu\. team group/);
   assert.equal((await w.team.memberByName('Kiak')).line_user_id, '', 'stranger not linked');
-  assert.match(flat(await w.dm('Ustranger', 'team')), /I am/, 'stranger sees nothing');
+  const stranger = flat(await w.dm('Ustranger', 'team'));
+  assert.match(stranger, /Ask a teammate to add you to the team LINE group/, 'stranger sees nothing');
+  assert.doesNotMatch(stranger, /a=lk|Kiak|Best/, 'and no team names');
   assert.match(flat(await w.dm('Kiak', 'I am Kiakky')), /Linked\. Hi Kiak/);
   // LINE can't be asked: refuse for now instead of letting anyone in
   w.client.getGroupMemberProfile = async () => { throw Object.assign(new Error('boom'), { status: 500 }); };
@@ -277,4 +279,30 @@ test('no Thai text in any card or reply the bot sends', async () => {
   all.push(await w.say('Jai', 'help'));
   assert.doesNotMatch(flat(all), /[฀-๿]/);
   assert.doesNotMatch(flat(all), /NORSE|Norse/);
+});
+
+test('tap your name: new people get "Who are you?" buttons instead of typing; same team-only rules', async () => {
+  const w = await makeWorld({ link: false });
+  w.client.groupMembers = new Map([['Cteam', new Set(['Ujai', 'Ubest', 'Ukiak'])]]);
+  // before the group exists: only the admin's name is offered
+  const follow = async (uid) => { await w.bot.handle({ type: 'follow', replyToken: 'r', source: { type: 'user', userId: uid } }); return w.client.lastReply(); };
+  let card = await follow('Ujai');
+  assert.match(card[0].altText, /^Who are you\? Jai$/);
+  assert.deepEqual(postbacks(card), ['a=lk&n=Jai']);
+  assert.match(flat(await w.tap('Jai', 'a=lk&n=Jai')), /Linked/);
+  assert.equal((await w.team.memberByName('Jai')).line_user_id, 'Ujai');
+  await w.say('Jai', 'use this group');
+  // after: people in the group see the unlinked names; one tap links them
+  card = await w.dm('Kiak', 'hello');
+  assert.deepEqual(postbacks(card), ['a=lk&n=Best', 'a=lk&n=Kiak']);
+  assert.match(flat(await w.tap('Kiak', 'a=lk&n=Kiak')), /Linked\. Hi Kiak/);
+  assert.equal(w.provider.calls.length, 0, 'no AI for any of this');
+  // a stranger who forges the button gets nothing
+  assert.match(flat(await w.tap('Ustranger', 'a=lk&n=Best')), /Only people in the δelta Edu\. team group/);
+  assert.equal((await w.team.memberByName('Best')).line_user_id, '');
+  // a name that is already taken is refused
+  w.client.groupMembers.get('Cteam').add('Uother');
+  assert.match(flat(await w.tap('Uother', 'a=lk&n=Kiak')), /already linked to another LINE account/);
+  // linked people tapping again are told so
+  assert.match(flat(await w.tap('Kiak', 'a=lk&n=Best')), /already linked, Kiak/);
 });

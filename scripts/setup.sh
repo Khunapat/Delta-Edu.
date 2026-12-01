@@ -152,9 +152,9 @@ bold "Almost done. In the browser:"
 note "1. LINE Developers > Messaging API: turn ON 'Use webhook' and 'Allow bot to join group chats'."
 note "2. LINE Official Account Manager > Response settings: turn OFF auto-reply and greeting messages."
 note "3. Share the Sheet with $SA as Editor (if not done)."
-note "4. The admin adds the bot as a friend and sends:  I am <nickname>"
+note "4. The admin adds the bot as a friend and taps their name on the Who are you? card"
 note "5. Add the bot to the team LINE group; the admin types:  @$(getenv BOT_NAME) use this group"
-note "6. Everyone else joins the group, adds the bot as a friend and sends:  I am <nickname>"
+note "6. Everyone else joins the group, adds the bot as a friend and taps their name"
 if [ -n "$(getenv LIFF_ID)" ]; then
   note "7. Web board: https://liff.line.me/$(getenv LIFF_ID)  (LIFF endpoint must be $URL/board)"
 else

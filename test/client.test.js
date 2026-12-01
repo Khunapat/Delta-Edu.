@@ -7,11 +7,13 @@ import vm from 'node:vm';
 
 const SRC = readFileSync(new URL('../board/client.js', import.meta.url), 'utf8');
 
-function browser(server) {
+function browser(server, { liff = null } = {}) {
   const events = [];
+  const made = [];
   const listeners = {};
   const window = {
-    DELTA_BOARD: { liffId: '' },
+    DELTA_BOARD: { liffId: liff ? '1-x' : '' },
+    liff,
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
     dispatchEvent: (e) => { events.push(e); (listeners[e.type] || []).forEach((f) => f(e)); return true; },
   };
@@ -20,14 +22,19 @@ function browser(server) {
     window, console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {}, sessionStorage: { getItem: () => null, setItem: () => {} },
     crypto: { getRandomValues: (a) => a.fill(7) }, location: { href: 'https://x/board' },
     CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
-    document: { hidden: false, addEventListener: () => {}, getElementById: () => null, createElement: () => ({ style: {}, append() {}, appendChild() {} }), body: { appendChild() {} } },
+    document: {
+      hidden: false, addEventListener: () => {},
+      getElementById: (id) => made.filter((e) => e.id === id && !e.removed).at(-1) || null,
+      createElement: () => { const e = { style: {}, kids: [], append(...k) { this.kids.push(...k); }, appendChild(k) { this.kids.push(k); }, remove() { this.removed = true; } }; made.push(e); return e; },
+      body: { appendChild() {} },
+    },
     fetch: async (url, opts = {}) => server(url, opts, json),
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   const statuses = () => events.filter((e) => e.type === 'delta-board-status').map((e) => e.detail.ok);
-  return { window, statuses };
+  return { window, statuses, made };
 }
 
 test('board client: each refresh reports ok / not ok for the Live light', async () => {
@@ -60,4 +67,26 @@ test('board client: a save the server refuses is undone, so the screen matches t
   const snap = await db.doc('tasks/t1').get();
   assert.equal(snap.data().status, 'todo');
   assert.deepEqual(seen, ['todo', 'done', 'todo'], 'shown at once, then put back');
+});
+
+test('board client: first sign-in shows "Who are you?" name buttons; a tap links and opens the board', async () => {
+  const calls = [];
+  const liff = { init: async () => {}, isLoggedIn: () => true, getIDToken: () => 'tok', login() {}, logout() {} };
+  const b = browser(async (url, opts, json) => {
+    calls.push([url, opts.body]);
+    if (url.endsWith('/me')) return json(401, {});
+    if (url.endsWith('/login')) return json(403, { error: 'Tap your name to link this LINE account (once).', code: 'not_linked', choices: ['Kiak', 'Pure'] });
+    if (url.endsWith('/link')) return json(200, { member: { nickname: 'Kiak' } });
+    if (url.endsWith('/data')) return json(200, { docs: {}, etag: 'e' });
+    return json(404, {});
+  }, { liff });
+  const pending = b.window.claude.use('db');
+  await new Promise((r) => setTimeout(r, 10));
+  const buttons = b.made.filter((e) => e.type === 'button');
+  assert.deepEqual(buttons.map((x) => x.textContent), ['Kiak', 'Pure']);
+  await buttons[0].onclick();
+  const db = await pending;
+  assert.ok(db, 'board opens after the tap');
+  const link = calls.find(([u]) => u.endsWith('/link'));
+  assert.deepEqual(JSON.parse(link[1]), { idToken: 'tok', nickname: 'Kiak' });
 });

@@ -3,6 +3,7 @@
 //   GET  /board              the dashboard page, with board/client.js added
 //   GET  /board/client.js    stand-in for the old artifact runtime (db + user)
 //   POST /api/board/login    LIFF ID token -> session cookie (team members only)
+//   POST /api/board/link     LIFF ID token + nickname -> link (bot's rules) + session
 //   GET  /api/board/me       who am I (401 when not signed in)
 //   GET  /api/board/data     every document, with an ETag (304 when unchanged)
 //   POST /api/board/write    { op: set|update|delete, path, data }
@@ -78,7 +79,15 @@ export function boardRouter({ store, auth, init, onChange = async () => {}, liff
       const { cookie, member } = await auth.login(req.body?.idToken);
       res.set('Set-Cookie', auth.cookieHeader(cookie)).json({ member: publicMember(member) });
     } catch (err) {
-      res.status(err.status || 500).json({ error: err.status ? err.message : 'Sign-in failed' });
+      res.status(err.status || 500).json({ error: err.status ? err.message : 'Sign-in failed', ...(err.code ? { code: err.code, choices: err.choices || [] } : {}) });
+    }
+  });
+  api.post('/link', async (req, res) => {
+    try {
+      const { cookie, member } = await auth.linkAndLogin(req.body?.idToken, req.body?.nickname);
+      res.set('Set-Cookie', auth.cookieHeader(cookie)).json({ member: publicMember(member) });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not link' });
     }
   });
   api.post('/logout', (_req, res) => res.set('Set-Cookie', auth.cookieHeader('', { clear: true })).json({ ok: true }));

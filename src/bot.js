@@ -60,10 +60,9 @@ export class Bot {
       }));
     }
     if (event.type === 'follow') {
-      return this.reply(c, F.infoMessage({
-        title: `Hi, this is ${this.name} 🌿`, sub: 'The δelta Edu. team helper', banner: 'welcome',
-        lines: ['First time? Send "I am <your team nickname>" to link your account (team and tutors only).'],
-      }));
+      c.member = await this.team.memberByUserId(c.uid);
+      if (c.member) return this.reply(c, F.textMsg(`Welcome back, ${c.member.nickname} 🙂`));
+      return this.reply(c, await this.whoAreYou(c.uid, { welcome: true }));
     }
     if (event.type !== 'message' && event.type !== 'postback') return;
 
@@ -183,7 +182,7 @@ export class Bot {
     const text = c.event.message.text;
     const cmd = command(text);
     if (cmd?.cmd === 'link') return this.link(c, cmd.name);
-    if (!c.member) return this.reply(c, F.textMsg('We haven\'t met yet 🙂 Send "I am <your team nickname>" first (δelta Edu. team and tutors only).'));
+    if (!c.member) return this.reply(c, await this.whoAreYou(c.uid));
 
     if (await this.peekAwait(c)) {
       if (!cmd) return this.onAwaited(c, text);
@@ -215,24 +214,59 @@ export class Bot {
     return this.withAi(c, text, {});
   }
 
-  async link(c, name) {
-    if (c.chat !== 'direct') return this.reply(c, F.textMsg('Link your account in a 1:1 chat with me.'));
-    // Team only: the bot is a public LINE account, so knowing a nickname is not enough.
-    // Before the team group exists only an admin can link (to set the group up);
-    // after that, only people who are in the team group.
+  /**
+   * Team only: the bot is a public LINE account, so knowing a nickname is not enough.
+   * Before the team group exists only an admin can link (to set the group up);
+   * after that, only people who are in the team group (LINE is asked each time).
+   * Returns { ok, member } or { ok: false, text } with what to tell the person.
+   * Used by "I am …", the tap-your-name buttons and the web board's sign-in.
+   */
+  async tryLink(uid, name) {
     const group = await this.db.kvGet('team_group', '');
     if (group) {
-      const inGroup = await this.line.isGroupMember(group, c.uid);
-      if (inGroup === null) return this.reply(c, F.textMsg("I can't check with LINE right now. Try again in a minute."));
-      if (!inGroup) return this.reply(c, F.textMsg('Only people in the δelta Edu. team group can use me. Ask a teammate to add you to the group, then send "I am <nickname>" again.'));
+      const inGroup = await this.line.isGroupMember(group, uid);
+      if (inGroup === null) return { ok: false, text: "I can't check with LINE right now. Try again in a minute." };
+      if (!inGroup) return { ok: false, text: 'Only people in the δelta Edu. team group can use me. Ask a teammate to add you to the group, then try again.' };
     } else {
       const m = await this.team.memberByName(name);
-      if (m && !m.admin) return this.reply(c, F.textMsg(`The team group isn't set up yet. The admin links first and types "@${this.name} use this group" in the group; then send "I am ${m.nickname}" again.`));
+      if (m && !m.admin) return { ok: false, text: `The team group isn't set up yet. The admin links first and types "@${this.name} use this group" in the group; then try again.` };
     }
-    const r = await this.team.link(name, c.uid);
-    if (!r.ok && r.reason === 'unknown') return this.reply(c, F.textMsg(`I can't find "${name}" on the team list. Try your team nickname, or ask the admin to add you in the Members tab.`));
-    if (!r.ok && r.reason === 'taken') return this.reply(c, F.textMsg(`${r.member.nickname} is already linked to another LINE account. New phone or account? The admin clears line_user_id in the Members tab first.`));
-    await this.db.log(r.member.nickname, 'direct', 'link');
+    const r = await this.team.link(name, uid);
+    if (!r.ok && r.reason === 'unknown') return { ok: false, text: `I can't find "${name}" on the team list. Ask the admin to add you in the Members tab.` };
+    if (!r.ok && r.reason === 'taken') return { ok: false, text: `${r.member.nickname} is already linked to another LINE account. New phone or account? The admin clears line_user_id in the Members tab first.` };
+    await this.db.log(r.member.nickname, 'link', 'link');
+    return { ok: true, member: r.member };
+  }
+
+  /**
+   * The names this LINE user may tap to link themself: nobody's names are shown to
+   * strangers. Before the group exists: unlinked admins. After: unlinked members,
+   * only if this person is in the team group. { names, text } (text = why none).
+   */
+  async linkChoices(uid) {
+    const members = (await this.team.members()).filter((m) => !m.line_user_id);
+    const group = await this.db.kvGet('team_group', '');
+    if (!group) {
+      const admins = members.filter((m) => m.admin).map((m) => m.nickname);
+      return admins.length ? { names: admins } : { names: [], text: "The team group isn't set up yet. Ask the admin to link first." };
+    }
+    const inGroup = await this.line.isGroupMember(group, uid);
+    if (inGroup === null) return { names: [], text: "I can't check with LINE right now. Try again in a minute." };
+    if (!inGroup) return { names: [], text: 'This bot is for the δelta Edu. team. Ask a teammate to add you to the team LINE group, then message me again.' };
+    if (!members.length) return { names: [], text: "Everyone on the team list is already linked. If you're new, ask the admin to add you in the Members tab." };
+    return { names: members.map((m) => m.nickname) };
+  }
+
+  /** "Who are you?" card: one button per name this person may link as. */
+  async whoAreYou(uid, { welcome = false } = {}) {
+    const { names, text } = await this.linkChoices(uid);
+    return F.whoAreYouMessage({ names, note: text, botName: this.name, welcome });
+  }
+
+  async link(c, name) {
+    if (c.chat !== 'direct') return this.reply(c, F.textMsg('Link your account in a 1:1 chat with me.'));
+    const r = await this.tryLink(c.uid, name);
+    if (!r.ok) return this.reply(c, F.textMsg(r.text));
     return this.reply(c, [
       F.infoMessage({
         banner: 'welcome', title: 'Linked ✓', sub: `Hi ${r.member.nickname} 👋`, alt: `Linked. Hi ${r.member.nickname} 👋`,
@@ -805,7 +839,12 @@ export class Bot {
     const params = c.event.postback?.params || {};
     const a = p.get('a');
     if (a === 'kbd') return; // menu bar "New task": it only opens the keyboard
-    if (!c.member) return this.reply(c, F.textMsg(`We haven't met yet. Open a 1:1 chat with me and send "I am <nickname>" first.`));
+    // "Who are you?" card: tap your own name (same checks as typing "I am …").
+    if (a === 'lk') {
+      if (c.member) return this.reply(c, F.textMsg(`You're already linked, ${c.member.nickname} 🙂`));
+      return this.link(c, decodeURIComponent(p.get('n') || ''));
+    }
+    if (!c.member) return this.reply(c, c.chat === 'direct' ? await this.whoAreYou(c.uid) : F.textMsg(`We haven't met yet. Open a 1:1 chat with me to link your account first.`));
     if (c.chat === 'group' && !c.isTeamGroup) return;
 
     // ---- meeting card buttons ----

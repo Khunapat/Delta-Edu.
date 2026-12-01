@@ -72,7 +72,8 @@ export async function makeWorld({ now = new Date('2026-11-16T02:00:00Z'), link =
       return client.lastReply();
     },
     async tap(who, data, params, where = 'direct') {
-      const source = where === 'group' ? { type: 'group', groupId: w.group, userId: w.uid[who] } : { type: 'user', userId: w.uid[who] };
+      const uid = w.uid[who] || who;
+      const source = where === 'group' ? { type: 'group', groupId: w.group, userId: uid } : { type: 'user', userId: uid };
       await bot.handle({ type: 'postback', replyToken: 'r', source, postback: { data, params } });
       return client.lastReply();
     },

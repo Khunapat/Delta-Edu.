@@ -35,7 +35,7 @@ cards with buttons rather than long text.
 
 | Type / tap | What happens |
 | --- | --- |
-| `I am Kiak` | Links your LINE account to your team nickname or alias (once). See **Team only**. |
+| (first message or adding the bot) | A **Who are you?** card with a button per teammate who hasn't linked yet: tap your name once to link. Typing `I am Kiak` also works. See **Team only**. |
 | `my tasks` | Your open tasks by due date, each with **Done ✓ · Postpone (date picker) · Blocked**. |
 | `slides done` · `push the worksheet to monday` · `blocked, waiting for Best` | Updated without AI when it's clear which task you mean; otherwise you get buttons to pick the task. "not done yet" goes to the AI instead of closing it. |
 | `today` | Today / overdue / due soon / blocked. |
@@ -88,10 +88,12 @@ own count and LINE's, and the lower of `PUSH_MONTHLY_LIMIT` and LINE's quota:
   ride on the next free group reply instead.
 
 **Team only**: the bot is a public LINE account, so a nickname is not enough.
-Before the team group exists, only an admin can link (`I am Jai`), so do that
-right after deploying. After `@Delta use this group`, `I am …` only works for
-people who are in the team group (LINE is asked each time). Each nickname links
-to one LINE account. Phone numbers and emails never appear in the group and are
+Before the team group exists, only an admin can link, so do that right after
+deploying. After `@Delta use this group`, only people who are in the team group
+can link (LINE is asked each time). Linking is a tap on your own name: the bot
+shows the unlinked team names only to people in the team group (before the group
+exists: only the admin's name), and tapping or typing `I am …` goes through the
+same checks. Each nickname links to one LINE account. Phone numbers and emails never appear in the group and are
 never sent to the AI.
 
 ## Classes, decisions and tutor pay
@@ -163,9 +165,10 @@ Google Sheet.
 6. **LINE settings**: Developers console → **Use webhook** on, **Allow bot to
    join group chats** on. Official Account Manager → **auto-reply** and
    **greeting** messages off.
-7. In this order: the admin adds the bot as a friend and sends `I am Jai`; adds
-   the bot to the team group and types `@Delta use this group`; everyone else
-   joins the group, adds the bot and sends `I am <nickname>`.
+7. In this order: the admin adds the bot as a friend and taps **Jai** on the
+   *Who are you?* card; adds the bot to the team group and types
+   `@Delta use this group`; everyone else joins the group, adds the bot and taps
+   their own name.
 
 To update: `cd ~/delta-edu && git pull && SERVICE=delta-edu-bot ./scripts/setup.sh`.
 Logs: `gcloud run services logs read delta-edu-bot --region asia-southeast1 --limit 80`.
@@ -192,9 +195,11 @@ The page never writes on its own: every write comes from a button someone taps.
 - A task made in LINE shows on the board within ~8 seconds; a task made or edited
   on the board gets the same LINE treatment (new owner DM, ✓ line, 🚧 card,
   reminders).
-- Sign-in is LINE (a LIFF app). Only linked team members get in; the session is a
-  signed cookie. The board gets a read-only member list (nickname, role) and never
-  sees LINE user ids.
+- Sign-in is LINE (a LIFF app; outside LINE it opens LINE's login page). Linked
+  members go straight in; someone in the team group who hasn't linked yet taps
+  their name once (same rules as in the chat), which also links them for the
+  bot's messages. The session is a signed cookie. The board gets a read-only
+  member list (nickname, role) and never sees LINE user ids.
 
 **Setting it up (once)**
 

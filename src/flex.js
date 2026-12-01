@@ -593,7 +593,7 @@ export function noticesMessage(text, title = 'Team updates') {
  *   buttons: actions for pill buttons
  *   banner:  'welcome' | ... animated image above the header
  */
-export function infoMessage({ title, sub, alt, tone = 'hero', lines = [], steps = [], buttons = [], banner: bannerName }) {
+export function infoMessage({ title, sub, alt, tone = 'hero', lines = [], steps = [], buttons = [], banner: bannerName, maxButtons = 4, firstKind = 'primary' }) {
   const pic = bannerName ? banner(bannerName) : undefined;
   const header = tone === 'warn'
     ? box('vertical', [
@@ -621,7 +621,7 @@ export function infoMessage({ title, sub, alt, tone = 'hero', lines = [], steps 
     hero: pic,
     header,
     body: body.length ? body : [t(' ')],
-    footer: buttons.length ? buttonRows(buttons.slice(0, 4), buttons[0]?.type === 'uri' ? 'primary' : 'primary') : [],
+    footer: buttons.length ? buttonRows(buttons.slice(0, maxButtons), firstKind) : [],
   }));
 }
 
@@ -741,4 +741,17 @@ export function payMessage({ students, hours, price, result, fmt }) {
       t('Follows the ladder on the board (Classes page). Base: net collected fees.', { size: 'xxs', color: C.faint, margin: 'md' }),
     ],
   }));
+}
+
+/** "Who are you?": tap your own name to link this LINE account (no typing). */
+export function whoAreYouMessage({ names = [], note = '', botName = 'Delta', welcome = false }) {
+  const buttons = names.slice(0, 12).map((n) => postback(n, `a=lk&n=${encodeURIComponent(n)}`, `I am ${n}`));
+  return infoMessage({
+    banner: welcome ? 'welcome' : undefined,
+    title: names.length ? 'Who are you?' : `Hi, this is ${botName} 🌿`,
+    sub: names.length ? 'Tap your name once to link this LINE account' : 'The δelta Edu. team helper',
+    alt: names.length ? `Who are you? ${names.join(', ')}` : `Hi, this is ${botName}`,
+    lines: names.length ? [] : [note || 'This bot is for the δelta Edu. team.'],
+    buttons, maxButtons: 12, firstKind: 'secondary',
+  });
 }

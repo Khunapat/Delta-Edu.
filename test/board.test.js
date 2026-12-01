@@ -130,7 +130,7 @@ test('page: our runtime loads before the board script; the page is English and Î
 async function serve(w, { verify = async (t) => ({ sub: t }) } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'board-'));
   writeFileSync(join(dir, 'index.html'), '<!DOCTYPE html><html><body>\n<script>\nwindow.page = 1;\n</script></body></html>');
-  const auth = new BoardAuth({ secret: 's', channelId: 'c', team: w.team, verify });
+  const auth = new BoardAuth({ secret: 's', channelId: 'c', team: w.team, linker: w.bot, verify });
   const changes = [];
   const board = boardRouter({
     store: w.store, auth, init: async () => {}, liffId: '1-x', pageFile: join(dir, 'index.html'),
@@ -219,6 +219,29 @@ test('board: "Notify in LINE: Off" means no new-task DM, and the morning digest 
     // switching it on and adding an owner messages that owner as usual
     await s.call('/api/board/write', { method: 'POST', body: { op: 'update', path: 'tasks/q1', data: { notify: true, owner: 'Kiak, Best' } } });
     assert.deepEqual(w.client.pushes.map((p) => p.to), ['Ubest']);
+  } finally { s.close(); }
+});
+
+test('board sign-in: someone in the team group who has not linked taps their name; strangers see no names', async () => {
+  const w = await boardWorld();
+  w.client.groupMembers = new Map([['Cteam', new Set(['Ujai', 'Ubest', 'Ukiak', 'Unewkiak'])]]);
+  await w.db.update('Members', 'nickname', 'Kiak', { line_user_id: '' }); // Kiak hasn't linked yet
+  const s = await serve(w);
+  try {
+    const first = await s.call('/api/board/login', { method: 'POST', body: { idToken: 'Unewkiak' } });
+    assert.equal(first.status, 403);
+    assert.equal(first.json.code, 'not_linked');
+    assert.deepEqual(first.json.choices, ['Kiak']);
+    const stranger = await s.call('/api/board/login', { method: 'POST', body: { idToken: 'Ustranger' } });
+    assert.deepEqual(stranger.json.choices, [], 'not in the team group: no names');
+    assert.equal((await s.call('/api/board/link', { method: 'POST', body: { idToken: 'Ustranger', nickname: 'Kiak' } })).status, 403);
+    const linked = await s.call('/api/board/link', { method: 'POST', body: { idToken: 'Unewkiak', nickname: 'Kiak' } });
+    assert.equal(linked.status, 200);
+    assert.deepEqual(linked.json.member, { nickname: 'Kiak', admin: false });
+    assert.equal((await w.team.memberByName('Kiak')).line_user_id, 'Unewkiak', 'the bot can DM Kiak now too');
+    assert.equal((await s.call('/api/board/data')).status, 200, 'signed in');
+    const taken = await s.call('/api/board/link', { method: 'POST', body: { idToken: 'Ustranger2', nickname: 'Best' } });
+    assert.equal(taken.status, 403);
   } finally { s.close(); }
 });
 

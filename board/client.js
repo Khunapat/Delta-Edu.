@@ -35,7 +35,7 @@
   }
 
   // ---------- full-screen message (sign-in problems) ----------
-  function overlay(title, text, { button } = {}) {
+  function overlay(title, text, { button, choices } = {}) {
     let el = document.getElementById('delta-overlay');
     if (!el) {
       el = document.createElement('div');
@@ -55,9 +55,36 @@
       a.style.cssText = 'display:inline-block;margin-top:18px;background:#0B5C03;color:#FDFCF4;font-weight:700;border-radius:999px;padding:10px 22px;text-decoration:none';
       card.append(a);
     }
+    if (choices && choices.names.length) {
+      // "Who are you?": one button per team name this person may link as (no typing).
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:18px';
+      for (const name of choices.names) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = name;
+        b.style.cssText = 'font:inherit;font-size:16px;font-weight:700;background:#F3F7EF;color:#0B5C03;border:1px solid #DCE6D6;border-radius:999px;padding:10px 20px;cursor:pointer';
+        b.onclick = () => choices.pick(name, b);
+        wrap.append(b);
+      }
+      card.append(wrap);
+    }
     el.append(card);
   }
   const openInLine = () => (CFG.liffId ? { label: 'Open in LINE', href: 'https://liff.line.me/' + CFG.liffId } : null);
+
+  // ---------- first sign-in: tap your name ----------
+  function pickName(names, text) {
+    return new Promise((resolve) => {
+      const pick = async (name, btn) => {
+        btn.disabled = true; btn.textContent = name + '…';
+        const r = await http('/api/board/link', { method: 'POST', body: JSON.stringify({ idToken: window.liff.getIDToken(), nickname: name }) }).catch(() => ({ ok: false, body: null }));
+        if (r.ok) { el().remove(); resolve(r.body.member); return; }
+        overlay("Couldn't link", (r.body && r.body.error) || 'Try again in a minute.', { choices: { names, pick } });
+      };
+      overlay('Who are you?', text || 'Tap your name to link this LINE account (once).', { choices: { names, pick } });
+    });
+  }
+  const el = () => document.getElementById('delta-overlay');
 
   // ---------- sign-in ----------
   async function signIn() {
@@ -80,6 +107,9 @@
       window.liff.logout();
       window.liff.login({ redirectUri: location.href });
       return new Promise(() => {});
+    }
+    if (login.status === 403 && login.body && login.body.code === 'not_linked' && (login.body.choices || []).length) {
+      return pickName(login.body.choices, login.body.error);
     }
     overlay("Can't open the board", (login.body && login.body.error) || 'Sign-in failed', { button: openInLine() });
     return null;

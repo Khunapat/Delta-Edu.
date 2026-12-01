@@ -42,7 +42,7 @@ function init() {
   return ready;
 }
 
-const auth = new BoardAuth({ secret: cfg.board.sessionSecret, channelId: cfg.board.loginChannelId, team });
+const auth = new BoardAuth({ secret: cfg.board.sessionSecret, channelId: cfg.board.loginChannelId, team, linker: bot });
 const board = boardRouter({
   store, auth, init, liffId: cfg.board.liffId,
   onChange: async (change) => {
