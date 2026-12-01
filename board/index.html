@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* δelta Edu. team board. Layout: left sidebar nav, top bar, then cards on a soft grid.
-   Views: Dashboard, Brands, Tasks, Classes, Timeline, Decisions, Meetings, Notes, Feedback, Team.
+   Views: Dashboard, Brands, Tasks, Classes, Finance, Timeline, Decisions, Meetings, Notes, Feedback, Team.
    Data: the bot's Google Sheet, through /board/client.js (window.claude.use("db")). */
 /* δelta Edu. colours: deep green, light green, cream; LITE gold, Both blue. Light (cream) is the default. */
 :root, :root[data-ui="light"]{
@@ -21,6 +21,7 @@
   --stripe:rgba(31,42,29,.09);
   --s1:#0B5C03; --s2:#8A6A0C; --s3:#2F6A9E; --s4:#2F8F3A; --s5:#A1466F; --s6:#6B52B8;
   --b-uni:#0B5C03; --b-lite:#D4A017; --b-both:#3E7CB1;
+  --fin-inc:#2F8F3A; --fin-exp:#C7861B;
   --font-display:"Nunito",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-body:"Nunito",system-ui,-apple-system,"Segoe UI",sans-serif;
   --r:16px; --shadow:0 1px 2px rgba(31,42,29,.05),0 4px 14px rgba(31,42,29,.04); --glow:rgba(200,232,141,.55);
@@ -35,6 +36,7 @@
   --stripe:rgba(232,242,228,.10);
   --s1:#C8E88D; --s2:#E6BC45; --s3:#7FB0DB; --s4:#7BD08A; --s5:#E58FB6; --s6:#AC97EE;
   --b-uni:#C8E88D; --b-lite:#D4A017; --b-both:#5B95C9;
+  --fin-inc:#7BD08A; --fin-exp:#E8B14A;
   --shadow:none; --glow:rgba(200,232,141,.10); color-scheme:dark;
 }
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
@@ -131,23 +133,23 @@ a.btn,.kpi a.go{text-decoration:none;color:var(--ink)}
 .span2{grid-column:span 2}
 .rowspan2{grid-row:span 2}
 
-/* pill bar chart */
-.pills{display:flex;align-items:flex-end;justify-content:space-around;gap:10px;height:210px;padding-top:28px;position:relative}
-.pill-col{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1;min-width:0;height:100%}
-.pill-track{position:relative;width:min(52px,100%);flex:1;border-radius:999px;overflow:hidden;
+/* brand progress: one horizontal bar per brand */
+.hbars{display:grid;gap:16px;padding:4px 0 2px}
+.hbar-row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center}
+.hbar-row .btag{justify-self:start}
+.hbar-track{position:relative;height:14px;border-radius:999px;overflow:hidden;
   background:repeating-linear-gradient(135deg,var(--stripe) 0 5px,transparent 5px 10px);border:1px solid var(--line)}
-.pill-fill{position:absolute;left:0;right:0;bottom:0;border-radius:999px;background:var(--c,var(--accent));transform-origin:bottom;box-shadow:0 0 18px -4px var(--c,var(--accent))}
-.pill-track{transition:transform .25s}
-.pill-track:hover{transform:scaleX(1.08)}
+.hbar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--c,var(--accent));transform-origin:left;box-shadow:0 0 14px -3px var(--c,var(--accent))}
+.hbar-val{font-size:12.5px;color:var(--muted);font-weight:700;white-space:nowrap;text-align:right;min-width:96px}
+.hbar-val b{color:var(--ink)}
+.hbar-note{font-size:12.5px;color:var(--muted);margin:0}
+@media (max-width:560px){.hbar-row{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}.hbar-track{grid-column:1/-1;grid-row:2}.hbar-val{min-width:0}}
 .ms-mark{transform-box:fill-box;transform-origin:center}
 .kpi,.card.proj,.tcard{transition:transform .25s cubic-bezier(.2,.7,.2,1),border-color .25s,box-shadow .25s}
 .kpi:hover,.card.proj:hover{transform:translateY(-3px)}
 .tcard:hover{transform:translateY(-2px)}
 .kpi .go{transition:transform .3s cubic-bezier(.2,.7,.2,1)}
 .kpi:hover .go{transform:rotate(45deg)}
-.pill-pct{position:absolute;top:-24px;left:50%;transform:translateX(-50%);font-size:11.5px;font-weight:600;white-space:nowrap}
-.pill-wrap{position:relative;display:flex;flex-direction:column;align-items:center;flex:1;width:100%}
-.pill-name{font-size:12px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* reminder */
 .reminder{display:grid;gap:6px}
@@ -258,8 +260,14 @@ a.btn,.kpi a.go{text-decoration:none;color:var(--ink)}
 .modal-actions .right{display:flex;gap:8px;margin-left:auto}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13.5px;z-index:70;max-width:90vw}
 
-.tcard .period{font-size:12px;color:var(--muted)}
+.tcard .period{font-size:12px;color:var(--muted);font-weight:600}
 .tcard .period .left{color:var(--accent);font-weight:600}
+.tcard .period.late{color:var(--warn)}
+.tcard{grid-template-columns:minmax(0,1fr)}
+.tcard > *{min-width:0}
+.tcard .who{display:inline-flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.tcard .who .stack{flex:none}
+.tcard .who .names{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .tcard .bell{font-size:11.5px;color:var(--muted)}
 /* ---- Task summary tiles ---- */
 .tstats{display:grid;grid-template-columns:1.6fr repeat(6,minmax(0,1fr));gap:12px}
@@ -275,6 +283,56 @@ button.tstat:hover{transform:translateY(-2px);border-color:var(--accent)}
 .tstat .pbar i{display:block;height:100%;border-radius:999px;background:var(--on-hero);transform-origin:left}
 .tstat.warn .v{color:var(--warn)} .tstat.bad .v{color:var(--blocked)} .tstat.good .v{color:var(--done)}
 .tstat.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+/* finance */
+.kpis.fin{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.kpis.fin .kpi{min-height:128px;min-width:0}
+.kpis.fin .kpi .value{font-size:30px;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:2px;min-width:0}
+.fin-v .cur{font-size:.5em;font-weight:800;opacity:.75;white-space:pre}
+.fin-v .n{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.kpi.neg .value{color:var(--blocked)}
+.kpi.good .value{color:var(--done)}
+.kpi .hint.warn{color:var(--warn);font-weight:700}
+.mpick{display:inline-flex;align-items:center;gap:8px}
+.mpick b{min-width:130px;text-align:center;font-size:15px}
+.fchart{display:flex;align-items:stretch;gap:8px;height:230px}
+.fmon{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px;border:1px solid transparent;background:transparent;padding:8px 2px 6px;border-radius:12px;font:inherit;color:inherit;transition:background .2s,border-color .2s}
+.fmon:hover{border-color:var(--line)}
+.fmon.on{background:var(--accent-soft);border-color:var(--line)}
+.fbars{flex:1;width:100%;display:flex;justify-content:center;align-items:stretch;gap:5px;min-height:0}
+.ftrack{position:relative;width:min(20px,40%);border-radius:999px;overflow:hidden;
+  background:repeating-linear-gradient(135deg,var(--stripe) 0 5px,transparent 5px 10px);border:1px solid var(--line)}
+.ffill{position:absolute;left:0;right:0;bottom:0;border-radius:999px;background:var(--c);transform-origin:bottom;box-shadow:0 0 14px -4px var(--c)}
+.fmon .ml{font-size:12px;color:var(--muted);font-weight:700;white-space:nowrap}
+.fmon.on .ml{color:var(--ink)}
+.fgroup{display:grid;gap:10px}
+.fgroup h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.qbar .fill.exp{background:var(--fin-exp)}
+.qbar .fill.inc{background:var(--fin-inc)}
+.tag.income{background:var(--done-soft);color:var(--done)}
+.tag.expense{background:var(--warn-soft);color:var(--warn)}
+.otable.fin{min-width:0}
+.otable.fin tbody tr{cursor:pointer;transition:background .2s}
+.otable.fin tbody tr:hover{background:var(--panel-2)}
+.otable.fin td.note-c{max-width:260px;overflow-wrap:anywhere;color:var(--muted)}
+.otable.fin td.amt.income{color:var(--done)}
+.otable.fin tfoot td{text-align:right}
+.otable.fin tfoot td:first-child{text-align:left}
+@media (max-width:700px){
+  .otable.fin thead{display:none}
+  .otable.fin,.otable.fin tbody,.otable.fin tfoot{display:block}
+  .otable.fin tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 4px;border-bottom:1px solid var(--line)}
+  .otable.fin td{border:0;padding:0}
+  .otable.fin td.c-date{grid-column:1;font-weight:700}
+  .otable.fin td.amt{grid-column:2;grid-row:1}
+  .otable.fin td.c-type{grid-column:2;grid-row:2;justify-self:end}
+  .otable.fin td.c-cat{grid-column:1;grid-row:2;font-weight:600}
+  .otable.fin td.c-brand{grid-column:1}
+  .otable.fin td.note-c{grid-column:1/-1;max-width:none}
+  .otable.fin td.c-by{grid-column:1/-1;font-size:12px;color:var(--muted)}
+  .otable.fin td.c-by:empty,.otable.fin td.note-c:empty{display:none}
+  .otable.fin tfoot tr{grid-template-columns:1fr auto;border-bottom:0}
+}
+
 @media (max-width:1180px){.tstats{grid-template-columns:repeat(4,minmax(0,1fr))}.tstat.hero{grid-column:span 2}}
 @media (max-width:560px){.tstats{grid-template-columns:repeat(2,minmax(0,1fr))}.tstat .v{font-size:24px}}
 /* ---- Task quick actions ---- */
@@ -325,6 +383,13 @@ button.tstat:hover{transform:translateY(-2px);border-color:var(--accent)}
 .cal-ev.ms{background:var(--panel-2);border-left:0;border:1px solid var(--line)}
 .cal-ev .dia{width:9px;height:9px;flex:none;transform:rotate(45deg);border:2px solid var(--c);border-radius:2px}
 .cal-ev.ms.done .dia{background:var(--c)}
+.cal{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.cal-day{cursor:cell}
+.cal-ev.task,.cal-ev.ms{cursor:grab}
+.cal-day.drag-on{background:color-mix(in srgb,var(--accent) 16%,var(--panel));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 55%,transparent)}
+.cal-ev.drag-src{opacity:.4}
+body.cal-dragging,body.cal-dragging *{cursor:grabbing !important}
+.cal-hint{font-size:12.5px;color:var(--muted)}
 .cal-more{z-index:1;font-size:11.5px;color:var(--accent);font-weight:600;padding:0 10px;cursor:default;align-self:center}
 #tl .mlabel{font-size:11.5px}
 #tl .bar-label{fill:var(--ink);font-size:12px;font-weight:500}
@@ -574,6 +639,10 @@ button.pchip:hover span{text-decoration:underline}
   .ladder-row{grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:6px}
   .cls{grid-template-columns:48px minmax(0,1fr);}
   .cls > .btag{display:none}
+  .kpis.fin{grid-template-columns:1fr 1fr}
+  .kpis.fin .kpi .value{font-size:clamp(15px,5.2vw,24px)}
+  .fchart{height:190px;gap:4px}
+  .mpick b{min-width:112px}
 }
 @media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}body::before{animation:none}}
 </style>
@@ -595,6 +664,7 @@ button.pchip:hover span{text-decoration:underline}
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M16 7V5a2 2 0 0 0-2.5-1.9L5 5.4A2.6 2.6 0 0 0 3 8"/><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M21 11h-4a2.5 2.5 0 0 0 0 5h4"/><circle cx="17" cy="13.5" r=".6"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
 </svg>
 
@@ -609,6 +679,7 @@ button.pchip:hover span{text-decoration:underline}
         <a href="#brands" data-view="brands"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Brands</span><span class="badge num" id="b-brands">0</span></a>
         <a href="#tasks" data-view="tasks"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tasks</span><span class="badge num" id="b-tasks">0</span></a>
         <a href="#classes" data-view="classes"><svg class="ic"><use href="#i-cap"/></svg><span class="lbl">Classes</span><span class="badge num" id="b-classes">0</span></a>
+        <a href="#finance" data-view="finance"><svg class="ic"><use href="#i-wallet"/></svg><span class="lbl">Finance</span></a>
         <a href="#timeline" data-view="timeline"><svg class="ic"><use href="#i-cal"/></svg><span class="lbl">Timeline</span></a>
         <a href="#decisions" data-view="decisions"><svg class="ic"><use href="#i-scale"/></svg><span class="lbl">Decisions</span><span class="badge num" id="b-decisions">0</span></a>
         <a href="#meetings" data-view="meetings"><svg class="ic"><use href="#i-chat"/></svg><span class="lbl">Meetings</span></a>
@@ -657,7 +728,7 @@ button.pchip:hover span{text-decoration:underline}
           <div class="dash-grid">
             <section class="card span2" id="analytics">
               <div class="card-head"><h2>Brand progress</h2><span class="meta">Share of tasks done per brand</span></div>
-              <div class="pills" id="pills"><p class="empty">Loading…</p></div>
+              <div class="hbars" id="pills"><p class="empty">Loading…</p></div>
             </section>
             <section class="card" id="reminders">
               <div class="card-head"><h2>Next milestone</h2></div>
@@ -710,13 +781,13 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-tasks" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Tasks</h1><p>Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. Owners hear about changes in LINE.</p></div>
+            <div><h1>Tasks</h1><p>Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. The people responsible hear about changes in LINE.</p></div>
             <div class="btns"><button class="btn" id="sel-toggle" type="button">Select tasks</button><button class="btn primary act-task" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add task</button></div>
           </div>
           <div class="tstats" id="tstats" aria-label="Task summary"></div>
           <div class="filters">
             <select id="f-stream" aria-label="Filter by brand"></select>
-            <select id="f-owner" aria-label="Filter by owner"></select>
+            <select id="f-owner" aria-label="Filter by who is responsible"></select>
             <span class="muted num" id="task-count" style="font-size:13px"></span>
           </div>
           <div class="bulk hidden" id="bulk" role="toolbar" aria-label="Selected tasks">
@@ -755,11 +826,53 @@ button.pchip:hover span{text-decoration:underline}
         </div>
       </section>
 
+      <!-- FINANCE -->
+      <section id="v-finance" class="view hidden">
+        <div class="content" style="padding:0">
+          <div class="page-head">
+            <div><h1>Finance</h1><p>Income and expenses for Uni and LITE, month by month.</p></div>
+            <div class="btns">
+              <button class="btn" id="fin-budget-btn" type="button">Monthly budget</button>
+              <button class="btn" id="fin-add-inc" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add income</button>
+              <button class="btn primary" id="fin-add-exp" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add expense</button>
+            </div>
+          </div>
+          <div class="note"><span>Only the team can see this. It is never sent to the AI or posted in LINE.</span></div>
+          <div class="filters">
+            <span class="mpick">
+              <button class="icon-btn" id="fin-prev" type="button" aria-label="Previous month">‹</button>
+              <b id="fin-month" aria-live="polite">Month</b>
+              <button class="icon-btn" id="fin-next" type="button" aria-label="Next month">›</button>
+              <button class="btn sm" id="fin-now" type="button">This month</button>
+            </span>
+            <select id="ff-brand" aria-label="Filter by brand"></select>
+            <span class="muted num" id="fin-count" style="font-size:13px"></span>
+          </div>
+          <div class="kpis fin" id="fin-kpis"></div>
+          <div class="dash-grid">
+            <section class="card span2" id="fin-chart-card">
+              <div class="card-head"><h2>Last 6 months</h2>
+                <div class="legend"><span><i class="sw" style="background:var(--fin-inc)"></i>Income</span><span><i class="sw" style="background:var(--fin-exp)"></i>Expenses</span></div>
+              </div>
+              <div class="fchart" id="fin-chart"></div>
+            </section>
+            <section class="card span2" id="fin-cat-card">
+              <div class="card-head"><h2>By category</h2><span class="meta" id="fin-cat-meta"></span></div>
+              <div id="fin-cats" style="display:grid;gap:16px"></div>
+            </section>
+            <section class="card span4" id="fin-list-card">
+              <div class="card-head"><h2>Entries</h2><span class="meta" id="fin-list-meta"></span></div>
+              <div class="table-wrap" id="fin-list"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <!-- TIMELINE -->
       <section id="v-timeline" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Timeline</h1><p>Tasks from start to due date, classes and milestones. Click anything to edit it.</p></div>
+            <div><h1>Timeline</h1><p>Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.</p></div>
             <div class="btns">
               <div class="seg" id="tl-seg" role="tablist" aria-label="Timeline view">
                 <span class="seg-pill" aria-hidden="true"></span>
@@ -780,7 +893,7 @@ button.pchip:hover span{text-decoration:underline}
               <span class="meta" id="cal-meta"></span>
             </div>
             <div class="cal-wrap"><div class="cal" id="cal"></div></div>
-            <div class="legend" style="justify-content:flex-start"><span><i class="sw" style="background:var(--b-uni);border-radius:3px"></i>Task, colored by brand</span><span><i class="sw" style="background:transparent;border:1.5px dashed var(--b-lite);border-radius:3px"></i>Class</span><span><i class="sw" style="background:transparent;border:2px solid var(--muted);border-radius:2px;transform:rotate(45deg);width:9px;height:9px"></i>Milestone</span><span><i class="sw" style="background:transparent;border:2px solid var(--warn);border-radius:3px"></i>Late</span></div>
+            <div class="legend" style="justify-content:flex-start"><span><i class="sw" style="background:var(--b-uni);border-radius:3px"></i>Task, colored by brand</span><span><i class="sw" style="background:transparent;border:1.5px dashed var(--b-lite);border-radius:3px"></i>Class</span><span><i class="sw" style="background:transparent;border:2px solid var(--muted);border-radius:2px;transform:rotate(45deg);width:9px;height:9px"></i>Milestone</span><span><i class="sw" style="background:transparent;border:2px solid var(--warn);border-radius:3px"></i>Late</span><span class="cal-hint">Drag across days to add a task (on a phone: press and hold, then drag)</span></div>
           </section>
           <section class="card hidden" id="line-card">
             <div class="card-head"><h2>Timeline</h2><span class="meta">Darker part of a bar = time already passed</span></div>
@@ -854,6 +967,7 @@ button.pchip:hover span{text-decoration:underline}
 
 <div class="tip hidden" id="tip" role="tooltip"></div>
 <datalist id="dl-courses"></datalist>
+<datalist id="dl-fin-cats"></datalist>
 
 <script>
 (function(){
@@ -868,12 +982,12 @@ button.pchip:hover span{text-decoration:underline}
   const SV = ["--s1","--s2","--s3","--s4","--s5","--s6"];
   const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-  const VIEWS = ["dashboard","brands","tasks","classes","timeline","decisions","meetings","notes","feedback","team"];
+  const VIEWS = ["dashboard","brands","tasks","classes","finance","timeline","decisions","meetings","notes","feedback","team"];
 
   const state = { sel:new Set(), selMode:false, bulkConfirm:false, confirmDel:null, visibleIds:[],
-    tasks:[], milestones:[], classes:[], decisions:[], meetings:[], notes:[], members:[],
+    tasks:[], milestones:[], classes:[], decisions:[], meetings:[], notes:[], members:[], finance:[], budget:null,
     pay:null, rcfg:null, summary:null, meName:"", loaded:false, db:null,
-    view:"dashboard", f:{q:"", stream:"", owner:"", quick:""}, cf:{brand:"", tutor:""}, pastOpen:false,
+    view:"dashboard", f:{q:"", stream:"", owner:"", quick:""}, cf:{brand:"", tutor:""}, pastOpen:false, fin:{month:"", brand:""},
     calc:{src:"manual", students:"", hours:"", price:""}, ladderDraft:null };
 
   // ---------- helpers ----------
@@ -1106,15 +1220,15 @@ button.pchip:hover span{text-decoration:underline}
       anim(el, [{opacity:0, filter:"blur(10px)", transform:"translateY(18px) scale(.985)"},{opacity:1, filter:"blur(0px)", transform:"none"}],
         {duration:620, delay:Math.min(i++*60, 700), easing:EASE, fill:"backwards"});
     });
-    root.querySelectorAll(".kpi .value, .tstat .v, .sum-tiles .v").forEach((el) => countUp(el, 1100));
+    root.querySelectorAll(".kpi .value:not(.fin-v), .kpi .fin-v .n, .tstat .v, .sum-tiles .v").forEach((el) => countUp(el, 1100));
     root.querySelectorAll(".tstat").forEach((el, k) => anim(el, [{opacity:0, filter:"blur(8px)", transform:"translateY(12px)"},{opacity:1, filter:"blur(0px)", transform:"none"}], {duration:560, delay:80+k*50, easing:EASE, fill:"backwards"}));
     root.querySelectorAll(".tstat .pbar i").forEach((el) => anim(el, [{transform:"scaleX(0)"},{transform:"scaleX(1)"}], {duration:900, delay:350, easing:EASE, fill:"backwards"}));
     root.querySelectorAll(".donut-wrap .center").forEach((el) => countUp(el, 1200));
-    root.querySelectorAll(".pill-fill").forEach((el, k) => {
-      anim(el, [{transform:"scaleY(0)"},{transform:"scaleY(1.04)", offset:.8},{transform:"scaleY(1)"}], {duration:950, delay:320+k*90, easing:EASE, fill:"backwards"});
+    root.querySelectorAll(".hbar-fill").forEach((el, k) => {
+      anim(el, [{transform:"scaleX(0)"},{transform:"scaleX(1.03)", offset:.8},{transform:"scaleX(1)"}], {duration:950, delay:320+k*110, easing:EASE, fill:"backwards"});
     });
-    root.querySelectorAll(".pill-pct").forEach((el, k) => {
-      anim(el, [{opacity:0, transform:"translate(-50%,8px)"},{opacity:1, transform:"translate(-50%,0)"}], {duration:420, delay:900+k*90, easing:EASE, fill:"backwards"});
+    root.querySelectorAll(".ffill").forEach((el, k) => {
+      anim(el, [{transform:"scaleY(0)"},{transform:"scaleY(1.04)", offset:.8},{transform:"scaleY(1)"}], {duration:950, delay:320+k*55, easing:EASE, fill:"backwards"});
     });
     root.querySelectorAll(".gauge-seg").forEach((el, k) => {
       const fin = el.getAttribute("stroke-dasharray"); const C = fin.split(" ")[1];
@@ -1211,21 +1325,22 @@ button.pchip:hover span{text-decoration:underline}
     setKpi("k-doing", String(c.doing), overdue, overdue===1 ? "task overdue" : "tasks overdue");
     setKpi("k-pending", String(c.todo + c.blocked), c.blocked, "blocked");
   }
+  /** Brand progress: one horizontal bar per brand. Uni, LITE and Both always show, even with no tasks (an empty track). */
   function renderPills(){
     const box = $("pills"); box.replaceChildren();
-    const streams = streamList().filter(s=>state.tasks.some(t=>t.stream===s));
-    if (!streams.length){ box.append(h("p",{class:"empty"},"No tasks yet. Add one here or mention @Delta in the LINE group.")); return; }
+    const streams = streamList().filter(s=>BRANDS.includes(s) || state.tasks.some(t=>t.stream===s));
     streams.forEach(s => {
       const ts = state.tasks.filter(t=>t.stream===s);
       const done = ts.filter(t=>t.status==="done").length;
-      const pct = Math.round(done/ts.length*100);
-      box.append(h("div",{class:"pill-col"},
-        h("div",{class:"pill-wrap"},
-          h("div",{class:"pill-track","data-tip":s+": "+done+" of "+ts.length+" done ("+pct+"%)"},
-            h("div",{class:"pill-fill",style:"height:"+Math.max(pct, pct?8:0)+"%;--c:"+streamColor(s)})),
-          h("span",{class:"pill-pct num",style:"top:-22px"}, pct+"%")),
-        h("span",{class:"pill-name",title:s}, s)));
+      const pct = ts.length ? Math.round(done/ts.length*100) : 0;
+      box.append(h("div",{class:"hbar-row","data-brand":s},
+        btag(s),
+        h("div",{class:"hbar-track",role:"progressbar","aria-label":s+" tasks done","aria-valuemin":"0","aria-valuemax":"100","aria-valuenow":String(pct),
+            "data-tip":s+": "+done+" of "+ts.length+" done ("+pct+"%)"},
+          h("div",{class:"hbar-fill",style:"width:"+pct+"%;--c:"+streamColor(s)})),
+        h("span",{class:"hbar-val num"}, h("b",null, done+"/"+ts.length), " done · "+pct+"%")));
     });
+    if (!state.tasks.length) box.append(h("p",{class:"hbar-note"},"No tasks yet. Add one here or mention @Delta in the LINE group."));
   }
   function renderReminder(today){
     const box = $("reminder"); box.replaceChildren();
@@ -1372,8 +1487,8 @@ button.pchip:hover span{text-decoration:underline}
       const sub = s==="Uni" ? "University small groups" : s==="LITE" ? "SAT, GED, IGCSE, A-Level" : s==="Both" ? "Work shared by Uni and LITE" : "Other work";
       g.append(h("article",{class:"card proj"},
         h("div",{class:"top"}, h("span",{class:"dot",style:"background:"+streamColor(s)}), h("div",{style:"min-width:0"}, h("h3",null,name), h("div",{class:"muted",style:"font-size:12.5px"},sub)), h("span",{class:"muted num",style:"margin-left:auto;font-size:13px"}, pct+"%")),
-        ts.length ? bar : h("p",{class:"empty"},"No tasks yet"),
-        h("div",{class:"row"}, h("span",{class:"num"}, c.done+"/"+ts.length+" done"), h("span",null, c.blocked ? h("span",{class:"tag blocked"}, c.blocked+" blocked") : null, " ", late ? h("span",{class:"tag overdue"}, late+" late") : null)),
+        bar,
+        h("div",{class:"row"}, h("span",{class:"num"}, ts.length ? c.done+"/"+ts.length+" done" : "No tasks yet · 0%"), h("span",null, c.blocked ? h("span",{class:"tag blocked"}, c.blocked+" blocked") : null, " ", late ? h("span",{class:"tag overdue"}, late+" late") : null)),
         s!=="Both" && BRANDS.includes(s) ? h("div",{class:"row"}, h("span",null, cls.length ? cls.length+" upcoming "+(cls.length===1?"class":"classes")+" · "+cls.filter(x=>x.date<=wk).length+" this week" : "No upcoming classes")) : null,
         h("div",{class:"row"}, h("span",{class:"wrap-any"}, next ? "Next: "+next.title+" · "+fmtDate(next.date) : "No upcoming milestone"), h("div",{class:"stack"}, owners.slice(0,4).map(o=>avatar(o,true)))),
         h("a",{class:"btn sm",href:"#tasks",style:"justify-self:start",onclick:()=>{ state.f.stream = s; state.f.quick = ""; clearSel(); }}, "View tasks")));
@@ -1388,7 +1503,7 @@ button.pchip:hover span{text-decoration:underline}
   let dragId = null;
   function renderBoard(today){
     const fs = fillSelect($("f-stream"),"All brands",streamList(),state.f.stream);
-    const fo = fillSelect($("f-owner"),"All owners",ownerList(),state.f.owner);
+    const fo = fillSelect($("f-owner"),"Anyone responsible",ownerList(),state.f.owner);
     if (fs !== state.f.stream || fo !== state.f.owner){ state.f.stream = fs; state.f.owner = fo; clearSel(); }
     const rows0 = state.tasks.filter(matchesFilters);
     renderTaskStats(rows0, today);
@@ -1424,10 +1539,9 @@ button.pchip:hover span{text-decoration:underline}
           parentChip(t, !selMode),
           h("div",{class:"tt wrap-any"}, t.title),
           t.status==="blocked" && t.blocker ? h("div",{class:"blk wrap-any"}, t.blocker) : null,
-          t.start && t.due ? h("div",{class:"period num"}, fmtDate(t.start)+" → "+fmtDate(t.due)+" · "+(daysBetween(t.start,t.due)+1)+" days",
-            t.status!=="done" && !late ? h("span",{class:"left"}, " · "+(daysBetween(today,t.due))+" left") : null) : null,
-          h("div",{class:"meta"}, h("span",{class:late?"late":""}, t.due ? (late ? fmtDate(t.due)+" · late" : "Due "+fmtDate(t.due)) : "No due date"),
-            h("span",{class:"mr"}, subCountChip(t), h("span",{class:"stack"}, ownersOf(t).map(o=>avatar(o,true))))),
+          taskDates(t, today, late),
+          h("div",{class:"meta"}, h("span",{class:"who",title:"Responsible: "+ownersOf(t).join(", ")}, h("span",{class:"stack"}, ownersOf(t).slice(0,3).map(o=>avatar(o,true))), h("span",{class:"names"}, ownerNames(t))),
+            h("span",{class:"mr"}, subCountChip(t))),
           state.confirmDel === t.id ? h("div",{class:"confirm",onclick:(e)=>e.stopPropagation()}, "Delete this task?"+(orphanCount([t.id]) ? " Its "+orphanCount([t.id])+" "+subWord(orphanCount([t.id]))+" will stay as normal tasks." : ""),
             h("button",{type:"button",class:"btn danger",onclick:async(e)=>{ e.stopPropagation(); state.confirmDel = null; await deleteTasks([t.id]); }}, "Delete"),
             h("button",{type:"button",class:"btn",onclick:(e)=>{ e.stopPropagation(); state.confirmDel = null; render(); }}, "Keep")) : null);
@@ -1461,6 +1575,18 @@ button.pchip:hover span{text-decoration:underline}
     $("bulk-done").disabled = $("bulk-del").disabled = !state.sel.size;
     const orph = state.bulkConfirm ? orphanCount([...state.sel]) : 0;
     $("bulk-del").textContent = state.bulkConfirm ? "Confirm delete "+state.sel.size+"?"+(orph ? " ("+orph+" "+subWord(orph)+" "+(orph === 1 ? "stays" : "stay")+")" : "") : "Delete";
+  }
+  /** "Jai, Kiak +1": the responsible people's first names, at most two, then how many more. */
+  function ownerNames(t){
+    const n = ownersOf(t).map(o=>o.split(/\s+/)[0]);
+    return n.length > 2 ? n.slice(0,2).join(", ")+" +"+(n.length-2) : n.join(", ");
+  }
+  /** "From 25 Nov → Due 5 Dec" when both dates exist, else "Due 5 Dec" (or "From …", or "No due date"). */
+  function taskDates(t, today, late){
+    const txt = t.start && t.due ? "From "+fmtDate(t.start)+" → Due "+fmtDate(t.due) : t.due ? "Due "+fmtDate(t.due) : t.start ? "From "+fmtDate(t.start)+" · no due date" : "No due date";
+    const n = t.due ? daysBetween(today, t.due) : null;
+    return h("div",{class:"period num"+(late?" late":"")}, txt, late ? " · late" : null,
+      !late && t.due && t.status!=="done" && n <= 14 ? h("span",{class:"left"}, " · "+(n===0 ? "due today" : relDays(n))) : null);
   }
   /** After a failed save: client.js restores the document and redraws, which replaces the task objects.
       Only if no fresh copy arrived (the same object is still in state.tasks) put the old status back here. */
@@ -1667,6 +1793,145 @@ button.pchip:hover span{text-decoration:underline}
     if (await write(()=>state.db.doc('settings/pay').set({bands:out, updated:stamp(), by:state.meName||""}), "Ladder saved")){ state.ladderDraft = null; render(); }
   }
 
+  // ---------- FINANCE (board only: never sent to the AI or posted in LINE) ----------
+  const FIN_CATS = ["Course fees","Tutor pay","Ads","Tools & software","Venue","Materials","Other"];
+  const FTYPE = {income:"Income", expense:"Expense"};
+  const MONTHS_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  function cleanFin(id,d){
+    const a = Number(d.amount), b = cleanStream(d.brand);
+    return { id, date: isDate(str(d.date)) ? str(d.date) : "", type: d.type==="income" ? "income" : "expense", amount: Number.isFinite(a) && a > 0 ? a : 0,
+      brand: BRANDS.includes(b) ? b : "Both", category: str(d.category)||"Other", note: str(d.note), by: str(d.by), created: str(d.created), updated: str(d.updated) };
+  }
+  /** "THB 12,345" (en-US grouping, up to 2 decimals); negative as "THB -1,200". */
+  const fmtTHB = (n) => { const a = Math.abs(n); return "THB "+(n < 0 ? "-" : "")+(a < 1e13 ? Math.round(a*100)/100 : a).toLocaleString("en-US", {maximumFractionDigits:2}); };
+  /** The largest amount or budget the board accepts (THB); anything bigger is a typo, and Infinity would be saved as null. */
+  const FIN_MAX = 1e12;
+  /** A typed amount rounded to satang, or NaN when it is not a finite number. */
+  const finAmount = (v) => { const n = num(v); return Number.isFinite(n) ? Math.round(n*100)/100 : NaN; };
+  const finMonth = () => state.fin.month || todayISO().slice(0,7);
+  const shiftYM = (ym, n) => { const [y,m] = ym.split("-").map(Number); const d = new Date(y, m-1+n, 1); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
+  const ymLabel = (ym) => { const [y,m] = ym.split("-").map(Number); return MONTHS_LONG[m-1]+" "+y; };
+  const ymShort = (ym) => { const [y,m] = ym.split("-").map(Number); return MONTHS[m-1]+(m===1 ? " "+String(y).slice(2) : ""); };
+  function finSums(list){ let inc = 0, exp = 0; list.forEach(e=>{ if (e.type==="income") inc += e.amount; else exp += e.amount; }); return {inc, exp, net:inc-exp}; }
+  const monthlyBudget = () => { const n = state.budget ? Number(state.budget.monthly) : NaN; return Number.isFinite(n) && n > 0 ? n : null; };
+  function renderFinance(today){
+    const F = state.fin, ym = finMonth(), thisMonth = today.slice(0,7);
+    F.brand = fillSelect($("ff-brand"), "All brands", BRANDS, F.brand);
+    $("fin-month").textContent = ymLabel(ym);
+    $("fin-now").disabled = ym === thisMonth;
+    const all = state.finance.filter(e=>e.date);
+    const shown = all.filter(e=>!F.brand || e.brand===F.brand);
+    const month = shown.filter(e=>e.date.slice(0,7)===ym).sort((a,b)=>b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created)));
+    const S = finSums(month), nInc = month.filter(e=>e.type==="income").length, nExp = month.length - nInc;
+    const ent = (n) => n+(n===1 ? " entry" : " entries");
+    $("fin-count").textContent = ent(month.length)+" in "+ymLabel(ym)+(F.brand ? " · "+F.brand : "");
+
+    // KPI tiles
+    const k = $("fin-kpis"); k.replaceChildren();
+    // "THB" is a small unit in front of the number; only the number counts up
+    const money = (n) => { const t = fmtTHB(n); return [h("span",{class:"cur"}, "THB "), h("span",{class:"n"}, t.slice(4))]; };
+    const tile = (label, value, hint, cls, hintCls) => k.append(h("div",{class:"kpi"+(cls?" "+cls:"")}, h("span",{class:"label"},label),
+      h("span",{class:"value fin-v num"}, typeof value === "number" ? money(value) : h("span",{class:"n"}, value)), h("span",{class:"hint"+(hintCls?" "+hintCls:"")}, hint)));
+    tile("Income", S.inc, ent(nInc)+" · "+ymShort(ym), "hero");
+    tile("Expenses", S.exp, ent(nExp)+" · "+ymShort(ym));
+    tile("Net", S.net, "Income minus expenses", S.net < 0 ? "neg" : S.net > 0 ? "good" : "");
+    const budget = monthlyBudget();
+    if (budget != null){
+      const spent = finSums(all.filter(e=>e.date.slice(0,7)===ym)).exp, left = budget - spent; // the budget covers every brand
+      tile(ym === thisMonth ? "Budget left this month" : "Budget left", left,
+        left < 0 ? "Over budget by "+fmtTHB(-left)+" · all brands" : Math.round(spent/budget*100)+"% of "+fmtTHB(budget)+" used · all brands", left < 0 ? "neg" : "", left < 0 ? "warn" : "");
+    }
+    const ratio = S.inc ? Math.round(S.exp/S.inc*100) : null, inMonth = ym === thisMonth ? "this month" : "in "+ymShort(ym);
+    tile("Expense ratio", ratio == null ? "—" : ratio+"%", ratio == null ? (S.exp ? "No income "+inMonth+" to compare" : "No income yet "+inMonth) : "of income goes to expenses", ratio != null && ratio > 100 ? "neg" : "");
+
+    // last 6 months, ending at the picked month
+    const ch = $("fin-chart"); ch.replaceChildren();
+    const months = [5,4,3,2,1,0].map(i=>shiftYM(ym, -i));
+    const sums = months.map(m=>finSums(shown.filter(e=>e.date.slice(0,7)===m)));
+    const max = Math.max(0, ...sums.map(x=>Math.max(x.inc, x.exp)));
+    const hgt = (v) => max ? Math.max(v ? 3 : 0, v/max*100) : 0;
+    months.forEach((m, i) => {
+      const x = sums[i], tipText = ymLabel(m)+" · Income "+fmtTHB(x.inc)+" · Expenses "+fmtTHB(x.exp)+" · Net "+fmtTHB(x.net);
+      ch.append(h("button",{type:"button",class:"fmon"+(m===ym?" on":""),"data-month":m,"data-tip":tipText,"aria-label":tipText,"aria-pressed":String(m===ym),onclick:()=>{ F.month = m; render(); }},
+        h("div",{class:"fbars"},
+          h("div",{class:"ftrack"}, h("div",{class:"ffill inc",style:"height:"+hgt(x.inc)+"%;--c:var(--fin-inc)"})),
+          h("div",{class:"ftrack"}, h("div",{class:"ffill exp",style:"height:"+hgt(x.exp)+"%;--c:var(--fin-exp)"}))),
+        h("span",{class:"ml"}, ymShort(m))));
+    });
+
+    // by category, for the picked month
+    $("fin-cat-meta").textContent = ymLabel(ym);
+    const cats = $("fin-cats"); cats.replaceChildren();
+    [["expense","Expenses",S.exp],["income","Income",S.inc]].forEach(([type, label, total]) => {
+      const by = new Map(); month.filter(e=>e.type===type).forEach(e=>by.set(e.category, (by.get(e.category)||0) + e.amount));
+      if (!by.size) return;
+      const g = h("div",{class:"fgroup"}, h("h3",null, label+" · "+fmtTHB(total)));
+      [...by.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).forEach(([cat, v]) => {
+        const pct = total ? v/total*100 : 0;
+        g.append(h("div",{class:"qbar","data-cat":cat},
+          h("div",{class:"lab"}, h("span",null,cat), h("span",{class:"muted num"}, fmtTHB(v)+" · "+Math.round(pct)+"%")),
+          h("div",{class:"track"}, h("div",{class:"fill "+(type==="income"?"inc":"exp"),style:"width:"+pct+"%"}))));
+      });
+      cats.append(g);
+    });
+    if (!cats.children.length) cats.append(h("p",{class:"empty"}, "Nothing recorded for "+ymLabel(ym)+"."));
+
+    // entries of the picked month
+    $("fin-list-meta").textContent = ent(month.length);
+    const box = $("fin-list"); box.replaceChildren();
+    if (!month.length){
+      box.append(h("p",{class:"empty"}, all.length ? "No entries in "+ymLabel(ym)+(F.brand ? " for "+F.brand : "")+". Pick another month or add one."
+        : "No entries yet. Use Add income for course fees, and Add expense for tutor pay, ads, tools or a venue."));
+      return;
+    }
+    box.append(h("table",{class:"otable fin"},
+      h("thead",null, h("tr",null, h("th",null,"Date"), h("th",null,"Type"), h("th",null,"Category"), h("th",null,"Brand"), h("th",null,"Note"), h("th",{class:"r"},"Amount"), h("th",null,"By"))),
+      h("tbody",null, month.map(e => h("tr",{"data-id":e.id,tabindex:"0","aria-label":"Edit "+FTYPE[e.type]+" "+fmtTHB(e.amount)+" "+e.category,
+          onclick:()=>openFinDialog(e), onkeydown:(ev)=>{ if (ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); openFinDialog(e); } }},
+        h("td",{class:"c-date num"}, fmtDate(e.date)),
+        h("td",{class:"c-type"}, h("span",{class:"tag "+e.type}, FTYPE[e.type])),
+        h("td",{class:"c-cat"}, e.category),
+        h("td",{class:"c-brand"}, btag(e.brand)),
+        h("td",{class:"note-c"}, e.note),
+        h("td",{class:"amt num "+e.type}, fmtTHB(e.amount)),
+        h("td",{class:"c-by"}, e.by)))),
+      h("tfoot",null, h("tr",null, h("td",{colspan:"5"}, "Income "+fmtTHB(S.inc)+" · Expenses "+fmtTHB(S.exp)), h("td",{class:"amt num"}, "Net "+fmtTHB(S.net)), h("td",null)))));
+  }
+  function openFinDialog(e, type){
+    const isNew = !e, ym = finMonth(), today = todayISO();
+    e = e || {date: ym === today.slice(0,7) ? today : ym+"-01", type: type==="income" ? "income" : "expense", amount:"", brand: state.fin.brand || "Both", category:"", note:""};
+    $("dl-fin-cats").replaceChildren(...[...new Set(FIN_CATS.concat(state.finance.map(x=>x.category)))].filter(Boolean).map(x=>h("option",{value:x})));
+    const iType = selectEl([["income","Income"],["expense","Expense"]], e.type);
+    const iDate = inputEl("date", e.date);
+    const iAmt = inputEl("number", e.amount || "", {min:"0",step:"any",inputmode:"decimal",placeholder:"0"});
+    const iBrand = selectEl(BRANDS, e.brand);
+    const iCat = inputEl("text", e.category, {maxlength:"60",list:"dl-fin-cats",placeholder:"e.g. Course fees, Tutor pay, Ads"});
+    const iNote = inputEl("text", e.note, {maxlength:"200",placeholder:"What was it for?"});
+    const fields = h("div",{class:"fields"}, field("Type",iType), field("Date",iDate), field("Amount (THB)",iAmt), field("Brand",iBrand), field("Category",iCat,true), field("Note",iNote,true),
+      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"Only the team can see this. It is never sent to the AI or posted in LINE."));
+    modal(isNew ? (e.type==="income" ? "Add income" : "Add expense") : "Edit entry", fields, async () => {
+      const amount = finAmount(iAmt.value);
+      const body = { date:iDate.value, type:iType.value, amount, brand:iBrand.value, category:iCat.value.trim()||"Other", note:iNote.value.trim(), updated:stamp() };
+      if (!FTYPE[body.type]){ iType.focus(); toast("Pick Income or Expense"); return false; }
+      if (!isDate(body.date)){ iDate.focus(); toast("Pick a date"); return false; }
+      if (!(amount > 0)){ iAmt.focus(); toast("The amount must be more than 0"); return false; }
+      if (amount > FIN_MAX){ iAmt.focus(); toast("That amount is too large (max "+fmtTHB(FIN_MAX)+")"); return false; }
+      if (isNew){ body.by = state.meName || ""; body.created = stamp(); return write(()=>state.db.collection('finance').add(body), body.type==="income" ? "Income added" : "Expense added"); }
+      return write(()=>state.db.doc('finance/'+e.id).update(body), "Entry saved");
+    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('finance/'+e.id).delete(), "Entry deleted") });
+  }
+  function openBudgetDialog(){
+    const cur = monthlyBudget();
+    const i = inputEl("number", cur == null ? "" : cur, {min:"0",step:"any",inputmode:"decimal",placeholder:"Empty = no budget"});
+    modal("Monthly budget", h("div",{class:"fields"}, field("Expense budget per month (THB)", i, true),
+      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"Shows how much is left each month, for all brands together. Leave it empty for no budget.")), async () => {
+      const v = i.value.trim(), n = finAmount(v);
+      if (v && !(n > 0)){ i.focus(); toast("The budget must be more than 0, or empty for none"); return false; }
+      if (v && n > FIN_MAX){ i.focus(); toast("That budget is too large (max "+fmtTHB(FIN_MAX)+")"); return false; }
+      return write(()=>state.db.doc('settings/budget').set({monthly: v ? n : null}), v ? "Budget saved" : "Budget removed");
+    });
+  }
+
   // ---------- TIMELINE: calendar + line timeline ----------
   function tlItems(withClasses){
     const items = [];
@@ -1696,7 +1961,11 @@ button.pchip:hover span{text-decoration:underline}
     return ends.length;
   }
   function renderCalendar(today){
-    const box = $("cal"); box.replaceChildren();
+    const box = $("cal");
+    // While a finger is on the calendar, keep its nodes: a touch stays aimed at the node it started on,
+    // and a detached node gets no touchmove, so the page would pan and cancel the drag. endDrag redraws.
+    if (calG && calG.touch && box.firstChild){ state.calStale = true; return; }
+    box.replaceChildren();
     if (!state.calMonth) state.calMonth = today.slice(0,7);
     const [y, mo] = state.calMonth.split("-").map(Number);
     $("cal-title").textContent = ["January","February","March","April","May","June","July","August","September","October","November","December"][mo-1]+" "+y;
@@ -1721,7 +1990,7 @@ button.pchip:hover span{text-decoration:underline}
       for (let d=0; d<7; d++){
         const dd = new Date(ws); dd.setDate(dd.getDate()+d); const dI = iso(dd);
         const cls = "cal-day"+(dd.getMonth()!==mo-1?" out":"")+(dI===today?" today":"")+(d>=5?" wkend":"")+(d===6?" last":"");
-        row.append(h("div",{class:cls,style:"grid-column:"+(d+1)+";grid-row:1 / -1"},
+        row.append(h("div",{class:cls,style:"grid-column:"+(d+1)+";grid-row:1 / -1","data-date":dI},
           h("span",{class:"dn num"}, dd.getDate()===1 ? dd.getDate()+" "+MONTHS[dd.getMonth()] : dd.getDate())));
         if (hidden[d]) row.append(h("span",{class:"cal-more",style:"grid-column:"+(d+1)+";grid-row:"+(showL+2),
           "data-tip": list.filter(it=>it.lane>=MAXL && it.a<=d && it.b>=d).map(it=>itemTip(it,today)).join("\n")}, "+"+hidden[d]+" more"));
@@ -1732,7 +2001,7 @@ button.pchip:hover span{text-decoration:underline}
         if (it.kind==="task") extra = (it.t.status==="done"?" done":"")+(isOverdue(it.t,today)?" late":"")+" st-"+it.t.status;
         else if (it.kind==="ms") extra = (it.m.done?" done":"")+(!it.m.done && it.s < today ? " late" : "");
         else extra = it.c.status==="cancelled" ? " cancel" : "";
-        const ev = h("button",{type:"button",class:"cal-ev "+it.kind+(it.cl?" cl":"")+(it.cr?" cr":"")+extra,
+        const ev = h("button",{type:"button",class:"cal-ev "+it.kind+(it.cl?" cl":"")+(it.cr?" cr":"")+extra,"data-key":it.kind+":"+(it.kind==="task" ? it.t.id : it.kind==="ms" ? it.m.id : it.c.id),
           style:"grid-column:"+(it.a+1)+" / "+(it.b+2)+";grid-row:"+(it.lane+2)+";--c:"+col, "data-tip":itemTip(it,today), "aria-label":itemTip(it,today), onclick:()=>openItem(it)},
           it.kind==="ms" ? h("i",{class:"dia"}) : null, it.kind==="lesson" && it.c.time ? h("b",{class:"tm num"}, it.c.time) : null, h("span",null, it.title));
         row.append(ev);
@@ -1741,7 +2010,134 @@ button.pchip:hover span{text-decoration:underline}
     }
     const inMonth = all.filter(it => it.s <= state.calMonth+"-31" && it.e >= state.calMonth+"-01").length;
     $("cal-meta").textContent = inMonth ? inMonth+" items this month" : "Nothing scheduled this month";
+    paintDrag(); // a redraw during a drag keeps the highlighted days
   }
+
+  // ---------- calendar: drag across days to add a task, drag a task or milestone to move it ----------
+  // Mouse: press and drag. Touch: press and hold (LONG_PRESS ms) then drag, so a normal swipe still scrolls; a tap adds a one-day task.
+  // Esc or pointercancel cancels. Nothing is written until the drop, and then only once.
+  const LONG_PRESS = 350;
+  let calG = null;
+  /** The calendar day (YYYY-MM-DD) under a screen point, or "". */
+  function dayAt(x, y){
+    for (const el of document.elementsFromPoint(x, y)) if (el.classList && el.classList.contains("cal-day") && el.dataset.date) return el.dataset.date;
+    return "";
+  }
+  /** The movable item behind a calendar bar: tasks and milestones; classes are not moved here. */
+  function calItem(el){
+    const [kind, id] = String(el.getAttribute("data-key")||"").split(":");
+    if (kind === "task"){ const t = state.tasks.find(x=>x.id===id); if (!t || (!t.start && !t.due)) return null; const a = t.start||t.due, b = t.due||t.start; return {kind, key:kind+":"+id, t, s:a<=b?a:b, e:a<=b?b:a}; }
+    if (kind === "ms"){ const m = state.milestones.find(x=>x.id===id); return m && m.date ? {kind, key:kind+":"+id, m, s:m.date, e:m.date} : null; }
+    return null;
+  }
+  function dragRange(g){
+    if (g.kind === "create") return g.start <= g.cur ? [g.start, g.cur] : [g.cur, g.start];
+    const n = daysBetween(g.start, g.cur); return [addDays(g.it.s, n), addDays(g.it.e, n)];
+  }
+  function paintDrag(){
+    document.querySelectorAll("#cal .drag-on, #cal .drag-src").forEach(el=>el.classList.remove("drag-on","drag-src"));
+    const g = calG; document.body.classList.toggle("cal-dragging", !!(g && g.active && g.kind === "move"));
+    if (!g || !g.active) return;
+    tip.classList.add("hidden");
+    const [a, b] = dragRange(g);
+    document.querySelectorAll("#cal .cal-day[data-date]").forEach(el=>{ if (el.dataset.date >= a && el.dataset.date <= b) el.classList.add("drag-on"); });
+    if (g.kind === "move") document.querySelectorAll('#cal .cal-ev[data-key="'+g.it.key+'"]').forEach(el=>el.classList.add("drag-src"));
+  }
+  function endDrag(){
+    if (calG){ clearTimeout(calG.timer); cancelAnimationFrame(calG.raf); }
+    calG = null; paintDrag();
+    if (state.calStale){ state.calStale = false; render(); } // a redraw put off during a touch drag
+  }
+  /** Near the left or right edge of the (phone-width) calendar scroller, keep scrolling so a drag can reach the other days. */
+  function edgeScroll(){
+    const g = calG; if (!g || !g.active) return;
+    const w = $("cal").parentElement, r = w.getBoundingClientRect();
+    const dx = g.lx < r.left + 28 ? -10 : g.lx > r.right - 28 ? 10 : 0;
+    if (dx && w.scrollWidth > w.clientWidth){
+      const before = w.scrollLeft; w.scrollLeft += dx;
+      if (w.scrollLeft !== before){ const d = dayAt(g.lx, g.ly); if (d && d !== g.cur){ g.cur = d; paintDrag(); } }
+    }
+    g.raf = requestAnimationFrame(edgeScroll);
+  }
+  /** After a drop, the browser's own mouse/click events for this press must not reach the dialog that just opened.
+   *  A new press (pointerdown) always ends it, so a fresh tap is never eaten. */
+  function swallowClicks(){
+    const stop = (e) => { e.preventDefault(); e.stopPropagation(); if (e.type === "click") off(); };
+    const off = () => { clearTimeout(tm); ["mousedown","mouseup","click"].forEach(t=>window.removeEventListener(t, stop, true)); window.removeEventListener("pointerdown", off, true); };
+    ["mousedown","mouseup","click"].forEach(t=>window.addEventListener(t, stop, true));
+    window.addEventListener("pointerdown", off, true);
+    const tm = setTimeout(off, 600);
+  }
+  let calEscPid = null; // the pointer whose drag Esc cancelled: its release must not open anything
+  async function moveItem(it, n){
+    if (!writable()){ toast("The board isn't connected yet."); return; }
+    if (it.kind === "ms"){
+      const m = it.m, prev = m.date, date = addDays(m.date, n);
+      m.date = date; render(); // optimistic; client.js puts the document back if the save fails
+      const ok = await write(()=>state.db.doc('milestones/'+m.id).update({date, updated:stamp()}), "Moved to "+fmtDate(date));
+      if (!ok && state.milestones.find(x=>x.id===m.id) === m){ m.date = prev; render(); }
+      return;
+    }
+    const t = it.t, prev = {start:t.start, due:t.due}, body = {};
+    if (t.start) body.start = addDays(t.start, n);
+    if (t.due) body.due = addDays(t.due, n);
+    Object.assign(t, body); state.flashId = t.id; render();
+    const ok = await write(()=>state.db.doc('tasks/'+t.id).update(Object.assign({}, body, {updated:stamp()})),
+      "Moved to "+(body.start && body.due ? fmtDate(body.start)+" → "+fmtDate(body.due) : fmtDate(body.due || body.start)));
+    if (!ok && state.tasks.find(x=>x.id===t.id) === t){ Object.assign(t, prev); render(); }
+  }
+  $("cal").addEventListener("pointerdown", (e) => {
+    if (calG || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    calEscPid = null;
+    if (e.target.closest(".cal-more")) return;
+    const day = dayAt(e.clientX, e.clientY); if (!day) return;
+    const evEl = e.target.closest(".cal-ev");
+    let g;
+    if (evEl){ const it = calItem(evEl); if (!it) return; g = {kind:"move", it}; } // a press on a class does nothing here: its click opens it
+    else g = {kind:"create"};
+    Object.assign(g, {pid:e.pointerId, touch:e.pointerType !== "mouse", x0:e.clientX, y0:e.clientY, lx:e.clientX, ly:e.clientY, start:day, cur:day, active:false, timer:0, raf:0});
+    calG = g;
+    if (g.touch) g.timer = setTimeout(()=>{ if (calG === g){ g.active = true; paintDrag(); edgeScroll(); } }, LONG_PRESS);
+    else if (g.kind === "create"){ e.preventDefault(); g.active = true; paintDrag(); edgeScroll(); } // no text selection while dragging
+  });
+  window.addEventListener("pointermove", (e) => {
+    const g = calG; if (!g || e.pointerId !== g.pid) return;
+    if (!g.active){
+      if (g.touch){ if (Math.hypot(e.clientX-g.x0, e.clientY-g.y0) > 10) endDrag(); return; } // a swipe: let the page scroll
+      const d0 = dayAt(e.clientX, e.clientY); if (!d0 || d0 === g.start) return; // a mouse press on a bar becomes a move on another day
+      g.active = true; edgeScroll();
+    }
+    g.lx = e.clientX; g.ly = e.clientY;
+    const d = dayAt(e.clientX, e.clientY);
+    if (d && d !== g.cur){ g.cur = d; paintDrag(); }
+  });
+  window.addEventListener("pointerup", (e) => {
+    const g = calG;
+    if (!g){ if (calEscPid === e.pointerId){ calEscPid = null; swallowClicks(); } return; }
+    if (e.pointerId !== g.pid) return;
+    const was = g.active; endDrag();
+    if (g.kind === "create"){
+      if (g.touch && !was && Math.hypot(e.clientX-g.x0, e.clientY-g.y0) > 10) return;
+      const [a, b] = dragRange(g);
+      swallowClicks(); openTaskDialog(null, {start:a, due:b});
+      return;
+    }
+    if (!was) return; // a plain click or tap on a bar: its own click opens the edit dialog
+    swallowClicks();
+    const n = daysBetween(g.start, g.cur);
+    if (n) moveItem(g.it, n);
+    else if (g.touch) openItem(g.it); // a long press without moving is a slow tap: open it
+  });
+  window.addEventListener("pointercancel", (e) => { if (calG && e.pointerId === calG.pid) endDrag(); });
+  window.addEventListener("keydown", (e) => {
+    if (!calG || e.key !== "Escape") return;
+    e.preventDefault();
+    if (calG.active) calEscPid = calG.pid; // the click after this press is ignored, wherever it lands
+    endDrag();
+  });
+  // once a long-press drag is on, the finger drags the range instead of scrolling the page
+  $("cal").addEventListener("touchmove", (e) => { if (calG && calG.active && e.cancelable) e.preventDefault(); }, {passive:false});
+  $("cal").addEventListener("contextmenu", (e) => { if (calG && calG.touch) e.preventDefault(); });
   function renderLine(today){
     const box = $("tl"); box.replaceChildren();
     const all = tlItems(false);
@@ -2119,33 +2515,33 @@ button.pchip:hover span{text-decoration:underline}
     subPanel = { el: box, redraw };
     return box;
   }
-  /** preset (new tasks only): { parent, stream, title, owner }, e.g. from a parent's Add subtask. */
+  /** preset (new tasks only): { parent, stream, title, owner, start, due }, e.g. from a parent's Add subtask or a drag on the calendar. */
   function openTaskDialog(t, preset){
     const isNew = !t;
     preset = preset || {};
     t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),owner:preset.parent ? (preset.owner||"") : state.meName||"",
-      status:"todo",due:"",start:preset.parent ? "" : todayISO(),priority:"med",blocker:"",notify:true,parent:preset.parent||""};
+      status:"todo",due:isDate(preset.due) ? preset.due : "",start:preset.start != null ? (isDate(preset.start) ? preset.start : "") : (preset.parent ? "" : todayISO()),priority:"med",blocker:"",notify:true,parent:preset.parent||""};
     const iTitle = inputEl("text", t.title, {required:true,maxlength:"140",placeholder:"What needs doing?"});
     const iStream = selectEl(BRANDS, t.stream || "Uni"); // an old custom tag stays as it is until changed
     const iOwner = peoplePick(t.owner);
     const iStatus = selectEl(COLS.map(k=>[k,STATUS[k]]), t.status);
     const iPrio = selectEl(Object.keys(PRIO).map(k=>[k,PRIO[k]]), t.priority);
     const iStart = inputEl("date", t.start), iDue = inputEl("date", t.due);
-    const iNotify = selectEl([["on","On: tell new owners in LINE"],["off","Off: don't message new owners"]], t.notify ? "on" : "off");
+    const iNotify = selectEl([["on","On: tell them in LINE"],["off","Off: don't message them"]], t.notify ? "on" : "off");
     const iBlk = areaEl(t.blocker, 2, "What's in the way, and who can help?"); iBlk.maxLength = 300;
     let streamTouched = false; iStream.addEventListener("change", ()=>{ streamTouched = true; });
     // A new task follows its parent's brand until someone picks a brand by hand.
     const iParent = parentField(t.parent, isNew ? "" : t.id, (p) => { if (isNew && p && !streamTouched && BRANDS.includes(p.stream)) iStream.value = p.stream; });
-    const fields = h("div",{class:"fields"}, field("Task",iTitle,true), iParent.el, field("Brand",iStream), field("Priority",iPrio), pickField("Owners",iOwner),
-      field("Status",iStatus), field("Notify in LINE",iNotify), field("Start date",iStart), field("Due date",iDue), field("Blocker or risk note",iBlk,true),
-      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"New owners get a LINE message unless Notify is Off; done and blocked tasks show in the team group."));
+    const fields = h("div",{class:"fields"}, field("Task",iTitle,true), iParent.el, field("Brand",iStream), field("Priority",iPrio), pickField("Responsible",iOwner),
+      field("Status",iStatus), field("Notify in LINE",iNotify), field("From",iStart), field("Due",iDue), field("Blocker or risk note",iBlk,true),
+      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"People newly made responsible get a LINE message unless Notify is Off; done and blocked tasks show in the team group."));
     subPanel = null;
     modal(isNew?(preset.parent?"Add subtask":"Add task"):"Edit task", fields, async () => {
       const parent = iParent.get();
       const body = { title:iTitle.value.trim(), stream:iStream.value, owner:iOwner.get()||"Unassigned", status:iStatus.value,
         start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", parent, updated:stamp() };
       if (!body.title){ iTitle.focus(); toast("Add a title first"); return false; }
-      if (body.start && body.due && body.start > body.due){ iStart.focus(); toast("Start date is after the due date."); return false; }
+      if (body.start && body.due && body.start > body.due){ iStart.focus(); toast("From is after Due. Pick an earlier From date."); return false; }
       if (parent && !taskMap().has(parent)){ toast("That parent task was deleted. Pick another one or None."); iParent.redraw(); return false; }
       // Like the server, only a changed parent is checked, so an old loop never blocks a save.
       if (parent && !isNew && parent !== (t.parent||"") && (parent === t.id || descendantIds(t.id).has(parent))){ toast("That task is one of this task's subtasks, so it can't be its parent."); return false; }
@@ -2273,7 +2669,7 @@ button.pchip:hover span{text-decoration:underline}
     root.querySelectorAll("[data-keep]").forEach(el=>{ if (keep[el.dataset.keep] != null && el.tagName !== "SELECT") el.value = keep[el.dataset.keep]; });
     if (keep.__focus){ const el = root.querySelector('[data-keep="'+keep.__focus+'"]'); if (el) el.focus({preventScroll:true}); }
   }
-  const RENDER = { dashboard:renderDashboard, brands:renderBrands, tasks:renderBoard, classes:renderClasses, timeline:renderTimeline,
+  const RENDER = { dashboard:renderDashboard, brands:renderBrands, tasks:renderBoard, classes:renderClasses, finance:renderFinance, timeline:renderTimeline,
     decisions:renderDecisions, meetings:renderMeetings, notes:renderNotes, feedback:renderFeedback, team:renderWorkload };
   function renderNow(){
     const today = todayISO(); const d = parseISO(today);
@@ -2347,6 +2743,13 @@ button.pchip:hover span{text-decoration:underline}
   $("f-owner").addEventListener("change", (e)=>{ state.f.owner = e.target.value; clearSel(); render(); });
   $("fc-brand").addEventListener("change", (e)=>{ state.cf.brand = e.target.value; render(); });
   $("fc-tutor").addEventListener("change", (e)=>{ state.cf.tutor = e.target.value; render(); });
+  $("ff-brand").addEventListener("change", (e)=>{ state.fin.brand = e.target.value; render(); });
+  $("fin-prev").addEventListener("click", ()=>{ state.fin.month = shiftYM(finMonth(), -1); render(); });
+  $("fin-next").addEventListener("click", ()=>{ state.fin.month = shiftYM(finMonth(), 1); render(); });
+  $("fin-now").addEventListener("click", ()=>{ state.fin.month = ""; render(); });
+  $("fin-add-inc").addEventListener("click", ()=>openFinDialog(null, "income"));
+  $("fin-add-exp").addEventListener("click", ()=>openFinDialog(null, "expense"));
+  $("fin-budget-btn").addEventListener("click", openBudgetDialog);
   let lastW = 0;
   new ResizeObserver(()=>{ const w = document.body.clientWidth; if (Math.abs(w-lastW) > 4){ lastW = w; slidePill(document.querySelector("#nav a.on"), true); slideTlSeg.last = null; render(); } }).observe(document.body);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(()=>slidePill(document.querySelector("#nav a.on"), true));
@@ -2370,9 +2773,9 @@ button.pchip:hover span{text-decoration:underline}
     const onErr = (e) => { confirmed = true; clearTimeout(timer); setLive("offline");
       if (!(e && e.code === "revoked")) setNote("Lost connection to the board. Reload the page to reconnect.", true);
       render(); };
-    const CLEAN = { tasks:cleanTask, milestones:cleanMs, classes:cleanClass, decisions:cleanDec, meetings:cleanMeet, notes:cleanNote,
+    const CLEAN = { tasks:cleanTask, milestones:cleanMs, classes:cleanClass, decisions:cleanDec, meetings:cleanMeet, notes:cleanNote, finance:cleanFin,
       members:(id,d)=>({ id, nickname:str(d.nickname), role:str(d.role), admin:d.admin===true, linked:d.linked!==false }) };
-    for (const coll of ['tasks', 'milestones', 'classes', 'decisions', 'meetings', 'notes', 'members']){
+    for (const coll of ['tasks', 'milestones', 'classes', 'decisions', 'meetings', 'notes', 'members', 'finance']){
       db.collection(coll).onSnapshot((snap)=>{
         onRemote(coll, snap);
         state[coll] = snap.docs.filter(d=>d.exists !== false).map(d=>CLEAN[coll](d.id, d.data()||{}));
@@ -2384,6 +2787,7 @@ button.pchip:hover span{text-decoration:underline}
     one('settings/pay', 'pay', ()=>{ state.ladderDraft = null; });
     one('research/config', 'rcfg');
     one('research/summary', 'summary');
+    one('settings/budget', 'budget');
   })();
 })();
 </script>

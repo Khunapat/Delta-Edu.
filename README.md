@@ -187,14 +187,19 @@ Logs: `gcloud run services logs read delta-edu-bot --region asia-southeast1 --li
 
 Hosted by the same Cloud Run service at `/board`, on **the same Sheet** as the
 bot. It is the team's earlier claude.ai project dashboard (sidebar, KPI cards,
-pill charts, kanban, calendar/timeline, live indicator, light/dark switch and its
+bar charts, kanban, calendar/timeline, live indicator, light/dark switch and its
 animations) rebuilt in the δelta Edu. colours (deep green, light green, cream;
 LITE gold) and font (Nunito). Pages:
 
-- **Dashboard**: KPI cards, brand progress, next milestone, deadlines, classes
+- **Dashboard**: KPI cards, brand progress (one horizontal bar per brand; Uni,
+  LITE and Both always listed, an empty track at 0%), next milestone, deadlines, classes
   this week, open decisions, team, task progress donut, risks, milestones.
-- **Brands**: one card per brand (Uni, LITE, Both) with progress and classes.
-- **Tasks**: summary tiles, brand/owner filters, kanban (drag, ✓, bulk select).
+- **Brands**: one card per brand (Uni, LITE, Both) with progress (an empty brand
+  shows a 0% track) and classes.
+- **Tasks**: summary tiles, brand/responsible filters, kanban (drag, ✓, bulk select).
+  The task dialog says **Responsible**, **From** and **Due**; a kanban card shows the
+  responsible people's first names (two, then "+N") and "From 25 Nov → Due 5 Dec"
+  (only Due when there is no start).
   Subtasks: pick a **parent** when creating or editing a task, and add or pick
   subtasks from the parent's edit view. The server refuses a task as its own parent,
   a loop (a parent that is already one of the task's subtasks) or a parent that
@@ -202,7 +207,19 @@ LITE gold) and font (Nunito). Pages:
   subtask's card says "↳ part of …" and a parent's card "Subtasks 2/3 done" (also in
   the 08:00 DM); the AI sees "title (part of X)".
 - **Classes**: schedule, tutor pay calculator, pay ladder.
-- **Timeline**: calendar (tasks, milestones, classes) or timeline bars.
+- **Finance**: income and expense entries (`finance/<id>`: date, type, amount in THB,
+  brand, category, note, by) and an optional monthly expense budget
+  (`settings/budget`). Month picker, tiles (income, expenses, net, budget left,
+  expense ratio), a 6-month income vs expense chart, category bars and the month's
+  entries with add / edit / delete and a brand filter. Amounts must be more than 0
+  (and at most THB 1,000,000,000,000). Finance data stays on the board: it is never
+  sent to the AI or posted in LINE.
+- **Timeline**: calendar (tasks, milestones, classes) or timeline bars. On the
+  calendar, drag across days to add a task (From and Due filled in; a click or tap on
+  a day adds a one-day task), and drag a task or milestone to another day to move it
+  (a task keeps its length; classes don't move here). On a phone, press and hold
+  first, then drag, so a normal swipe still scrolls. Esc cancels; nothing is saved
+  until the drop.
 - **Decisions** (open / agreed / dropped), **Meetings**, **Notes** (private team
   notes the AI reads), **Feedback** (Google Form summary), **Team** (workload).
 
