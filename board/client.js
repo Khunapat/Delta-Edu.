@@ -86,6 +86,18 @@
   }
   const el = () => document.getElementById('delta-overlay');
 
+  /** After LINE sign-in the address keeps ?code=&state=&liffClientId=&liffRedirectUri=: drop them, keep the #page. */
+  function cleanUrl() {
+    try {
+      const u = new URL(location.href);
+      let changed = false;
+      for (const k of ['code', 'state', 'liffClientId', 'liffRedirectUri', 'liff.state', 'error', 'error_description', 'friendship_status_changed']) {
+        if (u.searchParams.has(k)) { u.searchParams.delete(k); changed = true; }
+      }
+      if (changed && window.history && window.history.replaceState) window.history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    } catch (_) { /* old browsers: leave it */ }
+  }
+
   // ---------- sign-in ----------
   async function signIn() {
     const r = await http('/api/board/me');
@@ -95,6 +107,7 @@
       return null;
     }
     await window.liff.init({ liffId: CFG.liffId });
+    cleanUrl();
     if (!window.liff.isLoggedIn()) {
       window.liff.login({ redirectUri: location.href });
       return new Promise(() => {}); // leaving the page

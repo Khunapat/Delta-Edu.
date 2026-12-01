@@ -7,12 +7,13 @@ import vm from 'node:vm';
 
 const SRC = readFileSync(new URL('../board/client.js', import.meta.url), 'utf8');
 
-function browser(server, { liff = null } = {}) {
+function browser(server, { liff = null, ...opts2 } = {}) {
   const events = [];
   const made = [];
   const listeners = {};
   const window = {
     DELTA_BOARD: { liffId: liff ? '1-x' : '' },
+    history: { replaceState: (st, t, url) => { ctx.replaced = url; } },
     liff,
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
     dispatchEvent: (e) => { events.push(e); (listeners[e.type] || []).forEach((f) => f(e)); return true; },
@@ -20,7 +21,7 @@ function browser(server, { liff = null } = {}) {
   const json = (status, body, etag) => ({ status, ok: status >= 200 && status < 300, json: async () => body, headers: { get: (h) => (h === 'ETag' ? etag || null : null) } });
   const ctx = {
     window, console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {}, sessionStorage: { getItem: () => null, setItem: () => {} },
-    crypto: { getRandomValues: (a) => a.fill(7) }, location: { href: 'https://x/board' },
+    crypto: { getRandomValues: (a) => a.fill(7) }, location: { href: opts2.href || 'https://x/board' }, URL,
     CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
     document: {
       hidden: false, addEventListener: () => {},
@@ -34,7 +35,7 @@ function browser(server, { liff = null } = {}) {
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   const statuses = () => events.filter((e) => e.type === 'delta-board-status').map((e) => e.detail.ok);
-  return { window, statuses, made };
+  return { window, statuses, made, ctx };
 }
 
 test('board client: each refresh reports ok / not ok for the Live light', async () => {
@@ -89,4 +90,16 @@ test('board client: first sign-in shows "Who are you?" name buttons; a tap links
   assert.ok(db, 'board opens after the tap');
   const link = calls.find(([u]) => u.endsWith('/link'));
   assert.deepEqual(JSON.parse(link[1]), { idToken: 'tok', nickname: 'Kiak' });
+});
+
+test('board client: after LINE sign-in the login parameters are removed from the address, the #page is kept', async () => {
+  const liff = { init: async () => {}, isLoggedIn: () => true, getIDToken: () => 'tok', login() {}, logout() {} };
+  const b = browser(async (url, opts, json) => {
+    if (url.endsWith('/me')) return json(401, {});
+    if (url.endsWith('/login')) return json(200, { member: { nickname: 'Jai' } });
+    if (url.endsWith('/data')) return json(200, { docs: {}, etag: 'e' });
+    return json(404, {});
+  }, { liff, href: 'https://x/board?code=abc&state=s1&liffClientId=1-x&liffRedirectUri=https%3A%2F%2Fx%2Fboard&keep=1#classes' });
+  assert.ok(await b.window.claude.use('db'));
+  assert.equal(b.ctx.replaced, '/board?keep=1#classes');
 });

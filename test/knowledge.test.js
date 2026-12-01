@@ -57,3 +57,11 @@ test('"@Delta hello" gets a reply, and the AI sees the knowledge (without contac
   assert.match(sent, /Refund policy/);
   assert.ok(!sent.includes('pure@example.com') && !sent.includes('0812345678'));
 });
+
+test('knowledge: finance entries and the monthly budget are never sent to the AI', () => {
+  const k = buildKnowledge({
+    'finance/f1': { date: '2026-11-20', type: 'expense', amount: 4321, brand: 'LITE', category: 'Ads', note: 'Facebook boost' },
+    'settings/budget': { monthly: 98765 },
+  }, { today: '2026-11-16' });
+  assert.doesNotMatch(k, /4321|98765|Facebook boost|finance|budget/i);
+});
