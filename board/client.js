@@ -122,16 +122,27 @@
     setTimeout(() => listeners.has(l) && fire(l, new Set()), 0); // first snapshot, like the original
     return () => listeners.delete(l);
   }
+  // Tells the page whether the last refresh reached the server (for its Live / Reconnecting light).
+  function status(ok) {
+    try { window.dispatchEvent(new CustomEvent('delta-board-status', { detail: { ok } })); } catch (_) { /* old browsers */ }
+  }
   async function load() {
-    const r = await http('/api/board/data', { headers: etag ? { 'If-None-Match': '"' + etag + '"' } : {} });
-    if (r.status === 304) return true;
+    let r;
+    try {
+      r = await http('/api/board/data', { headers: etag ? { 'If-None-Match': '"' + etag + '"' } : {} });
+    } catch (err) {
+      status(false);
+      throw err;
+    }
+    if (r.status === 304) { status(true); return true; }
     if (r.status === 401) {
       stopPolling();
       overlay('Signed out', 'Open the board again from the Delta menu in LINE', { button: openInLine() });
       for (const l of listeners) l.err && l.err({ code: 'revoked' });
       return false;
     }
-    if (!r.ok) return false;
+    if (!r.ok) { status(false); return false; }
+    status(true);
     etag = r.body.etag;
     if (!pending) setDocs(r.body.docs || {});
     return true;
@@ -151,8 +162,19 @@
     pending++;
     setDocs(next); // show it now
     try {
-      const r = await http('/api/board/write', { method: 'POST', body: JSON.stringify({ op, path, data }) });
-      if (!r.ok) throw Object.assign(new Error((r.body && r.body.error) || 'Could not save'), { code: r.status === 401 ? 'revoked' : 'failed' });
+      let r;
+      try {
+        r = await http('/api/board/write', { method: 'POST', body: JSON.stringify({ op, path, data }) });
+      } catch (err) {
+        r = { ok: false, status: 0, body: null };
+      }
+      if (!r.ok) {
+        // Not saved: put the document back as it was, so the screen matches the Sheet.
+        const back = Object.assign({}, docs);
+        if (before == null) delete back[path]; else back[path] = before;
+        setDocs(back);
+        throw Object.assign(new Error((r.body && r.body.error) || 'Could not save'), { code: r.status === 401 ? 'revoked' : 'failed' });
+      }
     } finally {
       pending--;
       etag = '';

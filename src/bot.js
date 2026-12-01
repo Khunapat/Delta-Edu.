@@ -754,7 +754,12 @@ export class Bot {
     const was = before ? ownersOf({ owner: /^unassigned$/i.test(before.owner || '') ? '' : before.owner }) : [];
     const added = ownersOf(task).filter((n) => !was.includes(n));
     await this.db.log(member.nickname, 'board', before ? 'board_update' : 'board_create', task.title);
-    if (added.length && task.status !== 'done') await this.notifyAssigned([task], member.nickname, { only: added });
+    if (added.length && task.status !== 'done') {
+      if (/^(no|false|0|off)$/i.test(String(task.notify ?? ''))) {
+        // "Notify in LINE: Off" on the board: no new-task DM, and the 08:00 digest won't list it as new either.
+        await this.team.updateTask(task.id, (cur) => ({ reminded: added.reduce((r, n) => addToken(r, 'a:' + n), cur.reminded) }));
+      } else await this.notifyAssigned([task], member.nickname, { only: added });
+    }
     if (task.status === 'done' && before?.status !== 'done') await this.queueNotice(`✓ ${ownersOf(task).join(', ')} · ${task.title}`);
     if (task.status === 'blocked' && before?.status !== 'blocked') {
       const group = await this.db.kvGet('team_group', '');

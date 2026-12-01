@@ -206,6 +206,22 @@ test('board edits reach LINE: new owner gets a DM, done -> group ✓, blocked ->
   } finally { s.close(); }
 });
 
+test('board: "Notify in LINE: Off" means no new-task DM, and the morning digest does not list it as new', async () => {
+  const w = await boardWorld();
+  const s = await serve(w);
+  try {
+    await s.call('/api/board/login', { method: 'POST', body: { idToken: 'Ujai' } });
+    await s.call('/api/board/write', { method: 'POST', body: { op: 'set', path: 'tasks/q1', data: { title: 'Quiet task', owner: 'Kiak', status: 'todo', due: '2026-11-30', notify: false } } });
+    assert.equal(w.client.pushes.length, 0, 'no DM');
+    assert.match((await w.team.task('q1')).reminded, /a:Kiak/);
+    await w.scheduler.tick({ now: new Date('2026-11-16T01:30:00Z'), force: 'morning' });
+    assert.doesNotMatch(JSON.stringify(w.client.pushes), /Quiet task/, 'not in the digest as new');
+    // switching it on and adding an owner messages that owner as usual
+    await s.call('/api/board/write', { method: 'POST', body: { op: 'update', path: 'tasks/q1', data: { notify: true, owner: 'Kiak, Best' } } });
+    assert.deepEqual(w.client.pushes.map((p) => p.to), ['Ubest']);
+  } finally { s.close(); }
+});
+
 test('"board" in chat or group gives a button that opens the board in LINE', async () => {
   const w = await makeWorld();
   assert.match(flat(await w.dm('Jai', 'board')), /web board isn't switched on/, 'no LIFF yet');
