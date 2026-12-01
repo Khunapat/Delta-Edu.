@@ -68,7 +68,7 @@ export function samples() {
       ],
     })] },
     { id: 'board', title: '@Delta board', chat: 'group', you: '@Delta board', messages: [F.infoMessage({
-      title: 'δelta Edu. board', sub: 'Tasks · Classes · Decisions · Meetings · Timeline', lines: ['Same data as in LINE: changes on the board are announced here by Delta.'],
+      title: 'δelta Edu. board', sub: 'Work (tasks, decisions, timeline) · Classes · Meetings', lines: ['Same data as in LINE: changes on the board are announced here by Delta.'],
       buttons: [{ type: 'uri', label: 'Open board', uri: 'https://liff.line.me/2000000000-xxxxxxxx' }],
     })] },
     { id: 'classes', title: '@Delta classes', chat: 'group', you: '@Delta classes', messages: [F.classesMessage([
