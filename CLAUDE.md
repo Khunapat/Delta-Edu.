@@ -57,7 +57,8 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
 
 ## What is built (see README for details)
 - Linking by tapping your name ("Who are you?" card in LINE, and on the board after
-  LINE sign-in), same team-only checks as "I am …".
+  LINE sign-in), same team-only checks as "I am …". Before the team group exists
+  the admin first sends `admin <code>` (ADMIN_CODE, printed by setup.sh).
 - Tasks from the group (`@Delta …`) and 1:1 (`new task: …`), drafts confirmed by
   button, brand tags Uni / LITE / Both, updates without AI, reminders (08:00 DM,
   overdue tag, Monday/Friday posts, 18:00 ✓ round-up), push budget.

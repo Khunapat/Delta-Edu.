@@ -1,27 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeWorld, flat, postbacks } from './helpers.js';
+import { makeWorld, flat, postbacks, ADMIN_CODE } from './helpers.js';
 import { AiResting } from '../src/ai/index.js';
 
 test('linking: only team names, one LINE account per name', async () => {
   const w = await makeWorld({ link: false });
-  assert.match(flat(await w.dm('Ustranger', 'my tasks')), /I am/);
-  assert.match(flat(await w.dm('Ustranger', 'I am Somchai')), /can't find/);
+  assert.match(flat(await w.dm('Ustranger', 'my tasks')), /setup code/);
+  assert.match(flat(await w.dm('Ustranger', 'I am Jai')), /setup code/, 'no code: nobody links before the group exists');
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
+  assert.match(flat(await w.dm('Jai', 'I am Somchai')), /can't find/);
   assert.match(flat(await w.dm('Jai', "I'm khun jai")), /Linked/);
-  assert.match(flat(await w.dm('Ustranger', 'I am Jai')), /already linked to another LINE account/);
+  assert.match(flat(await w.dm('Ustranger', 'I am Jai')), /setup code/);
   const m = await w.team.memberByName('Jai');
   assert.equal(m.line_user_id, 'Ujai');
 });
 
 test('the old Thai link phrase still works', async () => {
   const w = await makeWorld({ link: false });
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
   assert.match(flat(await w.dm('Jai', 'ฉันคือ Jai')), /Linked/);
 });
 
 test('group: only an admin can register; normal chatter is ignored', async () => {
   const w = await makeWorld({ link: false });
-  assert.match(flat(await w.dm('Best', 'I am Best')), /team group isn't set up yet/, 'only an admin links before the group exists');
+  assert.match(flat(await w.dm('Best', 'I am Best')), /setup code/, 'only the admin (with the code) links before the group exists');
   assert.match(flat(await w.say('Best', 'use this group')), /admin/i);
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
   await w.dm('Jai', 'I am Jai');
   assert.match(flat(await w.say('Jai', 'use this group')), /This is now the team group/);
   const before = w.client.replies.length;
@@ -190,8 +194,9 @@ test('blocker typed after tapping Blocked', async () => {
 test('team only: before the group exists only an admin links; after, only people in the team group', async () => {
   const w = await makeWorld({ link: false });
   w.client.groupMembers = new Map([['Cteam', new Set(['Ujai', 'Ubest', 'Ukiak'])]]);
-  assert.match(flat(await w.dm('Ustranger', 'I am Best')), /team group isn't set up yet/);
+  assert.match(flat(await w.dm('Ustranger', 'I am Best')), /setup code/);
   assert.equal((await w.team.memberByName('Best')).line_user_id, '');
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
   assert.match(flat(await w.dm('Jai', 'I am J')), /Linked/, 'admin links by alias');
   assert.match(flat(await w.say('Jai', 'use this group')), /This is now the team group/);
   assert.match(flat(await w.dm('Ustranger', 'I am Kiak')), /Only people in the δelta Edu\. team group/);
@@ -241,6 +246,7 @@ test('admin who has not linked yet is told to link in the 1:1 chat first; "I am"
   assert.match(flat(await w.say('Jai', 'I am Jai', false)), /Link your account in a 1:1 chat/, 'typed without @Delta');
   assert.match(flat(await w.say('Jai', 'I am Jai')), /Link your account in a 1:1 chat/, 'typed with @Delta');
   assert.equal((await w.team.memberByName('Jai')).line_user_id, '', 'no linking from the group');
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
   await w.dm('Jai', 'I am J');
   assert.match(flat(await w.say('Jai', 'use this group')), /This is now the team group/);
   const before = w.client.replies.length;
@@ -250,6 +256,7 @@ test('admin who has not linked yet is told to link in the 1:1 chat first; "I am"
 
 test('outcomes are cards; buttons in group cards carry @Delta so the bot hears them', async () => {
   const w = await makeWorld({ link: false });
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
   const linked = await w.dm('Jai', 'I am J');
   assert.deepEqual(linked.map((m) => m.type), ['flex', 'flex']);
   assert.match(linked[0].altText, /Linked\. Hi Jai/);
@@ -287,6 +294,9 @@ test('tap your name: new people get "Who are you?" buttons instead of typing; sa
   // before the group exists: only the admin's name is offered
   const follow = async (uid) => { await w.bot.handle({ type: 'follow', replyToken: 'r', source: { type: 'user', userId: uid } }); return w.client.lastReply(); };
   let card = await follow('Ujai');
+  assert.deepEqual(postbacks(card), [], 'no names before the setup code');
+  assert.match(flat(card), /setup code/);
+  card = await w.dm('Jai', `admin ${ADMIN_CODE}`);
   assert.match(card[0].altText, /^Who are you\? Jai$/);
   assert.deepEqual(postbacks(card), ['a=lk&n=Jai']);
   assert.match(flat(await w.tap('Jai', 'a=lk&n=Jai')), /Linked/);
@@ -305,4 +315,21 @@ test('tap your name: new people get "Who are you?" buttons instead of typing; sa
   assert.match(flat(await w.tap('Uother', 'a=lk&n=Kiak')), /already linked to another LINE account/);
   // linked people tapping again are told so
   assert.match(flat(await w.tap('Kiak', 'a=lk&n=Best')), /already linked, Kiak/);
+});
+
+test('setup code: only the right code unlocks the admin link; 5 wrong tries a day; not needed after the group exists', async () => {
+  const w = await makeWorld({ link: false });
+  assert.match(flat(await w.dm('Ustranger', 'admin wrong123')), /doesn't match/);
+  assert.match(flat(await w.dm('Ustranger', 'I am Jai')), /setup code/, 'a wrong code unlocks nothing');
+  for (let i = 0; i < 4; i++) await w.dm('Ustranger', 'admin wrong123');
+  assert.match(flat(await w.dm('Ustranger', `admin ${ADMIN_CODE}`)), /Too many wrong codes/, 'locked even with the right code');
+  assert.equal((await w.team.memberByName('Jai')).line_user_id, '');
+  await w.dm('Jai', `admin ${ADMIN_CODE}`);
+  assert.match(flat(await w.tap('Jai', 'a=lk&n=Jai')), /Linked/);
+  await w.say('Jai', 'use this group');
+  assert.match(flat(await w.dm('Kiak', `admin ${ADMIN_CODE}`)), /no code needed/);
+  // a nickname with % in it links fine by tapping (no double decoding)
+  await w.db.insert('Members', [{ nickname: '100%Pure', aliases: '', role: '' }]);
+  w.client.groupMembers = new Map([['Cteam', new Set(['Ujai', 'Upure'])]]);
+  assert.match(flat(await w.tap('Upure', `a=lk&n=${encodeURIComponent('100%Pure')}`)), /Linked\. Hi 100%Pure/);
 });

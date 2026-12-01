@@ -79,6 +79,7 @@ ask ANTHROPIC_API_KEY "Claude API key (paid, optional), Enter to skip" secret op
 [ -n "$(getenv TIMEZONE)" ]      || setenv TIMEZONE "Asia/Bangkok"
 [ -n "$(getenv GEMINI_MODELS)" ] || setenv GEMINI_MODELS "gemini-3.8-flash,gemini-3.6-flash,gemini-3-flash,gemini-2.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite"
 [ -n "$(getenv CRON_SECRET)" ]   || setenv CRON_SECRET "$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
+[ -n "$(getenv ADMIN_CODE)" ]    || setenv ADMIN_CODE "$(node -e 'console.log(require("crypto").randomBytes(4).toString("hex"))')"
 [ -n "$(getenv SESSION_SECRET)" ] || setenv SESSION_SECRET "$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
 note "Web board (optional now, see README > Web board): LINE Login channel in the SAME provider + a LIFF app"
 ask LINE_LOGIN_CHANNEL_ID "LINE Login channel ID (numbers), Enter to skip" "" optional
@@ -111,7 +112,7 @@ node -e '
   const keep = ["LINE_CHANNEL_SECRET","LINE_CHANNEL_ACCESS_TOKEN","SHEET_ID","TEAM_SEED","GEMINI_API_KEY","GEMINI_MODELS",
     "ANTHROPIC_API_KEY","CLAUDE_MODEL","LLM_PROVIDER","BOT_NAME","TIMEZONE","CRON_SECRET","MORNING_HOUR","EVENING_HOUR",
     "MONDAY_HOUR","FRIDAY_HOUR","REMINDER_DAYS","OVERDUE_TAG_AFTER_DAYS","PUSH_MONTHLY_LIMIT",
-    "LIFF_ID","LINE_LOGIN_CHANNEL_ID","SESSION_SECRET"];
+    "LIFF_ID","LINE_LOGIN_CHANNEL_ID","SESSION_SECRET","ADMIN_CODE"];
   const env = Object.fromEntries(fs.readFileSync(".env","utf8").split("\n").filter(l => l.includes("=") && !l.startsWith("#"))
     .map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   console.log(keep.filter(k => env[k]).map(k => k + ": " + JSON.stringify(env[k])).join("\n"));
@@ -152,7 +153,7 @@ bold "Almost done. In the browser:"
 note "1. LINE Developers > Messaging API: turn ON 'Use webhook' and 'Allow bot to join group chats'."
 note "2. LINE Official Account Manager > Response settings: turn OFF auto-reply and greeting messages."
 note "3. Share the Sheet with $SA as Editor (if not done)."
-note "4. The admin adds the bot as a friend and taps their name on the Who are you? card"
+note "4. The admin adds the bot as a friend and sends:  admin $(getenv ADMIN_CODE)   (one-time setup code), then taps their name"
 note "5. Add the bot to the team LINE group; the admin types:  @$(getenv BOT_NAME) use this group"
 note "6. Everyone else joins the group, adds the bot as a friend and taps their name"
 if [ -n "$(getenv LIFF_ID)" ]; then

@@ -7,6 +7,8 @@ import { Scheduler } from '../src/scheduler.js';
 import { BoardStore } from '../src/board/store.js';
 import { loadConfig } from '../src/config.js';
 
+export const ADMIN_CODE = 'c0de1234';
+
 export class FakeLineClient {
   constructor() {
     this.replies = []; this.pushes = [];
@@ -45,7 +47,7 @@ export class FakeProvider {
 
 /** A team of 3, linked, with the group registered. Clock fixed at Mon 16 Nov 2026 09:00 Bangkok. */
 export async function makeWorld({ now = new Date('2026-11-16T02:00:00Z'), link = true, seed = 'Jai/J:admin, Best:founder, Kiak/Kiakky:tutor' } = {}) {
-  const cfg = loadConfig({ BOT_NAME: 'Delta', CRON_SECRET: 's', TEAM_SEED: seed });
+  const cfg = loadConfig({ BOT_NAME: 'Delta', CRON_SECRET: 's', TEAM_SEED: seed, ADMIN_CODE: ADMIN_CODE });
   const backend = new MemoryBackend();
   let clock = now.getTime();
   const db = new Db(backend, { ttlMs: 0, clock: () => clock });
@@ -80,6 +82,7 @@ export async function makeWorld({ now = new Date('2026-11-16T02:00:00Z'), link =
   };
   if (link) {
     // Real order: the admin links, sets the team group, then the others link.
+    await w.dm('Jai', `admin ${ADMIN_CODE}`); // one-time setup code, before the group exists
     await w.dm('Jai', 'I am Jai');
     await w.say('Jai', 'use this group');
     for (const n of ['Best', 'Kiak']) await w.dm(n, `I am ${n}`);

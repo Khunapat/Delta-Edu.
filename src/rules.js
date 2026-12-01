@@ -9,6 +9,7 @@ const LINK = /^(?:i am|i'm|im|this is|ฉันคือ|ผมคือ|เร�
 
 export function command(text) {
   const s = clean(text).toLowerCase().replace(/[?!.。]+$/, '');
+  if (/^(?:admin|setup code|admin code)\s*[:：]?\s*([a-z0-9]{4,32})$/.test(s)) return { cmd: 'admin_code', code: /([a-z0-9]{4,32})$/.exec(s)[1] };
   if (LINK.test(s)) return { cmd: 'link', name: LINK.exec(clean(text))[1].trim() };
   if (/^(my tasks?|mine|tasks|งานฉัน|งานของฉัน)$/.test(s)) return { cmd: 'mine' };
   if (/^(team|team tasks|who'?s doing what|who is doing what|งานทีม)$/.test(s)) return { cmd: 'team' };

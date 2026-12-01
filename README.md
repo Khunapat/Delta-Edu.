@@ -88,11 +88,14 @@ own count and LINE's, and the lower of `PUSH_MONTHLY_LIMIT` and LINE's quota:
   ride on the next free group reply instead.
 
 **Team only**: the bot is a public LINE account, so a nickname is not enough.
-Before the team group exists, only an admin can link, so do that right after
-deploying. After `@Delta use this group`, only people who are in the team group
+Before the team group exists, only an admin can link, and only with the
+one-time **setup code** that `setup.sh` prints at the end in Cloud Shell (kept in
+`.env` and Cloud Run as `ADMIN_CODE`): the admin sends `admin <code>` to the bot,
+then taps their name. A stranger who finds the new bot can't take the admin spot
+(5 wrong codes a day per LINE account, then locked). Do it right after deploying. After `@Delta use this group`, only people who are in the team group
 can link (LINE is asked each time). Linking is a tap on your own name: the bot
 shows the unlinked team names only to people in the team group (before the group
-exists: only the admin's name), and tapping or typing `I am …` goes through the
+exists: only the admin's name, and only after the setup code), and tapping or typing `I am …` goes through the
 same checks. Each nickname links to one LINE account. Phone numbers and emails never appear in the group and are
 never sent to the AI.
 
@@ -165,7 +168,8 @@ Google Sheet.
 6. **LINE settings**: Developers console → **Use webhook** on, **Allow bot to
    join group chats** on. Official Account Manager → **auto-reply** and
    **greeting** messages off.
-7. In this order: the admin adds the bot as a friend and taps **Jai** on the
+7. In this order: the admin adds the bot as a friend, sends `admin <code>` (the
+   setup code printed at the end of `setup.sh`) and taps **Jai** on the
    *Who are you?* card; adds the bot to the team group and types
    `@Delta use this group`; everyone else joins the group, adds the bot and taps
    their own name.

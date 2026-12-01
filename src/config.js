@@ -23,6 +23,9 @@ export function loadConfig(env = process.env) {
     // "Nick/alias/alias:role", e.g. "Best:founder, Jai:admin, Kiak:tutor, Pure".
     // Later, edit the Members tab directly.
     teamSeed: list(env.TEAM_SEED),
+    // One-time code the first admin sends ("admin <code>") to link before the team
+    // group exists. setup.sh makes it and prints it in Cloud Shell.
+    adminCode: env.ADMIN_CODE || '',
 
     ai: {
       provider: (env.LLM_PROVIDER || '').toLowerCase(),

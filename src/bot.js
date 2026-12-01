@@ -13,6 +13,7 @@ import * as F from './flex.js';
 import { mentionText } from './line.js';
 import { readMeeting } from './ai/meeting.js';
 import { forAi, MAX_AUDIO_BYTES } from './media.js';
+import { timingSafeEqual } from 'node:crypto';
 import { upcomingClasses, decisionLists, ladderBands, payout, thb } from './classes.js';
 
 const DRAFT_TTL_MS = 24 * 3600_000;
@@ -21,6 +22,8 @@ const NEW_TASK = /^(?:new task|task|งานใหม่)\s*[:：]/i;
 const MEETING_INLINE = /^(?:meeting(?:\s+notes?)?|minutes|บันทึกประชุม|สรุปประชุม|ประชุม)\s*[:：]\s*([\s\S]+)$/i;
 const MEETING_TTL_MS = 24 * 3600_000;
 const AWAIT_TTL_MS = 30 * 60_000;
+const ADMIN_CODE_TTL_MS = 30 * 60_000;
+const NEED_CODE = 'Setting up? Admin: send the setup code shown at the end of setup.sh in Cloud Shell, like "admin 1a2b3c4d". Teammates: wait until the admin has set up the team group.';
 
 export class Bot {
   constructor({ cfg, db, team, line, ai, knowledge = async () => '', store = null }) {
@@ -182,6 +185,7 @@ export class Bot {
     const text = c.event.message.text;
     const cmd = command(text);
     if (cmd?.cmd === 'link') return this.link(c, cmd.name);
+    if (cmd?.cmd === 'admin_code') return this.adminCode(c, cmd.code);
     if (!c.member) return this.reply(c, await this.whoAreYou(c.uid));
 
     if (await this.peekAwait(c)) {
@@ -223,6 +227,7 @@ export class Bot {
    */
   async tryLink(uid, name) {
     const group = await this.db.kvGet('team_group', '');
+    if (!group && !(await this.adminCodeOk(uid))) return { ok: false, text: NEED_CODE };
     if (group) {
       const inGroup = await this.line.isGroupMember(group, uid);
       if (inGroup === null) return { ok: false, text: "I can't check with LINE right now. Try again in a minute." };
@@ -247,14 +252,41 @@ export class Bot {
     const members = (await this.team.members()).filter((m) => !m.line_user_id);
     const group = await this.db.kvGet('team_group', '');
     if (!group) {
+      // Setup window: names only after the admin sent the one-time code from Cloud Shell.
+      if (!(await this.adminCodeOk(uid))) return { names: [], text: NEED_CODE };
       const admins = members.filter((m) => m.admin).map((m) => m.nickname);
-      return admins.length ? { names: admins } : { names: [], text: "The team group isn't set up yet. Ask the admin to link first." };
+      return admins.length ? { names: admins } : { names: [], text: 'Every admin is already linked.' };
     }
     const inGroup = await this.line.isGroupMember(group, uid);
     if (inGroup === null) return { names: [], text: "I can't check with LINE right now. Try again in a minute." };
     if (!inGroup) return { names: [], text: 'This bot is for the δelta Edu. team. Ask a teammate to add you to the team LINE group, then message me again.' };
     if (!members.length) return { names: [], text: "Everyone on the team list is already linked. If you're new, ask the admin to add you in the Members tab." };
     return { names: members.map((m) => m.nickname) };
+  }
+
+  /**
+   * "admin <code>": the first admin proves they ran setup.sh (the code is printed in
+   * Cloud Shell and kept in .env / Cloud Run as ADMIN_CODE). Only needed before the
+   * team group exists; 5 wrong tries a day per LINE account.
+   */
+  async adminCode(c, code) {
+    if (c.chat !== 'direct') return this.reply(c, F.textMsg('Send the setup code in a 1:1 chat with me.'));
+    if (await this.db.kvGet('team_group', '')) return this.reply(c, F.textMsg('The team is already set up: no code needed. Tap your name, or ask the admin.'));
+    const expected = String(this.cfg.adminCode || '');
+    if (!expected) return this.reply(c, F.textMsg('No setup code is set. The admin re-runs ./scripts/setup.sh in Cloud Shell, which prints one.'));
+    const key = `admin_tries:${c.uid}:${this.today()}`;
+    const tries = Number(await this.db.kvGet(key, 0)) || 0;
+    if (tries >= 5) return this.reply(c, F.textMsg('Too many wrong codes today. Try again tomorrow.'));
+    if (!safeEqual(String(code || '').trim().toLowerCase(), expected.toLowerCase())) {
+      await this.db.kvSet(key, tries + 1);
+      return this.reply(c, F.textMsg("That code doesn't match. Check the code printed at the end of setup.sh in Cloud Shell."));
+    }
+    await this.db.kvSet('admin_ok:' + c.uid, { at: Date.now() });
+    return this.reply(c, await this.whoAreYou(c.uid));
+  }
+  async adminCodeOk(uid) {
+    const ok = await this.db.kvGet('admin_ok:' + uid, null);
+    return !!ok && Date.now() - (ok.at || 0) < ADMIN_CODE_TTL_MS;
   }
 
   /** "Who are you?" card: one button per name this person may link as. */
@@ -842,7 +874,7 @@ export class Bot {
     // "Who are you?" card: tap your own name (same checks as typing "I am …").
     if (a === 'lk') {
       if (c.member) return this.reply(c, F.textMsg(`You're already linked, ${c.member.nickname} 🙂`));
-      return this.link(c, decodeURIComponent(p.get('n') || ''));
+      return this.link(c, (p.get('n') || ''));
     }
     if (!c.member) return this.reply(c, c.chat === 'direct' ? await this.whoAreYou(c.uid) : F.textMsg(`We haven't met yet. Open a 1:1 chat with me to link your account first.`));
     if (c.chat === 'group' && !c.isTeamGroup) return;
@@ -880,7 +912,7 @@ export class Bot {
           return this.reply(c, this.ownerPicker(draft, i, await this.team.members()));
         case 'dso': {
           if (!task) return;
-          const n = decodeURIComponent(p.get('n') || '');
+          const n = (p.get('n') || '');
           const m = await this.team.memberByName(n);
           if (!m) return;
           task.owners = task.owners.includes(m.nickname) ? task.owners.filter((x) => x !== m.nickname) : [...task.owners, m.nickname];
@@ -897,7 +929,7 @@ export class Bot {
           ])));
         case 'dss':
           if (!task) return;
-          task.stream = decodeURIComponent(p.get('v') || DEFAULT_BRAND);
+          task.stream = p.get('v') || DEFAULT_BRAND;
           return this.saveDraftAndShow(c, draft);
         case 'dsw':
           await this.db.kvSet('await:' + c.uid, { type: 'draft_stream', draftId: draft.id, i, chat: c.chatId, at: Date.now() });
@@ -924,7 +956,7 @@ export class Bot {
       case 'tbr':
         if (!await this.canEdit(c, task)) return;
         await this.db.kvDel('await:' + c.uid);
-        return this.markBlocked(c, task, decodeURIComponent(p.get('r') || 'Blocked'));
+        return this.markBlocked(c, task, (p.get('r') || 'Blocked'));
       case 'tu': return this.applyUpdate(c, task, 'unblock');
       case 'pick': {
         const pending = await this.db.kvGet('pendingtext:' + c.uid, null);
@@ -969,3 +1001,8 @@ export function addToken(list, token) {
 export const hasToken = (list, token) => String(list || '').split(',').map((x) => x.trim()).includes(token);
 
 export { mentionText };
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && timingSafeEqual(x, y);
+}
