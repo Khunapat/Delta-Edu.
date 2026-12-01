@@ -500,6 +500,12 @@ details.past > .cls-list{margin-top:10px}
   .me .t{display:none}
   .content{padding:18px 16px 40px}
   .board.b3{grid-template-columns:1fr}
+  /* iOS zooms into any field under 16px */
+  input,select,textarea,.filters select,.field input,.field select,.field textarea{font-size:16px}
+  /* the bulk bar sits at the bottom of the screen, clear of the sticky header */
+  .bulk{position:fixed;top:auto;left:16px;right:16px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:30}
+  .board.selmode{padding-bottom:150px}
+  body.bulk-on .toast{bottom:calc(96px + env(safe-area-inset-bottom, 0px))}
 }
 @media (max-width:560px){
   .kpis{grid-template-columns:1fr 1fr;gap:10px}
@@ -512,7 +518,8 @@ details.past > .cls-list{margin-top:10px}
   .nav a span.lbl{display:none}
   .nav a.on span.lbl{display:inline}
   .nav .badge{display:none}
-  .search{display:none}
+  .topbar{flex-wrap:wrap;gap:10px}
+  .search{order:2;flex:1 1 100%;max-width:none;padding:8px 14px}
   .topbar .top-actions{margin-left:auto}
   .person{grid-template-columns:auto 1fr auto}
   .person .bar{grid-column:1/-1}
@@ -845,29 +852,43 @@ details.past > .cls-list{margin-top:10px}
   const fmtNum = (n, d) => Number(n || 0).toLocaleString("en-US", {minimumFractionDigits:d||0, maximumFractionDigits:d||0});
   const stamp = () => new Date().toISOString();
   const iso = (d) => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-  const todayISO = () => iso(new Date());
+  // The team (and the bot) live on Bangkok time: "today" and the day of a timestamp follow Asia/Bangkok, not the browser.
+  const TZ = "Asia/Bangkok";
+  const tzDay = (() => { try { const f = new Intl.DateTimeFormat("en-CA", {timeZone:TZ, year:"numeric", month:"2-digit", day:"2-digit"});
+    return (d) => { const p = {}; f.formatToParts(d).forEach(x=>{ p[x.type] = x.value; }); return p.year+"-"+p.month+"-"+p.day; }; } catch(_){ return (d) => iso(d); } })();
+  const tzHour = (() => { try { const f = new Intl.DateTimeFormat("en-GB", {timeZone:TZ, hour:"2-digit", hourCycle:"h23"}); return (d) => Number(f.format(d)) % 24; } catch(_){ return (d) => d.getHours(); } })();
+  const todayISO = () => tzDay(new Date());
+  /** The Bangkok day (YYYY-MM-DD) of a stored timestamp, or "" */
+  const stampDay = (s) => { const d = new Date(s); return s && !isNaN(d) ? tzDay(d) : ""; };
   function parseISO(s){ if (!/^\d{4}-\d{2}-\d{2}$/.test(s||"")) return null; const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); }
   const isDate = (s) => !!parseISO(s);
   const daysBetween = (a,b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
   function addDays(s, n){ const d = parseISO(s); d.setDate(d.getDate()+n); return iso(d); }
-  function fmtDate(s){ const d = parseISO(s); return d ? d.getDate()+" "+MONTHS[d.getMonth()]+(d.getFullYear()!==new Date().getFullYear()?" "+d.getFullYear():"") : "No date"; }
+  function fmtDate(s){ const d = parseISO(s); return d ? d.getDate()+" "+MONTHS[d.getMonth()]+(String(d.getFullYear())!==todayISO().slice(0,4)?" "+d.getFullYear():"") : "No date"; }
   function dayLabel(s){ const t = todayISO(); const d = parseISO(s);
     if (s===t) return "Today · "+fmtDate(s); if (s===addDays(t,1)) return "Tomorrow · "+fmtDate(s);
     return DAYS[d.getDay()].slice(0,3)+" "+fmtDate(s); }
   function relDays(n){ if (n===0) return "today"; if (n===1) return "tomorrow"; if (n===-1) return "1 day late"; return n>0 ? "in "+n+" days" : Math.abs(n)+" days late"; }
-  const fmtStamp = (s) => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short"}); };
+  const fmtStamp = (s) => { const d = new Date(s); if (!s || isNaN(d)) return ""; try { return d.toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short", timeZone:TZ}); } catch(_){ return d.toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short"}); } };
   const byStr = (f) => (a,b) => String(f(a)||"").localeCompare(String(f(b)||""));
   const safeUrl = (u) => (/^https:\/\//i.test(str(u)) ? str(u) : "");
 
+  /** Brand tag: Uni, LITE or Both. Old "General" (or general/all/team, or empty) shows as Both. */
+  function cleanStream(v){
+    const s = str(v), k = s.toLowerCase();
+    if (!s || k==="general" || k==="all" || k==="team" || k==="both") return "Both";
+    if (k==="uni") return "Uni"; if (k==="lite") return "LITE";
+    return s;
+  }
   function cleanTask(id,d){
-    return { id, title: str(d.title)||"Untitled task", stream: str(d.stream)||"General", owner: str(d.owner)||"Unassigned",
+    return { id, title: str(d.title)||"Untitled task", stream: cleanStream(d.stream), owner: str(d.owner)||"Unassigned",
       status: STATUS[d.status] ? d.status : "todo", due: isDate(str(d.due)) ? str(d.due) : "",
       priority: PRIO[d.priority] ? d.priority : "med", blocker: str(d.blocker),
       start: isDate(str(d.start)) ? str(d.start) : "", notify: d.notify !== false, updated: str(d.updated) };
   }
   const ownersOf = (t) => { const a = t.owner.split(/\s*,\s*/).map(x=>x.trim()).filter(x=>x && !/^unassigned$/i.test(x)); return a.length ? a : ["Unassigned"]; };
   const hasOwner = (t, o) => ownersOf(t).some(x => x.toLowerCase() === o.toLowerCase());
-  function cleanMs(id,d){ return { id, title: str(d.title)||"Milestone", date: isDate(str(d.date)) ? str(d.date) : "", stream: str(d.stream)||"General", done: d.done===true || d.done==="yes" || d.done==="true" }; }
+  function cleanMs(id,d){ return { id, title: str(d.title)||"Milestone", date: isDate(str(d.date)) ? str(d.date) : "", stream: cleanStream(d.stream), done: d.done===true || d.done==="yes" || d.done==="true" }; }
   function cleanClass(id,d){
     return { id, date: isDate(str(d.date)) ? str(d.date) : "", time: str(d.time), end: str(d.end), course: str(d.course)||"(no course)",
       brand: str(d.brand)||"Uni", tutor: str(d.tutor), students: num(d.students), hours: num(d.hours),
@@ -1031,21 +1052,33 @@ details.past > .cls-list{margin-top:10px}
   let lastSync = null;
   function setLive(st){
     const el = $("live"); el.dataset.state = st;
-    $("live-text").textContent = st==="live" ? "Live" : st==="offline" ? "Offline" : "Connecting…";
+    if (st==="reconnecting") el.dataset.state = "offline";
+    $("live-text").textContent = st==="live" ? "Live" : st==="offline" ? "Offline" : st==="reconnecting" ? "Reconnecting…" : "Connecting…";
     el.title = st==="live" ? "Changes from the team and the LINE bot show up here within seconds"+(lastSync ? ". Last update "+lastSync.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}) : "") :
-      st==="offline" ? "Can't reach the board. Changes will show again when the connection returns." : "Connecting to the team board";
+      st==="offline" ? "Can't reach the board. Changes will show again when the connection returns." :
+      st==="reconnecting" ? "Can't reach the board right now. Trying again…" : "Connecting to the team board";
   }
+  // client.js reports every refresh: { ok:true } reached the server, { ok:false } did not.
+  // Two misses in a row show Reconnecting…; the next answer from the server shows Live again.
+  let statusSeen = false, misses = 0;
+  window.addEventListener("delta-board-status", (e) => {
+    statusSeen = true;
+    const ok = !!(e && e.detail && e.detail.ok);
+    if (ok){ misses = 0; lastSync = new Date(); setLive("live"); }
+    else if (++misses >= 2) setLive("reconnecting");
+  });
   const seenFirst = {};
   function onRemote(name, snap){
     const md = (snap && snap.metadata) || {};
-    if (!md.fromCache){ lastSync = new Date(); setLive("live"); }
+    if (!md.fromCache && misses < 2 && !(statusSeen && !navigator.onLine)){ lastSync = new Date(); setLive("live"); }
     if (seenFirst[name] && !md.hasPendingWrites && typeof snap.docChanges === "function" && snap.docChanges().length){
       const el = $("live"); el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
     }
     seenFirst[name] = true;
   }
   window.addEventListener("offline", ()=>setLive("offline"));
-  window.addEventListener("online", ()=>setLive(lastSync ? "live" : "connecting"));
+  // Back online: with status reports, wait for the next refresh to answer before showing Live.
+  window.addEventListener("online", ()=>{ if (statusSeen) setLive("reconnecting"); else setLive(lastSync ? "live" : "connecting"); });
 
   // ---------- routing ----------
   let curView = null, routing = 0;
@@ -1225,7 +1258,7 @@ details.past > .cls-list{margin-top:10px}
     });
   }
   function renderDashboard(today){
-    const hr = new Date().getHours();
+    const hr = tzHour(new Date());
     $("dash-title").textContent = (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening")+(state.meName ? ", "+state.meName : "");
     renderKpis(today); renderPills(); renderReminder(today); renderDeadlines(today); renderClassesWeek(today); renderDecMini(today);
     renderTeamMini(); renderDonut(); renderRisks(today);
@@ -1255,16 +1288,20 @@ details.past > .cls-list{margin-top:10px}
         h("div",{class:"row"}, h("span",{class:"num"}, c.done+"/"+ts.length+" done"), h("span",null, c.blocked ? h("span",{class:"tag blocked"}, c.blocked+" blocked") : null, " ", late ? h("span",{class:"tag overdue"}, late+" late") : null)),
         s!=="Both" && BRANDS.includes(s) ? h("div",{class:"row"}, h("span",null, cls.length ? cls.length+" upcoming "+(cls.length===1?"class":"classes")+" · "+cls.filter(x=>x.date<=wk).length+" this week" : "No upcoming classes")) : null,
         h("div",{class:"row"}, h("span",{class:"wrap-any"}, next ? "Next: "+next.title+" · "+fmtDate(next.date) : "No upcoming milestone"), h("div",{class:"stack"}, owners.slice(0,4).map(o=>avatar(o,true)))),
-        h("a",{class:"btn sm",href:"#tasks",style:"justify-self:start",onclick:()=>{ state.f.stream = s; }}, "View tasks")));
+        h("a",{class:"btn sm",href:"#tasks",style:"justify-self:start",onclick:()=>{ state.f.stream = s; state.f.quick = ""; clearSel(); }}, "View tasks")));
     });
   }
 
   // ---------- TASKS (kanban) ----------
-  function fillSelect(sel, label, values, current){ sel.replaceChildren(h("option",{value:""},label), ...values.map(v=>h("option",{value:v},v))); sel.value = values.includes(current) ? current : ""; }
+  /** Fills a filter dropdown and returns the value it really shows: a value that is no longer an option becomes "" (All). */
+  function fillSelect(sel, label, values, current){ sel.replaceChildren(h("option",{value:""},label), ...values.map(v=>h("option",{value:v},v))); const v = values.includes(current) ? current : ""; sel.value = v; return v; }
+  /** Any change to what the task board shows drops the selection, so bulk actions never reach hidden tasks. */
+  function clearSel(){ state.sel.clear(); state.bulkConfirm = false; state.confirmDel = null; }
   let dragId = null;
   function renderBoard(today){
-    fillSelect($("f-stream"),"All brands",streamList(),state.f.stream);
-    fillSelect($("f-owner"),"All owners",ownerList(),state.f.owner);
+    const fs = fillSelect($("f-stream"),"All brands",streamList(),state.f.stream);
+    const fo = fillSelect($("f-owner"),"All owners",ownerList(),state.f.owner);
+    if (fs !== state.f.stream || fo !== state.f.owner){ state.f.stream = fs; state.f.owner = fo; clearSel(); }
     const rows0 = state.tasks.filter(matchesFilters);
     renderTaskStats(rows0, today);
     const rows = state.f.quick === "overdue" ? rows0.filter(t=>isOverdue(t,today))
@@ -1272,13 +1309,9 @@ details.past > .cls-list{margin-top:10px}
     $("task-count").textContent = rows.length+" of "+state.tasks.length+" tasks";
     const board = $("board"); board.replaceChildren();
     board.classList.toggle("selmode", !!state.selMode);
-    [...state.sel].forEach(id => { if (!state.tasks.some(t=>t.id===id)) state.sel.delete(id); });
     $("sel-toggle").classList.toggle("on", !!state.selMode); $("sel-toggle").textContent = state.selMode ? "Done selecting" : "Select tasks";
     $("bulk").classList.toggle("hidden", !state.selMode);
-    $("bulk-count").textContent = state.sel.size+" selected";
-    $("bulk-done").disabled = $("bulk-del").disabled = !state.sel.size;
-    $("bulk-del").textContent = state.bulkConfirm ? "Confirm delete "+state.sel.size+"?" : "Delete";
-    state.visibleIds = rows.map(t=>t.id);
+    const visible = []; // ids of the cards actually drawn (not the done tasks past the first 15)
     COLS.forEach(st => {
       let items = rows.filter(t=>t.status===st).sort((a,b)=>({high:0,med:1,low:2}[a.priority]-{high:0,med:1,low:2}[b.priority]) || (a.due||"9999").localeCompare(b.due||"9999"));
       if (st==="done") items = items.sort(byStr(t=>t.updated)).reverse();
@@ -1288,6 +1321,7 @@ details.past > .cls-list{margin-top:10px}
         h("div",{class:"col-head"}, h("i",{class:"sw",style:"background:var(--"+st+")"}), h("b",null,STATUS[st]), h("span",{class:"count num"}, items.length)));
       if (!items.length) col.append(h("p",{class:"empty",style:"padding:4px"}, "Drop tasks here"));
       shown.forEach(t => {
+        visible.push(t.id);
         const late = isOverdue(t,today);
         const selMode = state.selMode;
         const isSel = state.sel.has(t.id);
@@ -1322,13 +1356,26 @@ details.past > .cls-list{margin-top:10px}
       col.addEventListener("drop", async (e)=>{
         e.preventDefault(); col.classList.remove("over");
         const id = dragId; dragId = null; const t = state.tasks.find(x=>x.id===id);
-        if (!t || t.status===st) return;
-        const prev = t.status; t.status = st; state.flashId = id; render(); // optimistic
+        if (!t || t.status===st || !writable()) { if (t && t.status!==st) toast("The board isn't connected yet."); return; }
+        const prev = t.status; t.status = st; state.flashId = id; render(); // optimistic; client.js puts the document back if the save fails
         const ok = await write(()=>state.db.doc('tasks/'+id).update({status:st, updated:stamp()}), "Moved to "+STATUS[st]);
-        if (!ok){ t.status = prev; render(); }
+        if (!ok) undoIfStale(t, prev);
       });
       board.append(col);
     });
+    state.visibleIds = visible;
+    const vis = new Set(visible);
+    [...state.sel].forEach(id => { if (!vis.has(id)) state.sel.delete(id); });
+    if (!state.sel.size) state.bulkConfirm = false;
+    $("bulk-count").textContent = state.sel.size+" selected";
+    $("bulk-done").disabled = $("bulk-del").disabled = !state.sel.size;
+    $("bulk-del").textContent = state.bulkConfirm ? "Confirm delete "+state.sel.size+"?" : "Delete";
+  }
+  /** After a failed save: client.js restores the document and redraws, which replaces the task objects.
+      Only if no fresh copy arrived (the same object is still in state.tasks) put the old status back here. */
+  function undoIfStale(t, prev){
+    if (state.tasks.find(x=>x.id===t.id) === t){ t.status = prev; }
+    render();
   }
   function renderTaskStats(rows, today){
     const box = $("tstats"); box.replaceChildren();
@@ -1345,7 +1392,7 @@ details.past > .cls-list{margin-top:10px}
     const tile = (label, val, sub, cls, color, quick) => {
       const on = quick && state.f.quick === quick;
       box.append(h(quick ? "button" : "div", quick ? {type:"button",class:"tstat "+(cls||"")+(on?" active":""),"aria-pressed":String(on),
-          title: on ? "Show all tasks again" : "Show only these tasks", onclick:()=>{ state.f.quick = on ? "" : quick; render(); }} : {class:"tstat "+(cls||"")},
+          title: on ? "Show all tasks again" : "Show only these tasks", onclick:()=>{ state.f.quick = on ? "" : quick; clearSel(); render(); }} : {class:"tstat "+(cls||"")},
         h("span",{class:"l"}, color ? h("i",{class:"sw",style:"background:"+color}) : null, label),
         h("span",{class:"v num"}, String(val)),
         h("span",{class:"s"}, sub)));
@@ -1358,10 +1405,11 @@ details.past > .cls-list{margin-top:10px}
     tile("Due in 7 days", soon, state.f.quick==="soon" ? "Showing only these · click to clear" : (soon ? "Click to show only these" : "Nothing due soon"), "", null, "soon");
   }
   async function toggleDone(t){
+    if (!writable()){ toast("The board isn't connected yet."); return; }
     const next = t.status === "done" ? "todo" : "done";
-    const prev = t.status; t.status = next; state.flashId = t.id; render();
+    const prev = t.status; t.status = next; state.flashId = t.id; render(); // optimistic; client.js puts the document back if the save fails
     const ok = await write(()=>state.db.doc('tasks/'+t.id).update({status:next, updated:stamp()}), next==="done" ? "Marked done: "+t.title : "Reopened: "+t.title);
-    if (!ok){ t.status = prev; render(); }
+    if (!ok) undoIfStale(t, prev);
   }
   async function deleteTasks(ids){
     let n = 0;
@@ -1393,8 +1441,8 @@ details.past > .cls-list{margin-top:10px}
   function renderClasses(today){
     const all = state.classes.filter(c=>c.date);
     const tutors = [...new Set(all.map(c=>c.tutor).filter(Boolean).concat(people()))].sort((a,b)=>a.localeCompare(b));
-    fillSelect($("fc-brand"),"All brands",["Uni","LITE"],state.cf.brand);
-    fillSelect($("fc-tutor"),"All tutors",tutors,state.cf.tutor);
+    state.cf.brand = fillSelect($("fc-brand"),"All brands",["Uni","LITE"],state.cf.brand);
+    state.cf.tutor = fillSelect($("fc-tutor"),"All tutors",tutors,state.cf.tutor);
     const q = state.f.q.toLowerCase();
     const cls = all.filter(c=>(!state.cf.brand || c.brand===state.cf.brand) && (!state.cf.tutor || c.tutor===state.cf.tutor) && (!q || (c.course+" "+c.tutor+" "+c.note).toLowerCase().includes(q)));
     const up = cls.filter(c=>c.date>=today).sort(byStr(c=>c.date+c.time));
@@ -1481,7 +1529,7 @@ details.past > .cls-list{margin-top:10px}
     drawResult();
   }
   function renderLadder(){
-    if (!state.ladderDraft) state.ladderDraft = bands().map(b=>({from:String(b.from), to: b.to==null ? "" : String(b.to), tutor:String(b.tutor)}));
+    if (!state.ladderDraft){ state.ladderFresh = true; state.ladderDraft = bands().map(b=>({from:String(b.from), to: b.to==null ? "" : String(b.to), tutor:String(b.tutor)})); }
     const D = state.ladderDraft, card = $("pay-ladder"); card.replaceChildren();
     card.append(h("div",{class:"card-head"}, h("h2",null,"Pay ladder"), h("span",{class:"meta"},"Shared setting")));
     card.append(h("div",{class:"note"}, h("span",null,"Tutor % of fees for the students inside each band, like tax brackets. Leave “To” empty for “and up”.")));
@@ -1711,7 +1759,7 @@ details.past > .cls-list{margin-top:10px}
           h("div",{class:"tags",style:"padding-right:0"}, h("span",{class:"tag area"}, d.area), d.source==="line" ? h("span",{class:"tag todo"},"from LINE") : null),
           h("div",{class:"tt wrap-any"}, d.title),
           d.outcome ? h("div",{class:"out pre clamp"}, d.outcome) : null,
-          h("div",{class:"meta"}, h("span",{class:late?"late":""}, st==="open" && d.due ? (late ? "Was due "+fmtDate(d.due) : "Decide by "+fmtDate(d.due)) : (d.updated ? fmtDate(d.updated.slice(0,10)) : "")), d.owner ? avatar(d.owner, true) : null),
+          h("div",{class:"meta"}, h("span",{class:late?"late":""}, st==="open" && d.due ? (late ? "Was due "+fmtDate(d.due) : "Decide by "+fmtDate(d.due)) : (stampDay(d.updated) ? fmtDate(stampDay(d.updated)) : "")), d.owner ? avatar(d.owner, true) : null),
           st==="open" ? h("div",{class:"acts"}, h("button",{class:"btn sm primary",type:"button",onclick:(e)=>{ e.stopPropagation(); openAgreeDialog(d); }},"✓ Mark agreed")) : null));
       });
       board.append(c);
@@ -1758,12 +1806,13 @@ details.past > .cls-list{margin-top:10px}
         const v = url.value.trim();
         if (v && !/docs\.google\.com\/spreadsheets\/d\/|^[A-Za-z0-9_-]{25,}$/.test(v)){ toast("That does not look like a Google Sheet link"); return; }
         const data = { sheetUrl: v };
-        if (target.value) data.target = Math.max(1, Math.round(num(target.value)));
+        const tn = num(target.value);
+        data.target = target.value.trim() && tn > 0 ? Math.max(1, Math.round(tn)) : 0; // always sent, so clearing the box clears the target
         write(()=>state.db.doc('research/config').set(data, {merge:true}), "Saved. The bot syncs within the hour");
       }},"Save"), safeUrl(cfg.sheetUrl) ? h("a",{class:"btn",href:safeUrl(cfg.sheetUrl),target:"_blank",rel:"noopener noreferrer"},"Open Sheet") : null),
       cfg.lastSync ? h("div",{class:"muted small"}, "Last sync "+fmtStamp(cfg.lastSync)) : null,
       cfg.lastError ? h("div",{class:"err-line"}, "Sync problem: "+str(cfg.lastError)) : null));
-    const tgt = num(cfg.target), total = sum ? num(sum.total) : 0;
+    const tgt = Math.max(0, Math.round(num(cfg.target))), total = sum ? num(sum.total) : 0;
     const tot = h("section",{class:"card span2"}, h("div",{class:"card-head"}, h("h2",null,"Responses"), sum && sum.updatedAt ? h("span",{class:"meta"},"Summary from "+fmtStamp(sum.updatedAt)) : null));
     const dw = h("div",{class:"donut-wrap"});
     gauge(dw, [[total, "var(--accent)", total+" of "+(tgt||total)+" responses"]], tgt || Math.max(total,1), String(total), tgt ? "of "+tgt+" target" : "responses", total+" responses");
@@ -1857,18 +1906,18 @@ details.past > .cls-list{margin-top:10px}
 
   function openTaskDialog(t){
     const isNew = !t;
-    t = t || {title:"",stream:state.f.stream||"Uni",owner:state.meName||"",status:"todo",due:"",start:todayISO(),priority:"med",blocker:"",notify:true};
+    t = t || {title:"",stream:BRANDS.includes(state.f.stream) ? state.f.stream : "Uni",owner:state.meName||"",status:"todo",due:"",start:todayISO(),priority:"med",blocker:"",notify:true};
     const iTitle = inputEl("text", t.title, {required:true,maxlength:"140",placeholder:"What needs doing?"});
-    const iStream = selectEl(BRANDS.concat(["General"]), t.stream);
+    const iStream = selectEl(BRANDS, t.stream || "Uni"); // an old custom tag stays as it is until changed
     const iOwner = peoplePick(t.owner);
     const iStatus = selectEl(COLS.map(k=>[k,STATUS[k]]), t.status);
     const iPrio = selectEl(Object.keys(PRIO).map(k=>[k,PRIO[k]]), t.priority);
     const iStart = inputEl("date", t.start), iDue = inputEl("date", t.due);
-    const iNotify = selectEl([["on","On: tell new owners in LINE"],["off","Off"]], t.notify ? "on" : "off");
+    const iNotify = selectEl([["on","On: tell new owners in LINE"],["off","Off: don't message new owners"]], t.notify ? "on" : "off");
     const iBlk = areaEl(t.blocker, 2, "What's in the way, and who can help?"); iBlk.maxLength = 300;
     const fields = h("div",{class:"fields"}, field("Task",iTitle,true), field("Brand",iStream), field("Priority",iPrio), pickField("Owners",iOwner),
       field("Status",iStatus), field("Notify in LINE",iNotify), field("Start date",iStart), field("Due date",iDue), field("Blocker or risk note",iBlk,true),
-      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"New owners get a LINE message; done and blocked tasks show in the team group."));
+      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"New owners get a LINE message unless Notify is Off; done and blocked tasks show in the team group."));
     modal(isNew?"Add task":"Edit task", fields, async () => {
       const body = { title:iTitle.value.trim(), stream:iStream.value, owner:iOwner.get()||"Unassigned", status:iStatus.value,
         start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", updated:stamp() };
@@ -1883,7 +1932,7 @@ details.past > .cls-list{margin-top:10px}
     m = m || {title:"",date:addDays(todayISO(),30),stream:"Uni",done:false};
     const iTitle = inputEl("text", m.title, {required:true,maxlength:"100",placeholder:"e.g. First LITE course opens"});
     const iDate = inputEl("date", m.date, {required:true});
-    const iStream = selectEl(BRANDS.concat(["General"]), m.stream);
+    const iStream = selectEl(BRANDS, m.stream || "Uni");
     const iDone = selectEl([["no","Not yet"],["yes","Reached"]], m.done?"yes":"no");
     const fields = h("div",{class:"fields"}, field("Milestone",iTitle,true), field("Date",iDate), field("Brand",iStream), field("Status",iDone,true));
     modal(isNew?"Add milestone":"Edit milestone", fields, async () => {
@@ -2005,10 +2054,15 @@ details.past > .cls-list{margin-top:10px}
     $("b-tasks").textContent = state.tasks.filter(t=>t.status!=="done").length;
     $("b-classes").textContent = state.classes.filter(c=>c.date>=today && c.date<=addDays(today,6) && c.status!=="cancelled").length;
     $("b-decisions").textContent = state.decisions.filter(x=>x.status==="open").length;
+    document.body.classList.toggle("bulk-on", state.view==="tasks" && !!state.selMode);
     if (!state.loaded) return;
     const root = $("v-"+state.view);
     const keep = captureInputs(root);
+    state.ladderFresh = false;
     try { RENDER[state.view](today); } catch(e){ console.error(e); }
+    // A freshly rebuilt ladder (after a save, a reset or a change from someone else) shows the saved bands:
+    // don't write the old draft's numbers back over them by row.
+    if (state.ladderFresh){ Object.keys(keep).forEach(k=>{ if (k.startsWith("lad-")) delete keep[k]; }); state.ladderFresh = false; }
     restoreInputs(root, keep);
     if (state.animate){ state.animate = false; enter(root); }
     if (state.flashId){
@@ -2044,12 +2098,13 @@ details.past > .cls-list{margin-top:10px}
   });
   $("sel-toggle").addEventListener("click", ()=>{ state.selMode = !state.selMode; state.sel.clear(); state.bulkConfirm = false; state.confirmDel = null; render(); });
   $("bulk-cancel").addEventListener("click", ()=>{ state.selMode = false; state.sel.clear(); state.bulkConfirm = false; render(); });
+  const selShown = () => [...state.sel].filter(id=>state.visibleIds.includes(id));
   $("bulk-all").addEventListener("click", ()=>{ state.visibleIds.forEach(id=>state.sel.add(id)); render(); });
-  $("bulk-done").addEventListener("click", async ()=>{ state.bulkConfirm = false; await markDone([...state.sel]); });
+  $("bulk-done").addEventListener("click", async ()=>{ state.bulkConfirm = false; await markDone(selShown()); });
   $("bulk-del").addEventListener("click", async ()=>{
-    if (!state.sel.size) return;
+    if (!selShown().length) return;
     if (!state.bulkConfirm){ state.bulkConfirm = true; render(); return; }
-    state.bulkConfirm = false; await deleteTasks([...state.sel]);
+    state.bulkConfirm = false; await deleteTasks(selShown());
     if (!state.sel.size) state.selMode = false; render();
   });
   $("tl-seg").addEventListener("click", (e)=>{ const b = e.target.closest("button[data-mode]"); if (!b || b.dataset.mode===(state.tlMode||"calendar")) return; state.tlMode = b.dataset.mode; try{ localStorage.setItem("delta-board-tl", state.tlMode); }catch(_){} state.animate = true; render(); });
@@ -2058,9 +2113,9 @@ details.past > .cls-list{margin-top:10px}
   $("cal-prev").addEventListener("click", ()=>shiftMonth(-1));
   $("cal-next").addEventListener("click", ()=>shiftMonth(1));
   $("cal-today").addEventListener("click", ()=>{ state.calMonth = todayISO().slice(0,7); render(); });
-  $("q").addEventListener("input", (e)=>{ state.f.q = e.target.value; if (!["tasks","dashboard","classes"].includes(state.view) && e.target.value) location.hash = "#tasks"; render(); });
-  $("f-stream").addEventListener("change", (e)=>{ state.f.stream = e.target.value; render(); });
-  $("f-owner").addEventListener("change", (e)=>{ state.f.owner = e.target.value; render(); });
+  $("q").addEventListener("input", (e)=>{ state.f.q = e.target.value; clearSel(); if (!["tasks","dashboard","classes"].includes(state.view) && e.target.value) location.hash = "#tasks"; render(); });
+  $("f-stream").addEventListener("change", (e)=>{ state.f.stream = e.target.value; clearSel(); render(); });
+  $("f-owner").addEventListener("change", (e)=>{ state.f.owner = e.target.value; clearSel(); render(); });
   $("fc-brand").addEventListener("change", (e)=>{ state.cf.brand = e.target.value; render(); });
   $("fc-tutor").addEventListener("change", (e)=>{ state.cf.tutor = e.target.value; render(); });
   let lastW = 0;
