@@ -188,15 +188,11 @@ LITE gold) and font (Nunito). Pages:
 - **Dashboard**: KPI cards, brand progress, next milestone, deadlines, classes
   this week, open decisions, team, task progress donut, risks, milestones.
 - **Brands**: one card per brand (Uni, LITE, Both) with progress and classes.
-- **Work**: tasks, decisions and milestones on one page, with a view switch:
-  **Board** (task kanban with drag, ✓, bulk select and summary tiles, plus a
-  decisions strip Open / Agreed / Dropped), **Calendar** (also classes),
-  **Timeline** (bars and markers) and **List** (sortable). **Show** chips pick
-  which kinds appear; one **+ Add** for any kind. Old links to Tasks, Timeline
-  or Decisions open the matching view.
+- **Tasks**: summary tiles, brand/owner filters, kanban (drag, ✓, bulk select).
 - **Classes**: schedule, tutor pay calculator, pay ladder.
-- **Meetings**, **Notes** (private team notes the AI reads), **Feedback**
-  (Google Form summary), **Team** (workload).
+- **Timeline**: calendar (tasks, milestones, classes) or timeline bars.
+- **Decisions** (open / agreed / dropped), **Meetings**, **Notes** (private team
+  notes the AI reads), **Feedback** (Google Form summary), **Team** (workload).
 
 The page never writes on its own: every write comes from a button someone taps.
 

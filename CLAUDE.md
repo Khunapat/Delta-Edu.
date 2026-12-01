@@ -73,9 +73,8 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
 - Cards in the δelta green/cream look with animated banners; menu bar (My tasks,
   Today, Team / New task, Classes, Help or Board); brand files in `brand/`.
 - Web board (the team's claude.ai dashboard design in δelta colours): Dashboard,
-  Brands, Work (tasks + decisions + milestones in one page; views Board /
-  Calendar / Timeline / List), Classes (+ pay calculator and ladder), Meetings,
-  Notes, Feedback, Team.
+  Brands, Tasks, Classes (+ pay calculator and ladder), Timeline, Decisions,
+  Meetings, Notes, Feedback, Team.
 
 ## Open items (as of the last session)
 - Not deployed yet: walk Jai through setup step by step (new LINE OA + Messaging

@@ -755,7 +755,7 @@ export class Bot {
     const liffId = this.cfg.board?.liffId;
     return this.reply(c, [
       F.meetingMessage(m, this.today(), { saved: true }),
-      liffId ? F.textMsg('See it on the board: Meetings, and decisions under Work.', F.quickReply([{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }])) : null,
+      liffId ? F.textMsg('See it on the board: Meetings and Decisions pages.', F.quickReply([{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }])) : null,
     ]);
   }
 
@@ -796,7 +796,7 @@ export class Bot {
     const liffId = this.cfg.board?.liffId;
     if (!liffId) return F.textMsg("The web board isn't switched on yet (the admin sets up LIFF, see README).");
     return F.infoMessage({
-      title: 'δelta Edu. board', sub: 'Work (tasks, decisions, timeline) · Classes · Meetings', alt: 'Open the δelta Edu. board',
+      title: 'δelta Edu. board', sub: 'Tasks · Classes · Decisions · Meetings · Timeline', alt: 'Open the δelta Edu. board',
       lines: [`Same data as in LINE: changes on the board are announced here by ${this.name}.`],
       buttons: [{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }],
     });
