@@ -173,10 +173,21 @@ Logs: `gcloud run services logs read delta-edu-bot --region asia-southeast1 --li
 ## Web board (inside LINE)
 
 Hosted by the same Cloud Run service at `/board`, on **the same Sheet** as the
-bot. Pages: **Home** (KPIs, this week's classes, next milestone, open decisions),
-**Tasks** (brand filter, kanban), **Classes** (schedule, tutor pay calculator,
-pay ladder), **Decisions**, **Meetings**, **Timeline**, **Notes** (private team
-notes the AI reads), **Feedback** (Google Form summary). English, phone first.
+bot. It is the team's earlier claude.ai project dashboard (sidebar, KPI cards,
+pill charts, kanban, calendar/timeline, live indicator, light/dark switch and its
+animations) rebuilt in the δelta Edu. colours (deep green, light green, cream;
+LITE gold) and font (Nunito). Pages:
+
+- **Dashboard**: KPI cards, brand progress, next milestone, deadlines, classes
+  this week, open decisions, team, task progress donut, risks, milestones.
+- **Brands**: one card per brand (Uni, LITE, Both) with progress and classes.
+- **Tasks**: summary tiles, brand/owner filters, kanban (drag, ✓, bulk select).
+- **Classes**: schedule, tutor pay calculator, pay ladder.
+- **Timeline**: calendar (tasks, milestones, classes) or timeline bars.
+- **Decisions** (open / agreed / dropped), **Meetings**, **Notes** (private team
+  notes the AI reads), **Feedback** (Google Form summary), **Team** (workload).
+
+The page never writes on its own: every write comes from a button someone taps.
 
 - A task made in LINE shows on the board within ~8 seconds; a task made or edited
   on the board gets the same LINE treatment (new owner DM, ✓ line, 🚧 card,

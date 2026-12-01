@@ -69,8 +69,9 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
 - Feedback: Google Form responses → board Feedback page hourly + Monday line.
 - Cards in the δelta green/cream look with animated banners; menu bar (My tasks,
   Today, Team / New task, Classes, Help or Board); brand files in `brand/`.
-- Web board: Home, Tasks, Classes (+ pay calculator and ladder), Decisions,
-  Meetings, Timeline, Notes, Feedback.
+- Web board (the team's claude.ai dashboard design in δelta colours): Dashboard,
+  Brands, Tasks, Classes (+ pay calculator and ladder), Timeline, Decisions,
+  Meetings, Notes, Feedback, Team.
 
 ## Open items (as of the last session)
 - Not deployed yet: walk Jai through setup step by step (new LINE OA + Messaging
