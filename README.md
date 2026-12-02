@@ -179,11 +179,16 @@ The bot creates these tabs on first start (an empty Sheet is fine):
   people and change roles on the board's Team page (or by hand here).
   To re-link someone (new phone or account), clear their `line_user_id`.
 - **Tasks**: `title, owner, stream (the brand tag: Uni / LITE / Both), status,
-  priority, start, due, blocker, …, parent`. You can edit rows by hand: keep `status` to
+  priority, start, due, blocker, …, parent, meeting`. You can edit rows by hand: keep `status` to
   todo / doing / blocked / done, and dates as `2026-11-20` or `20/11/2026`.
-  `parent` (last column, added to older Sheets automatically) is the `id` of the task
-  this one is a subtask of; empty = no parent. A parent id that no longer exists
-  counts as none.
+  `parent` is the `id` of the task this one is a subtask of; empty = no parent. A parent
+  id that no longer exists counts as none.
+  `meeting` (last column) is the `id` of the meeting the task came from (board
+  `meetings/<id>`); empty = none. A meeting id that no longer exists is simply not shown.
+  Both columns are added to older Sheets automatically, at the end.
+  `owner` may be typed as a nickname or an alias, with or without `@` or an honorific
+  (`Kiakky`, `@best`, `P'Kiak & Jai`): the board reads it as the team nickname, so the
+  person's open-task count is right; a name not on the team list stays as typed.
 - **Milestones**: `title, date, stream, done`.
 - **Board**: everything else the board keeps (classes, decisions, meetings, notes,
   pay ladder, feedback form settings), one row per item. Leave it alone.
@@ -239,7 +244,12 @@ Hosted by the same Cloud Run service at `/board`, on **the same Sheet** as the
 bot. It is the team's earlier claude.ai project dashboard (sidebar, KPI cards,
 bar charts, kanban, calendar/timeline, live indicator, light/dark switch and its
 animations) rebuilt in the δelta Edu. colours (deep green, light green, cream;
-LITE gold) and font (Nunito). Pages:
+LITE gold) and font (Nunito). Sidebar order follows the meeting flow (Meeting →
+Decision → Task → Timeline → Class → Finance): **Dashboard, Meetings, Decisions,
+Tasks, Timeline, Classes, Finance, Brands, Notes, Feedback, Team** (each shown only
+when your role may see it). Tasks and Timeline sit next to each other, and both page
+heads have a **Board | Calendar | Timeline** switch that keeps the same brand / owner
+filter. Page switches are instant (short transitions; none with reduced motion). Pages:
 
 - **Dashboard**: KPI cards, brand progress (one horizontal bar per brand; Uni,
   LITE and Both always listed, an empty track at 0%), next milestone, deadlines, classes
@@ -270,8 +280,17 @@ LITE gold) and font (Nunito). Pages:
   (a task keeps its length; classes don't move here). On a phone, press and hold
   first, then drag, so a normal swipe still scrolls. Esc cancels; nothing is saved
   until the drop.
-- **Decisions** (open / agreed / dropped), **Meetings**, **Notes** (private team
-  notes the AI reads), **Feedback** (Google Form summary), **Team** (workload).
+- **Meetings**: each meeting shows its **Decisions** (recorded ones, plus lines not yet
+  recorded with **Record decision**), its **Tasks** (tasks whose `meeting` is this
+  meeting: status, owners, due; click opens the task) and **Action items not yet
+  tasks** with **Make task** (title without the leading `Name:`, owner when that name
+  is on the team, due from a `(YYYY-MM-DD)` in the line) and **+ Add task from this
+  meeting**. The list shows "3 tasks · 1 done" and "2 decisions" per meeting.
+  The task and decision dialogs have a **From meeting** pick; linked tasks and
+  decisions show a 📝 chip that opens the meeting.
+- **Decisions** (open / agreed / dropped; `meeting` = the meeting it came from),
+  **Notes** (private team notes the AI reads), **Feedback** (Google Form summary),
+  **Team** (workload; a person's open tasks count their nickname and aliases).
 
 The page never writes on its own: every write comes from a button someone taps.
 
@@ -282,7 +301,7 @@ The page never writes on its own: every write comes from a button someone taps.
   members go straight in; someone in the team group who hasn't linked yet taps
   their name once (same rules as in the chat), which also links them for the
   bot's messages. The session is a signed cookie. The board gets a read-only
-  member list (`members/m-<nick>`: nickname, label, role, LINE name and picture,
+  member list (`members/m-<nick>`: nickname, aliases, label, role, LINE name and picture,
   linked) and never sees LINE user ids, phone numbers or emails. What else it gets
   depends on the role (see Roles).
 
@@ -309,6 +328,11 @@ or in one go: `meeting notes: …`. One AI call returns a **meeting card**
 (summary, ✓ decisions, → action items, ? open questions; always in English) with
 **Save to board / Cancel**. Action items come as the usual task cards. Saving puts
 the meeting on the board's Meetings page and its decisions on the Decisions page.
+Everything stays linked so a meeting flows down to its work: the action-item tasks
+you confirm keep the meeting's id (Tasks column `meeting`), and the decisions it
+saves keep it too (`decisions/<id>.meeting`). Tasks point at the meeting, not the
+other way; if the meeting card is cancelled the tasks keep the id and the board
+just doesn't show a link. A role that can't open Meetings still sees those tasks.
 Photos and voice notes are only read after `meeting`, and only from the person
 who asked. Voice notes are converted with ffmpeg (in the Docker image).
 

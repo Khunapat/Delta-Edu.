@@ -16,12 +16,12 @@ async function boardWorld() {
 const texts = (msgs) => { const out = []; JSON.stringify(msgs, (k, v) => { if (k === 'text' && typeof v === 'string') out.push(v); return v; }); return out; };
 
 test('subtasks: parent is a real Tasks column; older Sheets get it appended', async () => {
-  assert.equal(SCHEMA.Tasks.at(-1), 'parent');
-  const old = SCHEMA.Tasks.slice(0, -1);
+  assert.equal(SCHEMA.Tasks.at(-2), 'parent');
+  const old = SCHEMA.Tasks.slice(0, -2);
   const backend = new MemoryBackend({ Tasks: [old, ['t1', 'Old task']] });
   const db = new Db(backend, { ttlMs: 0 });
   await db.init(SCHEMA);
-  assert.deepEqual(backend.tabs.Tasks[0], [...old, 'parent'], 'column added at the end, nothing renamed');
+  assert.deepEqual(backend.tabs.Tasks[0], [...old, 'parent', 'meeting'], 'columns added at the end, nothing renamed');
   assert.equal((await db.all('Tasks'))[0].parent, '');
 });
 

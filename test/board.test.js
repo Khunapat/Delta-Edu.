@@ -73,9 +73,9 @@ test('board store: read-only members list (no LINE ids, no contacts); etag chang
   const members = Object.entries(a.docs).filter(([p]) => p.startsWith('members/')).map(([, d]) => d);
   const partner = { roleId: 'partner', roleName: 'Partner', roleColor: '#0B5C03', admin: true, manage: true, linked: true, lineName: 'x', picture: '' };
   assert.deepEqual(members, [
-    { nickname: 'Jai', label: 'admin', ...partner },
-    { nickname: 'Best', label: 'founder', ...partner },
-    { nickname: 'Kiak', label: 'tutor', roleId: 'tutor', roleName: 'Tutor', roleColor: '#3E7CB1', admin: false, manage: false, linked: true, lineName: 'x', picture: '' },
+    { nickname: 'Jai', aliases: ['J'], label: 'admin', ...partner },
+    { nickname: 'Best', aliases: [], label: 'founder', ...partner },
+    { nickname: 'Kiak', aliases: ['Kiakky'], label: 'tutor', roleId: 'tutor', roleName: 'Tutor', roleColor: '#3E7CB1', admin: false, manage: false, linked: true, lineName: 'x', picture: '' },
   ]);
   assert.doesNotMatch(JSON.stringify(a.docs), /Ujai|Ubest|Ukiak/, 'LINE user ids never reach the browser');
   await assert.rejects(w.store.write({ op: 'set', path: 'members/m-jai', data: { nickname: 'X' } }), (e) => e.status === 403);

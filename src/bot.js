@@ -496,6 +496,7 @@ export class Bot {
 
       const stream = normBrand(a.stream) || streams.find((s) => normName(s) === normName(a.stream)) || DEFAULT_BRAND;
       const task = { title: String(a.title || '').trim().slice(0, 120), owners, due, stream, priority: a.priority || 'med' };
+      if (a.meeting) task.meeting = a.meeting; // an action item from meeting notes: the task links to that meeting
       if (!task.title) continue;
       draft.tasks.push(task);
       if (dueOptions) questions.push({ kind: 'date', i: draft.tasks.length - 1, word: parsed.word, options: dueOptions });
@@ -753,7 +754,7 @@ export class Bot {
     const card = F.meetingMessage(m, today);
     if (!out.actions.length) return this.reply(c, card);
     // Action items become task cards to confirm, with the usual questions about people and dates.
-    return this.startDraft(c, out.actions.slice(0, 5).map((a) => ({ title: a.title, owners: a.owners, due_text: a.due_text, due_date: a.due_date, stream: '', priority: 'med' })), {
+    return this.startDraft(c, out.actions.slice(0, 5).map((a) => ({ title: a.title, owners: a.owners, due_text: a.due_text, due_date: a.due_date, stream: '', priority: 'med', meeting: m.id })), {
       text: '', mentioned: [], members, streams: await this.team.streams(), clarify: '', before: [card],
     });
   }
@@ -778,7 +779,7 @@ export class Bot {
     for (const [i, d] of (addDecisions ? m.decisions : []).entries()) {
       await this.store.write({
         op: 'set', path: `decisions/${m.id}-${i}`,
-        data: { title: d.slice(0, 160), area: 'Meeting', status: 'agreed', outcome: `${m.title} · ${m.date}`, owner: '', due: '', source: 'line', created: stamp, updated: stamp },
+        data: { title: d.slice(0, 160), area: 'Meeting', status: 'agreed', outcome: `${m.title} · ${m.date}`, owner: '', due: '', meeting: m.id, source: 'line', created: stamp, updated: stamp },
       }, { by: c.member.nickname });
     }
     await this.db.log(c.member.nickname, c.chat, 'meeting_saved', m.title);

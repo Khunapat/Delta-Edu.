@@ -66,15 +66,21 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   (`decisions`; saved meeting decisions become agreed), tutor pay (`pay 10 students
   10h 300`, 1:1 only, progressive ladder from the board).
 - Meeting notes: `meeting` then text / voice note / whiteboard photo → decisions and
-  action items to confirm; saved to the board.
+  action items to confirm; saved to the board. Tasks column `meeting` and
+  `decisions/<id>.meeting` link them back to the meeting (tasks point at the meeting;
+  a missing meeting is ignored). Board Meetings page shows each meeting's decisions,
+  tasks and action items not yet tasks (Record decision / Make task).
 - Questions: small talk, team facts only from team data (knowledge file + board
   notes, decisions, meetings, upcoming classes), general knowledge labelled.
 - Feedback: Google Form responses → board Feedback page hourly + Monday line.
 - Cards in the δelta green/cream look with animated banners; menu bar (My tasks,
   Today, Team / New task, Classes, Help or Board); brand files in `brand/`.
-- Web board (the team's claude.ai dashboard design in δelta colours): Dashboard,
-  Brands, Tasks, Classes (+ pay calculator and ladder), Timeline, Decisions,
-  Meetings, Notes, Feedback, Team.
+- Web board (the team's claude.ai dashboard design in δelta colours). Nav order
+  follows the meeting flow (Best asked): Dashboard, Meetings, Decisions, Tasks,
+  Timeline, Classes (+ pay calculator and ladder), Finance, Brands, Notes, Feedback,
+  Team. Tasks/Timeline share a Board | Calendar | Timeline switch and one filter; page
+  switches must feel instant (short transitions). Task owners on the board are mapped
+  to nicknames (aliases, @, honorifics) so open-task counts aren't "0 open".
 - Roles like Discord (`src/roles.js`, doc `settings/roles`, Members column `access`):
   Partner (Jai, Best, Kiak, Pure; locked, everything, manages the team) and Tutor
   (default; no finance, decisions, notes, feedback) plus custom roles from the Team

@@ -222,6 +222,7 @@ export class Team {
       start: normalizeDate(t.start),
       stream: t.stream || DEFAULT_BRAND,
       parent: String(t.parent || '').trim(),
+      meeting: String(t.meeting || '').trim(),
     }));
     return withFamily(list);
   }
@@ -255,6 +256,8 @@ export class Team {
       source,
       reminded: '',
       overdue_tagged: '',
+      // The meeting the task came from (an action item in meeting notes), '' = none.
+      meeting: String(d.meeting || '').trim(),
     }));
     await this.db.insert('Tasks', rows);
     return rows;

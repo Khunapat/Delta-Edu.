@@ -531,6 +531,21 @@ details.past > .cls-list{margin-top:10px}
 .note-card{cursor:pointer;text-align:left;font:inherit;color:inherit}
 .note-card h3{overflow-wrap:anywhere}
 .msec{display:grid;gap:6px}
+.msec .mlist{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.mi{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2);min-width:0}
+.mi.click{cursor:pointer;transition:border-color .15s,background .15s}
+.mi.click:hover{border-color:var(--accent)}
+.mi .mt{flex:1 1 160px;min-width:0;font-size:13.5px;font-weight:600}
+.mi .md{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.mi .md.late{color:var(--warn)}
+.mi .btn{flex:none}
+.msec .mh{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.msec .mh .n{font-size:12px;color:var(--muted);font-weight:600}
+.mchip{display:inline-flex;align-items:center;max-width:100%;min-width:0;justify-self:start;font-size:11.5px;font-weight:700;color:var(--muted);
+  background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:1px 8px;text-align:left;line-height:1.35;font-family:inherit}
+.mchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+button.mchip{cursor:pointer}
+button.mchip:hover{color:var(--accent);border-color:var(--accent)}
 .msec h3{font-size:14px}
 .msec ul{margin:0;padding-left:20px;display:grid;gap:4px}
 .msec li{overflow-wrap:anywhere}
@@ -792,13 +807,13 @@ button.pchip:hover span{text-decoration:underline}
       <nav class="nav" id="nav">
         <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
         <a href="#dashboard" data-view="dashboard"><svg class="ic"><use href="#i-grid"/></svg><span class="lbl">Dashboard</span></a>
-        <a href="#brands" data-view="brands"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Brands</span><span class="badge num" id="b-brands">0</span></a>
+        <a href="#meetings" data-view="meetings"><svg class="ic"><use href="#i-chat"/></svg><span class="lbl">Meetings</span></a>
+        <a href="#decisions" data-view="decisions"><svg class="ic"><use href="#i-scale"/></svg><span class="lbl">Decisions</span><span class="badge num" id="b-decisions">0</span></a>
         <a href="#tasks" data-view="tasks"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tasks</span><span class="badge num" id="b-tasks">0</span></a>
+        <a href="#timeline" data-view="timeline"><svg class="ic"><use href="#i-cal"/></svg><span class="lbl">Timeline</span></a>
         <a href="#classes" data-view="classes"><svg class="ic"><use href="#i-cap"/></svg><span class="lbl">Classes</span><span class="badge num" id="b-classes">0</span></a>
         <a href="#finance" data-view="finance"><svg class="ic"><use href="#i-wallet"/></svg><span class="lbl">Finance</span></a>
-        <a href="#timeline" data-view="timeline"><svg class="ic"><use href="#i-cal"/></svg><span class="lbl">Timeline</span></a>
-        <a href="#decisions" data-view="decisions"><svg class="ic"><use href="#i-scale"/></svg><span class="lbl">Decisions</span><span class="badge num" id="b-decisions">0</span></a>
-        <a href="#meetings" data-view="meetings"><svg class="ic"><use href="#i-chat"/></svg><span class="lbl">Meetings</span></a>
+        <a href="#brands" data-view="brands"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Brands</span><span class="badge num" id="b-brands">0</span></a>
         <a href="#notes" data-view="notes"><svg class="ic"><use href="#i-note"/></svg><span class="lbl">Notes</span></a>
         <a href="#feedback" data-view="feedback"><svg class="ic"><use href="#i-bars"/></svg><span class="lbl">Feedback</span></a>
         <a href="#team" data-view="team"><svg class="ic"><use href="#i-users"/></svg><span class="lbl">Team</span></a>
@@ -898,7 +913,14 @@ button.pchip:hover span{text-decoration:underline}
         <div class="content" style="padding:0">
           <div class="page-head">
             <div><h1>Tasks</h1><p id="tasks-sub">Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. The people responsible hear about changes in LINE.</p></div>
-            <div class="btns"><button class="btn" id="sel-toggle" type="button">Select tasks</button><button class="btn primary act-task" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add task</button></div>
+            <div class="btns">
+              <div class="seg vseg" id="tk-seg" role="tablist" aria-label="Show tasks as">
+                <span class="seg-pill" aria-hidden="true"></span>
+                <button type="button" role="tab" data-mode="board">Board</button>
+                <button type="button" role="tab" data-mode="calendar">Calendar</button>
+                <button type="button" role="tab" data-mode="line">Timeline</button>
+              </div>
+              <button class="btn" id="sel-toggle" type="button">Select tasks</button><button class="btn primary act-task" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add task</button></div>
           </div>
           <div class="tstats" id="tstats" aria-label="Task summary"></div>
           <div class="filters">
@@ -990,13 +1012,19 @@ button.pchip:hover span{text-decoration:underline}
           <div class="page-head">
             <div><h1>Timeline</h1><p id="timeline-sub">Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.</p></div>
             <div class="btns">
-              <div class="seg" id="tl-seg" role="tablist" aria-label="Timeline view">
+              <div class="seg vseg" id="tl-seg" role="tablist" aria-label="Show tasks as">
                 <span class="seg-pill" aria-hidden="true"></span>
+                <button type="button" role="tab" data-mode="board">Board</button>
                 <button type="button" role="tab" data-mode="calendar">Calendar</button>
                 <button type="button" role="tab" data-mode="line">Timeline</button>
               </div>
               <button class="btn primary act-ms" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add milestone</button>
             </div>
+          </div>
+          <div class="filters">
+            <select id="tf-stream" aria-label="Filter by brand"></select>
+            <select id="tf-owner" aria-label="Filter by who is responsible"></select>
+            <span class="muted num" id="tl-count" style="font-size:13px"></span>
           </div>
           <section class="card" id="cal-card">
             <div class="card-head">
@@ -1101,11 +1129,11 @@ button.pchip:hover span{text-decoration:underline}
   const BRANDS = ["Uni","LITE","Both"];
   const CSTATUS = {planned:"Planned", done:"Done", cancelled:"Cancelled"};
   const DSTATUS = {open:"Open", agreed:"Agreed", dropped:"Dropped"};
-  const AREAS = ["Ownership","Pay","Courses","Operations","Other"];
+  const AREAS = ["Ownership","Pay","Courses","Operations","Meeting","Other"];
   const SV = ["--s1","--s2","--s3","--s4","--s5","--s6"];
   const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-  const VIEWS = ["dashboard","brands","tasks","classes","finance","timeline","decisions","meetings","notes","feedback","team"];
+  const VIEWS = ["dashboard","meetings","decisions","tasks","timeline","classes","finance","brands","notes","feedback","team"]; // the menu order: a meeting flows into decisions, then tasks
 
   const state = { sel:new Set(), selMode:false, bulkConfirm:false, confirmDel:null, visibleIds:[],
     tasks:[], milestones:[], classes:[], decisions:[], meetings:[], notes:[], members:[], finance:[], budget:null,
@@ -1169,7 +1197,7 @@ button.pchip:hover span{text-decoration:underline}
       status: STATUS[d.status] ? d.status : "todo", due: isDate(str(d.due)) ? str(d.due) : "",
       priority: PRIO[d.priority] ? d.priority : "med", blocker: str(d.blocker),
       start: isDate(str(d.start)) ? str(d.start) : "", notify: d.notify !== false, updated: str(d.updated), created: str(d.created),
-      parent: str(d.parent) };
+      parent: str(d.parent), meeting: str(d.meeting) };
   }
   // ---- parents and subtasks: a task's parent is another task's id; a missing (deleted) parent counts as none ----
   let tmapOf = null, tmap = new Map(), kidsMap = new Map();
@@ -1197,8 +1225,30 @@ button.pchip:hover span{text-decoration:underline}
   /** How many tasks would lose their parent if these were deleted (the ones not deleted with them). */
   function orphanCount(ids){ const g = new Set(ids); let n = 0; g.forEach(id => childrenOf(id).forEach(c => { if (!g.has(c.id)) n++; })); return n; }
   const subWord = (n) => n === 1 ? "subtask" : "subtasks";
-  const ownersOf = (t) => { const a = t.owner.split(/\s*,\s*/).map(x=>x.trim()).filter(x=>x && !/^unassigned$/i.test(x)); return a.length ? a : ["Unassigned"]; };
-  const hasOwner = (t, o) => ownersOf(t).some(x => x.toLowerCase() === o.toLowerCase());
+  // Owner cells are split like the server does ("Best, Kiak", "Best & Kiak", "Best/Kiak", "Best and Kiak").
+  const ownersOf = (t) => { const a = t.owner.split(/\s*[,\u060C&\/]\s*|\s+and\s+/i).map(x=>x.trim()).filter(x=>x && !/^unassigned$/i.test(x)); return a.length ? a : ["Unassigned"]; };
+  /** A name as compared: trimmed, no leading "@", no honorific (Khun, Kru, P', K.), no spaces, any case. */
+  function normName(s){
+    let n = String(s||"").trim().replace(/^@+/, "").trim();
+    const m = n.match(/^(?:(?:khun|kru)\s+|(?:p|k)\s*[\u0027\u2019.]\s*)(.+)$/i);
+    if (m) n = m[1];
+    return n.replace(/\s+/g, "").toLowerCase();
+  }
+  /** Lookup from every member's nickname and aliases (normalised) to the member; rebuilt when the list changes. */
+  let nameIdxOf = null, nameIdx = new Map();
+  function nameIndex(){
+    if (nameIdxOf !== state.members){
+      nameIdxOf = state.members; nameIdx = new Map();
+      state.members.forEach(m => { const k = normName(m.nickname); if (k && !nameIdx.has(k)) nameIdx.set(k, m); });
+      state.members.forEach(m => (m.aliases||[]).forEach(a => { const k = normName(a); if (k && !nameIdx.has(k)) nameIdx.set(k, m); }));
+    }
+    return nameIdx;
+  }
+  /** The team member a name on a task means (nickname or alias, see normName), or null. */
+  const memberByName = (name) => nameIndex().get(normName(name)) || null;
+  /** The key two names share when they mean the same person: the member's nickname, else the name itself. */
+  const personKey = (name) => { const m = memberByName(name); return m ? "m:"+m.nickname.toLowerCase() : "n:"+normName(name); };
+  const hasOwner = (t, o) => { const k = personKey(o); return ownersOf(t).some(x => personKey(x) === k); };
   function cleanMs(id,d){ return { id, title: str(d.title)||"Milestone", date: isDate(str(d.date)) ? str(d.date) : "", stream: cleanStream(d.stream), done: d.done===true || d.done==="yes" || d.done==="true" }; }
   function cleanClass(id,d){
     return { id, date: isDate(str(d.date)) ? str(d.date) : "", time: str(d.time), end: str(d.end), course: str(d.course)||"(no course)",
@@ -1207,7 +1257,8 @@ button.pchip:hover span{text-decoration:underline}
   }
   function cleanDec(id,d){
     return { id, title: str(d.title)||"(untitled)", area: str(d.area)||"Other", status: DSTATUS[d.status] ? d.status : "open",
-      outcome: str(d.outcome), owner: str(d.owner), due: isDate(str(d.due)) ? str(d.due) : "", source: str(d.source), updated: str(d.updated)||str(d.created) };
+      outcome: str(d.outcome), owner: str(d.owner), due: isDate(str(d.due)) ? str(d.due) : "", source: str(d.source), updated: str(d.updated)||str(d.created),
+      meeting: str(d.meeting) };
   }
   function cleanMeet(id,d){
     return { id, date: isDate(str(d.date)) ? str(d.date) : "", title: str(d.title)||"Meeting", attendees: str(d.attendees),
@@ -1237,6 +1288,50 @@ button.pchip:hover span{text-decoration:underline}
           onclick:(e)=>{ e.stopPropagation(); openTaskDialog(p); }}, h("span",null,"↳ "+p.title))
       : h("span",{class:"pchip",style:"--c:"+streamColor(p.stream),title:label}, h("span",null,"↳ "+p.title));
   }
+  // ---- meetings: a task or decision keeps the id of the meeting it came from; a missing meeting counts as none ----
+  const meetingById = (id) => id ? state.meetings.find(m=>m.id===id) || null : null;
+  const sameText = (a,b) => str(a).toLowerCase().replace(/\s+/g," ") === str(b).toLowerCase().replace(/\s+/g," ");
+  const meetLabel = (m) => m.title+(m.date ? " · "+fmtDate(m.date) : "");
+  /** "📝 Weekly meeting" on a task or decision; a button that opens the meeting unless the card is in select mode. */
+  function meetChip(x, clickable){
+    const m = x && canView("meetings") ? meetingById(x.meeting) : null; if (!m) return null;
+    return clickable
+      ? h("button",{type:"button",class:"mchip",title:"From meeting: "+meetLabel(m),"aria-label":"Open meeting: "+m.title,
+          onclick:(e)=>{ e.stopPropagation(); openMeetingRead(m); }}, h("span",null,"📝 "+m.title))
+      : h("span",{class:"mchip",title:"From meeting: "+meetLabel(m)}, h("span",null,"📝 "+m.title));
+  }
+  /** An action item line ("Jai, Kiak: Make the flyer (2026-12-05)") -> { title, owner (team nicknames only), due }. */
+  function parseAction(line){
+    const raw = str(line); let text = raw, names = [];
+    const pm = raw.match(/^([^:\d]{1,40}):\s*(.+)$/);
+    if (pm){
+      const parts = pm[1].split(/\s*[,\u060C&\/]\s*|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);
+      // "Name:" or "A, B:" (or the bot's "?:"), not a sentence like "Ask about pricing: SAT or GED"
+      if (parts.length && parts.every(p => p === "?" || memberByName(p) || /^\S{1,20}$/.test(p))){ names = parts; text = pm[2].trim(); }
+    }
+    let due = "";
+    const dm = text.match(/\(\s*(\d{4}-\d{2}-\d{2})\s*\)/);
+    if (dm && isDate(dm[1])){ due = dm[1]; text = (text.slice(0, dm.index)+text.slice(dm.index+dm[0].length)).replace(/\s{2,}/g," ").trim(); }
+    const owners = [];
+    names.forEach(n => { const m = memberByName(n); if (m && !owners.includes(m.nickname)) owners.push(m.nickname); });
+    return { title: text || raw, owner: owners.join(", "), due };
+  }
+  /** What came out of a meeting: linked tasks and decisions, decision lines not recorded yet, action items not made into tasks yet. */
+  function meetingLinks(m){
+    const tasks = state.tasks.filter(t=>t.meeting===m.id);
+    const decs = state.decisions.filter(d=>d.meeting===m.id);
+    const decLines = lines(m.decisions).map((text, i) => ({ text, i })).filter(x => !decs.some(d => sameText(d.title, x.text.slice(0,160))));
+    const actions = lines(m.actions).map(line => Object.assign({ line }, parseAction(line)))
+      .filter(a => !tasks.some(t => sameText(t.title, a.title) || sameText(t.title, a.line)));
+    return { tasks, decs, decLines, actions };
+  }
+  /** "From meeting" select for the task and decision dialogs: None + meetings, newest first. */
+  function meetingSelect(current){
+    const all = [...state.meetings].sort(byStr(m=>(m.date||"")+m.created)).reverse();
+    const shown = meetingById(current) ? current : ""; // a meeting that no longer exists shows as None
+    const sel = selectEl([["","None"]].concat(all.map(m=>[m.id, meetLabel(m)])), shown);
+    return { el: sel, shown, get: () => sel.value };
+  }
   /** "☑ 2/3" on a parent: its subtasks done out of all. */
   function subCountChip(t){
     const kids = childrenOf(t.id); if (!kids.length) return null;
@@ -1249,11 +1344,12 @@ button.pchip:hover span{text-decoration:underline}
     if (!set.size){ state.tasks.forEach(t=>ownersOf(t).forEach(o=>{ if (o!=="Unassigned") set.add(o); })); state.classes.forEach(c=>{ if (c.tutor) set.add(c.tutor); }); if (state.meName) set.add(state.meName); }
     return [...set].sort((a,b)=>a.localeCompare(b));
   }
-  function ownerList(){ const s = new Set(people()); state.tasks.forEach(t=>ownersOf(t).forEach(o=>s.add(o))); return [...s].sort((a,b)=>a.localeCompare(b)); }
+  /** Names for the "Anyone responsible" filter: the team, then task owners who aren't on it (an alias counts as its member). */
+  function ownerList(){ const s = new Set(people()); state.tasks.forEach(t=>ownersOf(t).forEach(o=>{ const m = memberByName(o); s.add(m ? m.nickname : o); })); return [...s].sort((a,b)=>a.localeCompare(b)); }
   function ownerColor(name){ let x=0; for (const c of name) x = (x*31 + c.charCodeAt(0)) >>> 0; return "var("+SV[x%SV.length]+")"; }
   function initials(name){ const p = name.split(/\s+/).filter(Boolean); return ((p[0]||"?")[0] + (p[1]?p[1][0]:"")).toUpperCase(); }
   /** The team member with this nickname (any case), or null. */
-  function memberOf(name){ const k = String(name||"").toLowerCase(); return k ? state.members.find(m=>m.nickname.toLowerCase()===k) || null : null; }
+  function memberOf(name){ return String(name||"").trim() ? memberByName(name) : null; }
   /** "Nickname (LINE name)" when the member has a LINE name, else the name as given. */
   function dispName(name){ const m = memberOf(name); return m && m.lineName ? m.nickname+" ("+m.lineName+")" : String(name||""); }
   /** Puts a LINE picture (https only, set through .src) in an avatar; if it fails to load, the initials come back. */
@@ -1264,8 +1360,8 @@ button.pchip:hover span{text-decoration:underline}
     img.src = url;
   }
   function avatar(name, sm, lg){
+    const m = memberOf(name); name = m ? m.nickname : String(name||""); // "@jai" or an alias shows as Jai
     const el = h("span",{class:"avatar"+(sm?" sm":"")+(lg?" lg":""),style:"--c:"+ownerColor(name),title:dispName(name)}, initials(name));
-    const m = memberOf(name);
     if (m && m.picture) setPic(el, m.picture, initials(name));
     return el;
   }
@@ -1401,6 +1497,8 @@ button.pchip:hover span{text-decoration:underline}
     tog(".act-dec", canEdit("decisions")); tog(".act-meet", canEdit("meetings")); tog(".act-note", canEdit("notes"));
     tog("#sel-toggle", canEdit("tasks")); tog("#fin-budget-btn, #fin-add-inc, #fin-add-exp", canEdit("finance"));
     tog("#roles-btn, #add-member-btn", canManage());
+    tog('.vseg button[data-mode="board"]', canView("tasks")); tog('.vseg button[data-mode="calendar"], .vseg button[data-mode="line"]', canView("timeline"));
+    document.querySelectorAll(".vseg").forEach(sg => { sg.classList.toggle("hidden", sg.querySelectorAll("button[data-mode]:not(.hidden)").length < 2); sg._last = null; });
     DASH_CARDS.forEach(([id, page]) => $(id).classList.toggle("hidden", !canView(page)));
     $("tasks-sub").textContent = SUB_TEXT.tasks[canEdit("tasks") ? 0 : 1];
     $("timeline-sub").textContent = SUB_TEXT.timeline[canEdit("timeline") && canEdit("tasks") ? 0 : 1];
@@ -1443,7 +1541,9 @@ button.pchip:hover span{text-decoration:underline}
   const EASE = "cubic-bezier(.2,.7,.2,1)";
   const anim = (el, kf, opt) => { try { return el.animate(kf, opt); } catch(_) { return null; } };
 
-  // Sliding sidebar pill: the leading edge goes first, the trailing edge catches up.
+  // Page switches feel instant: the new page is there at once with a short fade, the pill slides quickly.
+  const MOTION = { pill:170, enter:140, bars:320, count:380 };
+  // Sliding sidebar pill.
   let pillRect = null;
   function slidePill(target, instant){
     const pill = $("nav-pill"); const box = pill.parentElement;
@@ -1462,8 +1562,7 @@ button.pchip:hover span{text-decoration:underline}
       else if (rr > box.scrollLeft + box.clientWidth) box.scrollTo({left:rr - box.clientWidth, behavior: instant||REDUCE ? "auto" : "smooth"});
     }
     if (!from || instant || REDUCE) return;
-    const mid = { l: Math.min(from.l,to.l), t: Math.min(from.t,to.t), r: Math.min(from.r,to.r), b: Math.min(from.b,to.b) };
-    anim(pill, [{clipPath:clip(from)},{clipPath:clip(mid),offset:.42},{clipPath:clip(to)}], {duration:560, easing:"cubic-bezier(.55,0,.2,1)"});
+    anim(pill, [{clipPath:clip(from)},{clipPath:clip(to)}], {duration:MOTION.pill, easing:"cubic-bezier(.2,.8,.3,1)"}); // ease-out: starts moving at once
   }
 
   // Count numbers up from zero.
@@ -1484,41 +1583,20 @@ button.pchip:hover span{text-decoration:underline}
     el.textContent = written; requestAnimationFrame(step);
   }
 
-  // Entrance choreography for a freshly shown view.
+  // A freshly shown view: one quick fade for the whole page (no blur, no staggered reveal),
+  // then the bars and numbers grow in place. Everything is readable from the first frame.
   function enter(root){
     if (REDUCE) return;
-    let i = 0;
-    root.querySelectorAll(".page-head, .kpi, .card, .col").forEach((el) => {
-      anim(el, [{opacity:0, filter:"blur(10px)", transform:"translateY(18px) scale(.985)"},{opacity:1, filter:"blur(0px)", transform:"none"}],
-        {duration:620, delay:Math.min(i++*60, 700), easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".kpi .value:not(.fin-v), .kpi .fin-v .n, .tstat .v, .sum-tiles .v").forEach((el) => countUp(el, 1100));
-    root.querySelectorAll(".tstat").forEach((el, k) => anim(el, [{opacity:0, filter:"blur(8px)", transform:"translateY(12px)"},{opacity:1, filter:"blur(0px)", transform:"none"}], {duration:560, delay:80+k*50, easing:EASE, fill:"backwards"}));
-    root.querySelectorAll(".tstat .pbar i").forEach((el) => anim(el, [{transform:"scaleX(0)"},{transform:"scaleX(1)"}], {duration:900, delay:350, easing:EASE, fill:"backwards"}));
-    root.querySelectorAll(".donut-wrap .center").forEach((el) => countUp(el, 1200));
-    root.querySelectorAll(".hbar-fill").forEach((el, k) => {
-      anim(el, [{transform:"scaleX(0)"},{transform:"scaleX(1.03)", offset:.8},{transform:"scaleX(1)"}], {duration:950, delay:320+k*110, easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".ffill").forEach((el, k) => {
-      anim(el, [{transform:"scaleY(0)"},{transform:"scaleY(1.04)", offset:.8},{transform:"scaleY(1)"}], {duration:950, delay:320+k*55, easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".gauge-seg").forEach((el, k) => {
+    anim(root, [{opacity:.35, transform:"translateY(4px)"},{opacity:1, transform:"none"}], {duration:MOTION.enter, easing:"ease-out"});
+    root.querySelectorAll(".kpi .value:not(.fin-v), .kpi .fin-v .n, .tstat .v, .sum-tiles .v, .donut-wrap .center").forEach((el) => countUp(el, MOTION.count));
+    const grow = (sel, kf) => root.querySelectorAll(sel).forEach((el) => anim(el, kf, {duration:MOTION.bars, easing:EASE}));
+    grow(".tstat .pbar i, .qbar .fill, .li .pbar i", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]);
+    grow(".hbar-fill", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]);
+    grow(".ffill", [{transform:"scaleY(0)"},{transform:"scaleY(1)"}]);
+    grow(".proj .bar, .person .bar .bar, .mrow .load .bar .bar", [{clipPath:"inset(0 100% 0 0 round 999px)"},{clipPath:"inset(0 0 0 0 round 999px)"}]);
+    root.querySelectorAll(".gauge-seg").forEach((el) => {
       const fin = el.getAttribute("stroke-dasharray"); const C = fin.split(" ")[1];
-      anim(el, [{strokeDasharray:"0 "+C},{strokeDasharray:fin}], {duration:800, delay:400+k*220, easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".proj .bar, .person .bar .bar, .mrow .load .bar .bar").forEach((el, k) => {
-      anim(el, [{clipPath:"inset(0 100% 0 0 round 999px)"},{clipPath:"inset(0 0 0 0 round 999px)"}], {duration:800, delay:300+k*70, easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".qbar .fill, .li .pbar i").forEach((el, k) => {
-      anim(el, [{transform:"scaleX(0)"},{transform:"scaleX(1)"}], {duration:800, delay:Math.min(400+k*60, 1200), easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".otable tbody tr").forEach((el, k) => {
-      anim(el, [{opacity:0, transform:"translateX(-10px)"},{opacity:1, transform:"none"}], {duration:450, delay:Math.min(400+k*45, 1100), easing:EASE, fill:"backwards"});
-    });
-    root.querySelectorAll(".cal-ev").forEach((el, k) => anim(el, [{opacity:0, transform:"translateX(-8px)"},{opacity:1, transform:"none"}], {duration:420, delay:Math.min(250+k*30, 900), easing:EASE, fill:"backwards"}));
-    root.querySelectorAll(".tl-item").forEach((el, k) => anim(el, [{opacity:0, clipPath:"inset(0 100% 0 0)"},{opacity:1, clipPath:"inset(0 0 0 0)"}], {duration:700, delay:Math.min(250+k*60, 1000), easing:EASE, fill:"backwards"}));
-    root.querySelectorAll(".list > li, .tcard, .person, .mrow, .rrow, .cls, .day-h, .ms-mark").forEach((el, k) => {
-      anim(el, [{opacity:0, transform:"translateY(8px)"},{opacity:1, transform:"none"}], {duration:460, delay:Math.min(260+k*40, 1100), easing:EASE, fill:"backwards"});
+      anim(el, [{strokeDasharray:"0 "+C},{strokeDasharray:fin}], {duration:MOTION.bars, easing:EASE});
     });
   }
 
@@ -1555,8 +1633,8 @@ button.pchip:hover span{text-decoration:underline}
   window.addEventListener("online", ()=>{ if (statusSeen) setLive("reconnecting"); else setLive(lastSync ? "live" : "connecting"); });
 
   // ---------- routing ----------
-  let curView = null, routing = 0;
-  async function route(){
+  let curView = null;
+  function route(){
     const v = (location.hash||"").replace("#","");
     const next = VIEWS.includes(v) && canView(v) ? v : homeView(); // a page this role can't open lands on the Dashboard
     if (v && v !== next && state.meKnown){ try { history.replaceState(null, "", "#"+next); } catch(_){} }
@@ -1564,19 +1642,13 @@ button.pchip:hover span{text-decoration:underline}
     document.querySelectorAll("#nav a").forEach(a => { a.classList.toggle("on", a === link); if (a === link) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
     slidePill(link, curView === null);
     if (next === curView) return;
-    const my = ++routing;
+    // No exit animation: the old page goes at once and the new one is drawn in the same frame.
     const prev = curView ? $("v-"+curView) : null;
-    if (prev && !REDUCE){
-      const a = anim(prev, [{opacity:1, filter:"blur(0px)", transform:"none"},{opacity:0, filter:"blur(10px)", transform:"translateY(-8px)"}], {duration:200, easing:"ease-in", fill:"forwards"});
-      if (a) { try { await a.finished; } catch(_){} }
-    }
-    if (my !== routing) return;
     curView = next; state.view = next;
     VIEWS.forEach(n => $("v-"+n).classList.toggle("hidden", n !== next));
     if (prev) prev.getAnimations().forEach(x => x.cancel());
     window.scrollTo({top:0});
-    requestAnimationFrame(()=>slidePill(link, true));
-    state.animate = true; render();
+    state.animate = true; renderNow();
   }
   window.addEventListener("hashchange", route);
 
@@ -1633,7 +1705,7 @@ button.pchip:hover span{text-decoration:underline}
       const n = daysBetween(today,t.due);
       list.append(h("li",{class:"li click",onclick:()=>openTaskDialog(t)},
         h("span",{class:"ico"}, h("i",{style:"background:"+streamColor(t.stream)})),
-        h("div",{style:"min-width:0;display:grid"}, parentChip(t, true), h("div",{class:"t wrap-any"}, t.title), h("div",{class:"d"+(n<0?" late":"")}, n<0 ? relDays(n) : "Due "+fmtDate(t.due)+" · "+relDays(n))),
+        h("div",{style:"min-width:0;display:grid;gap:2px"}, parentChip(t, true), h("div",{class:"t wrap-any"}, t.title), h("div",{class:"d"+(n<0?" late":"")}, n<0 ? relDays(n) : "Due "+fmtDate(t.due)+" · "+relDays(n)), meetChip(t, true)),
         null));
     });
   }
@@ -1774,10 +1846,15 @@ button.pchip:hover span{text-decoration:underline}
   /** Any change to what the task board shows drops the selection, so bulk actions never reach hidden tasks. */
   function clearSel(){ state.sel.clear(); state.bulkConfirm = false; state.confirmDel = null; }
   let dragId = null;
-  function renderBoard(today){
-    const fs = fillSelect($("f-stream"),"All brands",streamList(),state.f.stream);
-    const fo = fillSelect($("f-owner"),"Anyone responsible",ownerList(),state.f.owner);
+  /** The brand and owner filters, shared by Tasks, Calendar and Timeline (state.f, so switching keeps them). */
+  function fillTaskFilters(streamSel, ownerSel){
+    const fs = fillSelect(streamSel,"All brands",streamList(),state.f.stream);
+    const fo = fillSelect(ownerSel,"Anyone responsible",ownerList(),state.f.owner);
     if (fs !== state.f.stream || fo !== state.f.owner){ state.f.stream = fs; state.f.owner = fo; clearSel(); }
+  }
+  function renderBoard(today){
+    drawSeg("tk-seg", "board");
+    fillTaskFilters($("f-stream"), $("f-owner"));
     const rows0 = state.tasks.filter(matchesFilters);
     renderTaskStats(rows0, today);
     const rows = state.f.quick === "overdue" ? rows0.filter(t=>isOverdue(t,today))
@@ -1814,6 +1891,7 @@ button.pchip:hover span{text-decoration:underline}
           h("div",{class:"tags"}, selMode ? h("span",{class:"sel-dot"}, isSel ? "✓" : "") : null, btag(t.stream), h("span",{class:"tag "+t.priority}, PRIO[t.priority])),
           parentChip(t, !selMode),
           h("div",{class:"tt wrap-any"}, t.title),
+          meetChip(t, !selMode),
           t.status==="blocked" && t.blocker ? h("div",{class:"blk wrap-any"}, t.blocker) : null,
           taskDates(t, today, late),
           h("div",{class:"meta"}, h("span",{class:"who",title:"Responsible: "+ownersOf(t).join(", ")}, h("span",{class:"stack"}, ownersOf(t).slice(0,3).map(o=>avatar(o,true))), h("span",{class:"names"}, ownerNames(t))),
@@ -1855,7 +1933,7 @@ button.pchip:hover span{text-decoration:underline}
   }
   /** "Jai, Kiak +1": the responsible people's first names, at most two, then how many more. */
   function ownerNames(t){
-    const n = ownersOf(t).map(o=>o.split(/\s+/)[0]);
+    const n = ownersOf(t).map(o=>{ const m = memberByName(o); return (m ? m.nickname : o).split(/\s+/)[0]; });
     return n.length > 2 ? n.slice(0,2).join(", ")+" +"+(n.length-2) : n.join(", ");
   }
   /** "From 25 Nov → Due 5 Dec" when both dates exist, else "Due 5 Dec" (or "From …", or "No due date"). */
@@ -2218,15 +2296,19 @@ button.pchip:hover span{text-decoration:underline}
   }
 
   // ---------- TIMELINE: calendar + line timeline ----------
+  /** Calendar and timeline items, with the same brand / owner filter (and search) as the Tasks page. */
   function tlItems(withClasses){
     const items = [];
+    const fs = state.f.stream, fo = state.f.owner;
     state.tasks.forEach(t => {
       if (!t.due && !t.start) return;
+      if (!matchesFilters(t)) return;
       const s = t.start || t.due, e = t.due || t.start;
       items.push({kind:"task", s: s<=e ? s : e, e: s<=e ? e : s, t, title:t.title, stream:t.stream});
     });
-    state.milestones.forEach(m => { if (m.date) items.push({kind:"ms", s:m.date, e:m.date, m, title:m.title, stream:m.stream}); });
-    if (withClasses) state.classes.forEach(c => { if (c.date) items.push({kind:"lesson", s:c.date, e:c.date, c, title:c.course, stream:c.brand}); });
+    // milestones belong to a brand, not a person: only the brand filter applies; classes follow brand and tutor
+    state.milestones.forEach(m => { if (m.date && (!fs || m.stream===fs)) items.push({kind:"ms", s:m.date, e:m.date, m, title:m.title, stream:m.stream}); });
+    if (withClasses) state.classes.forEach(c => { if (c.date && (!fs || c.brand===fs) && (!fo || (c.tutor && personKey(c.tutor)===personKey(fo)))) items.push({kind:"lesson", s:c.date, e:c.date, c, title:c.course, stream:c.brand}); });
     return items;
   }
   function itemTip(it, today){
@@ -2513,23 +2595,43 @@ button.pchip:hover span{text-decoration:underline}
   function renderTimeline(today){
     msList($("ms-all"), [...state.milestones].sort((a,b)=>(a.date||"9").localeCompare(b.date||"9")), today);
     const mode = state.tlMode || "calendar";
-    document.querySelectorAll("#tl-seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.mode===mode ? "true" : "false"));
-    slideTlSeg(document.querySelector('#tl-seg button[data-mode="'+mode+'"]'), slideTlSeg.lastVal === mode); slideTlSeg.lastVal = mode;
+    drawSeg("tl-seg", mode);
+    fillTaskFilters($("tf-stream"), $("tf-owner"));
+    const filtered = !!(state.f.stream || state.f.owner || state.f.q);
+    $("tl-count").textContent = filtered ? "Filtered: "+[state.f.stream, state.f.owner, state.f.q ? "“"+state.f.q+"”" : ""].filter(Boolean).join(" · ") : "";
     $("cal-card").classList.toggle("hidden", mode!=="calendar");
     $("line-card").classList.toggle("hidden", mode!=="line");
     if (mode==="calendar") renderCalendar(today); else renderLine(today);
   }
-  function slideTlSeg(btn, instant){
-    const seg = $("tl-seg"), pill = seg.querySelector(".seg-pill");
+  /** The [Board | Calendar | Timeline] switch on the Tasks and Timeline pages: marks the current one and slides the pill
+      (instantly when the page was just opened, quickly when switching on the same page). */
+  function drawSeg(id, mode){
+    const seg = $(id); if (!seg) return;
+    seg.querySelectorAll("button[data-mode]").forEach(b => b.setAttribute("aria-selected", b.dataset.mode===mode ? "true" : "false"));
+    const instant = lastDrawn !== state.view || seg._mode === mode;
+    seg._mode = mode;
+    slideSeg(seg, seg.querySelector('button[data-mode="'+mode+'"]'), instant);
+  }
+  function slideSeg(seg, btn, instant){
+    const pill = seg.querySelector(".seg-pill");
     if (!btn || !seg.offsetWidth) return;
     const boxW = pill.offsetWidth;
     const to = { l: btn.offsetLeft - pill.offsetLeft, r: boxW - (btn.offsetLeft - pill.offsetLeft + btn.offsetWidth) };
     const clip = (r) => "inset(0 "+r.r+"px 0 "+r.l+"px round 999px)";
-    const from = slideTlSeg.last; slideTlSeg.last = to;
+    const from = seg._last; seg._last = to;
     pill.style.clipPath = clip(to);
-    if (!from || instant || REDUCE) return;
-    const mid = { l: Math.min(from.l,to.l), r: Math.min(from.r,to.r) };
-    anim(pill, [{clipPath:clip(from)},{clipPath:clip(mid),offset:.42},{clipPath:clip(to)}], {duration:520, easing:"cubic-bezier(.55,0,.2,1)"});
+    if (!from || instant || REDUCE || (from.l === to.l && from.r === to.r)) return;
+    anim(pill, [{clipPath:clip(from)},{clipPath:clip(to)}], {duration:MOTION.pill, easing:"cubic-bezier(.2,.8,.3,1)"});
+  }
+  /** Board, Calendar or Timeline: opens #tasks or #timeline in that mode at once; the brand and owner filters stay (state.f). */
+  function goMode(mode){
+    if (mode === "board"){ if (state.view !== "tasks") location.hash = "#tasks"; return; }
+    if (mode !== "calendar" && mode !== "line") return;
+    const same = state.view === "timeline" && (state.tlMode || "calendar") === mode;
+    state.tlMode = mode; try { localStorage.setItem("delta-board-tl", mode); } catch(_){}
+    if (same) return;
+    if (state.view !== "timeline") location.hash = "#timeline";
+    else { state.animate = true; render(); }
   }
 
   // ---------- DECISIONS ----------
@@ -2547,6 +2649,7 @@ button.pchip:hover span{text-decoration:underline}
         c.append(h("div",{class:"tcard dcard",role:"button",tabindex:"0",onclick:()=>openDecDialog(d),onkeydown:(e)=>{ if ((e.key==="Enter"||e.key===" ") && e.target===e.currentTarget){ e.preventDefault(); openDecDialog(d); } }},
           h("div",{class:"tags",style:"padding-right:0"}, h("span",{class:"tag area"}, d.area), d.source==="line" ? h("span",{class:"tag todo"},"from LINE") : null),
           h("div",{class:"tt wrap-any"}, d.title),
+          meetChip(d, true),
           d.outcome ? h("div",{class:"out pre clamp"}, d.outcome) : null,
           h("div",{class:"meta"}, h("span",{class:late?"late":""}, st==="open" && d.due ? (late ? "Was due "+fmtDate(d.due) : "Decide by "+fmtDate(d.due)) : (stampDay(d.updated) ? fmtDate(stampDay(d.updated)) : "")), d.owner ? avatar(d.owner, true) : null),
           st==="open" && canEdit("decisions") ? h("div",{class:"acts"}, h("button",{class:"btn sm primary",type:"button",onclick:(e)=>{ e.stopPropagation(); openAgreeDialog(d); }},"✓ Mark agreed")) : null));
@@ -2562,11 +2665,16 @@ button.pchip:hover span{text-decoration:underline}
     $("meet-meta").textContent = all.length ? all.length+(all.length===1?" meeting":" meetings") : "";
     if (!all.length){ list.append(h("li",{class:"empty"},"No meetings yet. Send “meeting” to the bot after a meeting, or add one here.")); return; }
     all.forEach(m => {
-      const d = lines(m.decisions).length, a = lines(m.actions).length, dt = parseISO(m.date);
-      list.append(h("li",{class:"li wide click",onclick:()=>openMeetingRead(m)},
+      const L = meetingLinks(m), dt = parseISO(m.date);
+      const d = canView("decisions") ? L.decs.length + L.decLines.length : lines(m.decisions).length;
+      const done = L.tasks.filter(t=>t.status==="done").length, left = L.actions.length;
+      const flow = [d+" decision"+(d===1?"":"s"),
+        L.tasks.length ? L.tasks.length+" task"+(L.tasks.length===1?"":"s")+" · "+done+" done" : "",
+        left ? left+" action item"+(left===1?"":"s")+(canView("tasks") ? " not yet tasks" : "") : ""].filter(Boolean);
+      list.append(h("li",{class:"li wide click","data-meeting":m.id,onclick:()=>openMeetingRead(m)},
         h("span",{class:"ico date num"}, dt ? String(dt.getDate()) : "—", h("small",null, dt ? MONTHS[dt.getMonth()] : "")),
         h("div",{style:"min-width:0"}, h("div",{class:"t wrap-any"}, m.title),
-          h("div",{class:"d"}, [m.attendees, d+" decision"+(d===1?"":"s")+" · "+a+" action"+(a===1?"":"s")].filter(Boolean).join(" · "))),
+          h("div",{class:"d"}, [m.attendees].concat(flow).filter(Boolean).join(" · "))),
         m.source==="line" ? h("span",{class:"tag todo"},"from LINE") : null));
     });
   }
@@ -2673,9 +2781,10 @@ button.pchip:hover span{text-decoration:underline}
   function renderMembers(today, roles, byRole){
     const box = $("people"); box.replaceChildren();
     const open = state.tasks.filter(t=>t.status!=="done"), mng = canManage();
-    const known = new Set(state.members.map(m=>m.nickname.toLowerCase()));
-    // task owners who aren't on the team list (and Unassigned) keep their workload line under Everyone
-    const others = state.teamSel ? [] : [...new Set(open.flatMap(ownersOf))].filter(n=>!known.has(n.toLowerCase()))
+    // task owners who aren't on the team list (and Unassigned) keep their workload line under Everyone;
+    // a nickname or alias in another case, with "@", spaces or Khun/P'/K. counts for that member (memberByName)
+    const seenKey = new Set();
+    const others = state.teamSel ? [] : open.flatMap(ownersOf).filter(n => { if (memberByName(n)) return false; const k = personKey(n); if (seenKey.has(k)) return false; seenKey.add(k); return true; })
       .sort((a,b)=>(a==="Unassigned")-(b==="Unassigned") || a.localeCompare(b));
     const names = state.members.map(m=>m.nickname).concat(others);
     const loads = new Map(names.map(n=>[n, workload(n, open, today)]));
@@ -2878,10 +2987,12 @@ button.pchip:hover span{text-decoration:underline}
 
   // ---------- dialogs ----------
   function closeModal(){ const o = $("overlay"); if (o) o.remove(); }
-  /** opts: { saveLabel, onDelete, extra, after, wide, readOnly (fields can't be changed; no Save or Delete) } */
+  /** opts: { saveLabel, onDelete, extra, after, wide, readOnly (fields can't be changed; no Save or Delete),
+      onClose (after this dialog closes by Save, Cancel, Delete or Escape, e.g. back to the meeting it was opened from) } */
   function modal(title, fieldsEl, onSave, opts){
     opts = opts || {};
     closeModal();
+    const close = () => { closeModal(); if (opts.onClose) setTimeout(opts.onClose, 0); };
     if (opts.readOnly){
       onSave = null; opts = Object.assign({}, opts, { onDelete:null });
       fieldsEl.querySelectorAll("input,select,textarea,button").forEach(el=>{ if (!el.classList.contains("ro-keep")) el.disabled = true; });
@@ -2894,18 +3005,18 @@ button.pchip:hover span{text-decoration:underline}
     const delBtn = opts.onDelete ? h("button",{class:"btn danger",type:"button",onclick:async()=>{
       if (!delArmed){ delArmed = true; delBtn.textContent = "Confirm delete?";
         const note = delNote ? opts.deleteNote() : ""; if (note){ delNote.textContent = note; delNote.classList.remove("hidden"); } return; }
-      if (await opts.onDelete()) closeModal();
+      if (await opts.onDelete()) close();
     }},"Delete") : null;
     const form = h("form",{class:"modal"+(opts.wide?" wide":""),role:"dialog","aria-modal":"true","aria-label":title},
       h("h2",{class:"wrap-any"},title), opts.readOnly ? h("div",{class:"ro-line"},"View only: your role can see this but not change it") : null, fieldsEl, opts.after || null, delNote,
       h("div",{class:"modal-actions"}, delBtn, opts.extra || null,
-        h("div",{class:"right"}, h("button",{class:"btn",type:"button",onclick:closeModal}, onSave ? "Cancel" : "Close"), saveBtn)));
-    form.addEventListener("submit", async (e)=>{ e.preventDefault(); if (!onSave) return; saveBtn.disabled = true; let ok = false; try { ok = await onSave(); } finally { saveBtn.disabled = false; } if (ok) closeModal(); });
+        h("div",{class:"right"}, h("button",{class:"btn",type:"button",onclick:close}, onSave ? "Cancel" : "Close"), saveBtn)));
+    form.addEventListener("submit", async (e)=>{ e.preventDefault(); if (!onSave) return; saveBtn.disabled = true; let ok = false; try { ok = await onSave(); } finally { saveBtn.disabled = false; } if (ok && form.isConnected) close(); });
     const ov = h("div",{class:"overlay",id:"overlay"}, form);
-    ov.addEventListener("mousedown", (e)=>{ if (e.target===ov) closeModal(); });
-    ov.addEventListener("keydown", (e)=>{ if (e.key==="Escape") closeModal(); });
+    ov.addEventListener("mousedown", (e)=>{ if (e.target===ov) close(); });
+    ov.addEventListener("keydown", (e)=>{ if (e.key==="Escape") close(); });
     document.body.append(ov);
-    if (!REDUCE){ anim(ov, [{opacity:0},{opacity:1}], {duration:200}); anim(form, [{opacity:0, transform:"translateY(14px) scale(.98)"},{opacity:1, transform:"none"}], {duration:320, easing:EASE}); }
+    if (!REDUCE){ anim(ov, [{opacity:0},{opacity:1}], {duration:140}); anim(form, [{opacity:0, transform:"translateY(8px) scale(.99)"},{opacity:1, transform:"none"}], {duration:180, easing:EASE}); }
     const first = [...form.querySelectorAll("input:not(:disabled),select:not(:disabled),textarea:not(:disabled)")].find(el=>el.getClientRects().length);
     if (first && window.innerWidth > 860) first.focus(); else form.setAttribute("tabindex","-1"), form.focus();
   }
@@ -3037,13 +3148,18 @@ button.pchip:hover span{text-decoration:underline}
     subPanel = { el: box, redraw };
     return box;
   }
-  /** preset (new tasks only): { parent, stream, title, owner, start, due }, e.g. from a parent's Add subtask or a drag on the calendar. */
+  /** preset (new tasks only): { parent, stream, title, owner, start, due, meeting }, e.g. from a parent's Add subtask, a drag on the calendar
+      or a meeting's action item. preset.back (any task): opened again when this dialog closes (the meeting it came from). */
   function openTaskDialog(t, preset){
     const isNew = !t;
     if (isNew && !canEdit("tasks")) return;
     preset = preset || {};
-    t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),owner:preset.parent ? (preset.owner||"") : state.meName||"",
-      status:"todo",due:isDate(preset.due) ? preset.due : "",start:preset.start != null ? (isDate(preset.start) ? preset.start : "") : (preset.parent ? "" : todayISO()),priority:"med",blocker:"",notify:true,parent:preset.parent||""};
+    t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),
+      owner:preset.owner != null ? preset.owner : (preset.parent ? "" : state.meName||""),
+      status:"todo",due:isDate(preset.due) ? preset.due : "",start:preset.start != null ? (isDate(preset.start) ? preset.start : "") : (preset.parent ? "" : todayISO()),priority:"med",blocker:"",notify:true,parent:preset.parent||"",
+      meeting:preset.meeting||""};
+    // "From meeting": only for roles that can see meetings; otherwise the saved link is kept as it is
+    const iMeet = canView("meetings") ? meetingSelect(t.meeting) : null;
     const iTitle = inputEl("text", t.title, {required:true,maxlength:"140",placeholder:"What needs doing?"});
     const iStream = selectEl(BRANDS, t.stream || "Uni"); // an old custom tag stays as it is until changed
     const iOwner = peoplePick(t.owner);
@@ -3056,13 +3172,16 @@ button.pchip:hover span{text-decoration:underline}
     // A new task follows its parent's brand until someone picks a brand by hand.
     const iParent = parentField(t.parent, isNew ? "" : t.id, (p) => { if (isNew && p && !streamTouched && BRANDS.includes(p.stream)) iStream.value = p.stream; });
     const fields = h("div",{class:"fields"}, field("Task",iTitle,true), iParent.el, field("Brand",iStream), field("Priority",iPrio), pickField("Responsible",iOwner),
-      field("Status",iStatus), field("Notify in LINE",iNotify), field("From",iStart), field("Due",iDue), field("Blocker or risk note",iBlk,true),
+      field("Status",iStatus), field("Notify in LINE",iNotify), field("From",iStart), field("Due",iDue),
+      iMeet ? field("From meeting",iMeet.el,true) : null, field("Blocker or risk note",iBlk,true),
       h("p",{class:"full muted",style:"margin:0;font-size:12px"},"People newly made responsible get a LINE message unless Notify is Off; done and blocked tasks show in the team group."));
     subPanel = null;
     modal(isNew?(preset.parent?"Add subtask":"Add task"):(canEdit("tasks")?"Edit task":"Task"), fields, async () => {
       const parent = iParent.get();
       const body = { title:iTitle.value.trim(), stream:iStream.value, owner:iOwner.get()||"Unassigned", status:iStatus.value,
         start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", parent, updated:stamp() };
+      // From meeting: an untouched select keeps the stored id (even one whose meeting is gone); a new task gets the picked one
+      body.meeting = iMeet && (isNew || iMeet.get() !== iMeet.shown) ? iMeet.get() : (t.meeting||"");
       if (!body.title){ iTitle.focus(); toast("Add a title first"); return false; }
       if (body.status === "blocked" && !body.blocker){ iBlk.focus(); toast("Write what's blocking it: the team group sees it in LINE"); return false; }
       if (body.start && body.due && body.start > body.due){ iStart.focus(); toast("From is after Due. Pick an earlier From date."); return false; }
@@ -3071,7 +3190,7 @@ button.pchip:hover span{text-decoration:underline}
       if (parent && !isNew && parent !== (t.parent||"") && (parent === t.id || descendantIds(t.id).has(parent))){ toast("That task is one of this task's subtasks, so it can't be its parent."); return false; }
       if (isNew){ body.created = stamp(); return write(()=>state.db.collection('tasks').add(body), preset.parent ? "Subtask added" : "Task added"); }
       return write(()=>state.db.doc('tasks/'+t.id).update(body), "Task saved");
-    }, roOpts("tasks", { onDelete: isNew ? null : () => deleteTasks([t.id]),
+    }, roOpts("tasks", { onClose: preset.back || null, onDelete: isNew ? null : () => deleteTasks([t.id]),
          deleteNote: () => { const n = orphanCount([t.id]); return n ? "Its "+n+" "+subWord(n)+" will stay as normal tasks." : ""; },
          after: isNew ? null : subtaskPanel(t, iParent.get) }));
   }
@@ -3115,21 +3234,25 @@ button.pchip:hover span{text-decoration:underline}
       return write(()=>state.db.doc('classes/'+c.id).update(body), "Class saved");
     }, roOpts("classes", { onDelete: isNew ? null : () => write(()=>state.db.doc('classes/'+c.id).delete(), "Class deleted") }));
   }
-  function openDecDialog(d){
+  /** preset: { meeting } for a new one; preset.back: opened again when this dialog closes. */
+  function openDecDialog(d, preset){
     const isNew = !d;
     if (isNew && !canEdit("decisions")) return;
-    d = d || {title:"",area:"Operations",status:"open",owner:state.meName||"",due:"",outcome:""};
+    d = d || {title:"",area:"Operations",status:"open",owner:state.meName||"",due:"",outcome:"",meeting:(preset && preset.meeting)||""};
+    const iMeet = canView("meetings") ? meetingSelect(d.meeting) : null;
     const iTitle = inputEl("text", d.title, {required:true,maxlength:"160",placeholder:"e.g. Which course opens next term?"});
     const iArea = selectEl(AREAS, d.area), iStatus = selectEl(Object.keys(DSTATUS).map(k=>[k,DSTATUS[k]]), d.status);
     const iOwner = selectEl([["","Pick an owner"]].concat(people()), d.owner), iDue = inputEl("date", d.due);
     const iOut = areaEl(d.outcome, 3, "What was agreed");
-    const fields = h("div",{class:"fields"}, field("What do we need to decide?",iTitle,true), field("Area",iArea), field("Status",iStatus), field("Owner",iOwner), field("Decide by",iDue), field("Outcome",iOut,true));
+    const fields = h("div",{class:"fields"}, field("What do we need to decide?",iTitle,true), field("Area",iArea), field("Status",iStatus), field("Owner",iOwner), field("Decide by",iDue), field("Outcome",iOut,true),
+      iMeet ? field("From meeting",iMeet.el,true) : null);
     modal(isNew?"Add decision":(canEdit("decisions")?"Edit decision":"Decision"), fields, async () => {
-      const body = { title:iTitle.value.trim(), area:iArea.value, status:iStatus.value, owner:iOwner.value, due:iDue.value, outcome:iOut.value.trim(), updated:stamp() };
+      const body = { title:iTitle.value.trim(), area:iArea.value, status:iStatus.value, owner:iOwner.value, due:iDue.value, outcome:iOut.value.trim(), updated:stamp(),
+        meeting: iMeet && (isNew || iMeet.get() !== iMeet.shown) ? iMeet.get() : (d.meeting||"") };
       if (!body.title){ toast("Add a title first"); return false; }
       if (isNew){ body.created = stamp(); body.source = "board"; return write(()=>state.db.collection('decisions').add(body), "Decision added"); }
       return write(()=>state.db.doc('decisions/'+d.id).update(body), "Decision saved");
-    }, roOpts("decisions", { onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
+    }, roOpts("decisions", { onClose: (preset && preset.back) || null, onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
          extra: !isNew && d.status==="open" ? h("button",{class:"btn",type:"button",onclick:()=>openAgreeDialog(d)},"✓ Mark agreed") : null }));
   }
   /** Moving a task to Blocked: the bot asks the team group who can help, so say what is in the way. */
@@ -3154,14 +3277,62 @@ button.pchip:hover span{text-decoration:underline}
       return write(()=>state.db.doc('decisions/'+d.id).update({status:"agreed", outcome, updated:stamp()}), "Marked agreed");
     }, { saveLabel:"Mark agreed" });
   }
-  function openMeetingRead(m){
-    const sec = (title, arr) => arr.length ? h("div",{class:"msec"}, h("h3",null,title), h("ul",null, arr.map(x=>h("li",null,x)))) : null;
-    const body = h("div",{style:"display:grid;gap:14px"},
-      h("div",{class:"meta-line"}, [fmtDate(m.date), m.attendees, m.source==="line" ? "from LINE" : ""].filter(Boolean).join(" · ")),
-      sec("Decisions", lines(m.decisions)), sec("Action items", lines(m.actions)),
-      m.notes ? h("div",{class:"msec"}, h("h3",null,"Notes"), h("div",{class:"pre",style:"font-size:13.5px"}, m.notes)) : null,
-      !m.notes && !lines(m.decisions).length && !lines(m.actions).length ? h("p",{class:"empty"},"No notes in this meeting yet.") : null);
-    modal(m.title, body, null, { extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",onclick:()=>openMeetingDialog(m)},"Edit") : null });
+  /** A meeting and what flowed out of it: Decisions, then Tasks, then the action items not made into tasks yet.
+      Redrawn live (meetPanel) so a recorded decision or a new task moves to its section at once. */
+  let meetPanel = null;
+  function openMeetingRead(m0){
+    const id = m0.id, body = h("div",{class:"mread",style:"display:grid;gap:16px"});
+    const back = () => { const m = meetingById(id); if (m && !$("overlay")) openMeetingRead(m); };
+    const today = todayISO();
+    function sec(title, count, items, emptyText, foot){
+      return h("section",{class:"msec","data-sec":title.toLowerCase().replace(/[^a-z]+/g,"-")},
+        h("div",{class:"mh"}, h("h3",null,title), count ? h("span",{class:"n num"}, count) : null),
+        items.length ? h("ul",{class:"mlist"}, items) : h("p",{class:"empty",style:"margin:0"}, emptyText), foot || null);
+    }
+    function draw(){
+      const m = meetingById(id) || m0, L = meetingLinks(m);
+      const seeDec = canView("decisions"), seeTasks = canView("tasks"), editDec = canEdit("decisions"), editTasks = canEdit("tasks");
+      const decItems = seeDec
+        ? L.decs.map(d => h("li",{class:"mi click","data-dec":d.id,role:"button",tabindex:"0",title:"Open decision",onclick:()=>openDecDialog(d, {back}),
+              onkeydown:(e)=>{ if (e.key==="Enter"){ e.preventDefault(); openDecDialog(d, {back}); } }},
+            h("span",{class:"tag "+d.status}, DSTATUS[d.status]), h("span",{class:"mt wrap-any"}, d.title)))
+          .concat(L.decLines.map(x => h("li",{class:"mi","data-line":String(x.i)},
+            h("span",{class:"tag todo"},"Not recorded"), h("span",{class:"mt wrap-any"}, x.text),
+            editDec ? h("button",{class:"btn sm primary",type:"button",onclick:()=>recordDecision(m, x)},"Record decision") : null)))
+        : lines(m.decisions).map(x => h("li",{class:"mi"}, h("span",{class:"mt wrap-any"}, x)));
+      const taskItems = seeTasks ? L.tasks.slice().sort((a,b)=>(a.status==="done")-(b.status==="done") || (a.due||"9").localeCompare(b.due||"9")).map(t => {
+        const late = isOverdue(t, today);
+        return h("li",{class:"mi click","data-task":t.id,role:"button",tabindex:"0",title:"Open task",onclick:()=>openTaskDialog(t, {back}),
+            onkeydown:(e)=>{ if (e.key==="Enter"){ e.preventDefault(); openTaskDialog(t, {back}); } }},
+          h("span",{class:"tag "+t.status}, STATUS[t.status]), h("span",{class:"mt wrap-any"}, t.title),
+          h("span",{class:"stack"}, ownersOf(t).slice(0,3).map(o=>avatar(o,true))),
+          h("span",{class:"md num"+(late?" late":"")}, t.due ? "Due "+fmtDate(t.due)+(late ? " · late" : "") : "No due date"));
+      }) : [];
+      const actItems = L.actions.map((a, k) => h("li",{class:"mi","data-action":String(k)},
+        h("span",{class:"mt wrap-any"}, a.line),
+        editTasks ? h("button",{class:"btn sm primary",type:"button",onclick:()=>openTaskDialog(null, {title:a.title, owner:a.owner, due:a.due, meeting:m.id, back})},"Make task") : null));
+      const done = L.tasks.filter(t=>t.status==="done").length;
+      body.replaceChildren(...[
+        h("div",{class:"meta-line"}, [fmtDate(m.date), m.attendees, m.source==="line" ? "from LINE" : ""].filter(Boolean).join(" · ")),
+        sec("Decisions", decItems.length ? String(decItems.length) : "", decItems, "No decisions in this meeting."),
+        seeTasks ? sec("Tasks", L.tasks.length ? L.tasks.length+" · "+done+" done" : "", taskItems, "No tasks from this meeting yet.",
+          editTasks ? h("button",{class:"btn sm",type:"button",style:"justify-self:start",onclick:()=>openTaskDialog(null, {meeting:m.id, back})}, icon("#i-plus"), "Add task from this meeting") : null) : null,
+        actItems.length ? sec(seeTasks ? "Action items not yet tasks" : "Action items", String(actItems.length), actItems, "") : null,
+        m.notes ? h("div",{class:"msec"}, h("h3",null,"Notes"), h("div",{class:"pre",style:"font-size:13.5px"}, m.notes)) : null].filter(Boolean));
+    }
+    draw();
+    meetPanel = { el: body, draw };
+    modal(m0.title, body, null, { wide:true, extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",onclick:()=>openMeetingDialog(meetingById(id) || m0)},"Edit") : null });
+  }
+  /** A decision line from a meeting -> an agreed decision linked to it (the id the bot would have used when free). */
+  async function recordDecision(m, x){
+    if (!canEdit("decisions")) return false;
+    const title = x.text.slice(0,160);
+    if (state.decisions.some(d => d.meeting === m.id && sameText(d.title, title))) return false;
+    const body = { title, area:"Meeting", status:"agreed", outcome:m.title+(m.date ? " · "+m.date : ""), owner:"", due:"", meeting:m.id, source:"board", created:stamp(), updated:stamp() };
+    const id = m.id+"-"+x.i;
+    const free = /^[A-Za-z0-9_-]{1,80}$/.test(id) && !state.decisions.some(d => d.id === id);
+    return write(() => free ? state.db.doc('decisions/'+id).set(body) : state.db.collection('decisions').add(body), "Decision recorded");
   }
   function openMeetingDialog(m){
     const isNew = !m;
@@ -3201,7 +3372,7 @@ button.pchip:hover span{text-decoration:underline}
   }
 
   // ---------- render ----------
-  let raf = false;
+  let raf = false, lastDrawn = "";
   function render(){ if (raf) return; raf = true; requestAnimationFrame(()=>{ raf = false; renderNow(); }); }
   // New data redraws the view; keep what someone is typing in inputs marked data-keep.
   function captureInputs(root){
@@ -3232,8 +3403,10 @@ button.pchip:hover span{text-decoration:underline}
     // don't write the old draft's numbers back over them by row.
     if (state.ladderFresh){ Object.keys(keep).forEach(k=>{ if (k.startsWith("lad-")) delete keep[k]; }); state.ladderFresh = false; }
     restoreInputs(root, keep);
+    lastDrawn = state.view;
     if (state.animate){ state.animate = false; enter(root); }
     if (subPanel){ if (subPanel.el.isConnected) subPanel.redraw(); else subPanel = null; }
+    if (meetPanel){ if (meetPanel.el.isConnected) meetPanel.draw(); else meetPanel = null; }
     if (state.flashId){
       const el = document.querySelector('.tcard[data-id="'+state.flashId+'"]'); state.flashId = null;
       if (el && !REDUCE) anim(el, [{transform:"scale(.92)", boxShadow:"0 0 0 0 var(--accent)"},{transform:"scale(1.03)", boxShadow:"0 0 0 4px var(--accent-soft)", offset:.5},{transform:"none", boxShadow:"0 0 0 0 transparent"}], {duration:520, easing:EASE});
@@ -3276,7 +3449,9 @@ button.pchip:hover span{text-decoration:underline}
     state.bulkConfirm = false; await deleteTasks(selShown());
     if (!state.sel.size) state.selMode = false; render();
   });
-  $("tl-seg").addEventListener("click", (e)=>{ const b = e.target.closest("button[data-mode]"); if (!b || b.dataset.mode===(state.tlMode||"calendar")) return; state.tlMode = b.dataset.mode; try{ localStorage.setItem("delta-board-tl", state.tlMode); }catch(_){} state.animate = true; render(); });
+  document.querySelectorAll(".vseg").forEach(seg => seg.addEventListener("click", (e)=>{ const b = e.target.closest("button[data-mode]"); if (b) goMode(b.dataset.mode); }));
+  $("tf-stream").addEventListener("change", (e)=>{ state.f.stream = e.target.value; clearSel(); render(); });
+  $("tf-owner").addEventListener("change", (e)=>{ state.f.owner = e.target.value; clearSel(); render(); });
   try { const v = localStorage.getItem("delta-board-tl"); if (v==="line"||v==="calendar") state.tlMode = v; } catch(_){}
   const shiftMonth = (n) => { const [yy,mm] = (state.calMonth||todayISO().slice(0,7)).split("-").map(Number); const d = new Date(yy, mm-1+n, 1); state.calMonth = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); render(); };
   $("cal-prev").addEventListener("click", ()=>shiftMonth(-1));
@@ -3297,7 +3472,7 @@ button.pchip:hover span{text-decoration:underline}
   $("fin-add-exp").addEventListener("click", ()=>openFinDialog(null, "expense"));
   $("fin-budget-btn").addEventListener("click", openBudgetDialog);
   let lastW = 0;
-  new ResizeObserver(()=>{ const w = document.body.clientWidth; if (Math.abs(w-lastW) > 4){ lastW = w; slidePill(document.querySelector("#nav a.on"), true); slideTlSeg.last = null; render(); } }).observe(document.body);
+  new ResizeObserver(()=>{ const w = document.body.clientWidth; if (Math.abs(w-lastW) > 4){ lastW = w; slidePill(document.querySelector("#nav a.on"), true); document.querySelectorAll(".vseg").forEach(sg=>{ sg._last = null; }); render(); } }).observe(document.body);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(()=>slidePill(document.querySelector("#nav a.on"), true));
   setInterval(()=>render(), 10*60*1000);
 
@@ -3327,7 +3502,8 @@ button.pchip:hover span{text-decoration:underline}
     const CLEAN = { tasks:cleanTask, milestones:cleanMs, classes:cleanClass, decisions:cleanDec, meetings:cleanMeet, notes:cleanNote, finance:cleanFin,
       // read-only member list: never a LINE user id, only the nickname, role and the LINE display name and picture
       members:(id,d)=>({ id, nickname:str(d.nickname), role:str(d.label)||str(d.role), roleId:str(d.roleId), admin:d.admin===true, manage:d.manage===true,
-        linked:d.linked!==false, lineName:str(d.lineName).slice(0,60), picture:safeUrl(d.picture) }) };
+        linked:d.linked!==false, lineName:str(d.lineName).slice(0,60), picture:safeUrl(d.picture),
+        aliases: (Array.isArray(d.aliases) ? d.aliases : typeof d.aliases === "string" ? d.aliases.split(",") : []).map(str).filter(Boolean).slice(0,20) }) };
     for (const coll of ['tasks', 'milestones', 'classes', 'decisions', 'meetings', 'notes', 'members', 'finance']){
       db.collection(coll).onSnapshot((snap)=>{
         onRemote(coll, snap);

@@ -1,10 +1,11 @@
 // The web board's data, kept in the team Sheet so the bot and the board share it.
 //
 //   tasks/<id>       <-> Tasks tab       (same rows the bot reads and writes;
-//                                        `parent` = id of the parent task, '' = none)
+//                                        `parent` = id of the parent task, '' = none;
+//                                        `meeting` = id of the meeting it came from, '' = none)
 //   milestones/<id>  <-> Milestones tab
 //   anything else    <-> Board tab       (one row per document: path, JSON in parts)
-//   members/m-<nick>  read-only, from the Members tab (role, LINE name and picture; never ids or contacts)
+//   members/m-<nick>  read-only, from the Members tab (role, aliases, LINE name and picture; never ids or contacts)
 //   settings/roles    the roles (src/roles.js): always there, built-ins when never saved
 //
 // Roles: snapshot(member) gives only the documents that member's role may see, and
@@ -17,13 +18,14 @@
 import { createHash } from 'node:crypto';
 import { normalizeDate } from '../dates.js';
 import { withLock } from '../lock.js';
+import { normName } from '../team.js';
 import { ROLES_PATH, canView, canWrite, hiddenPath, normalizeRoles, validateRoles } from '../roles.js';
 
 const PART = 45000;                 // a Sheet cell holds 50,000 characters
 const MAX_DOC = 900_000;            // one document (e.g. an imported table) at most ~0.9 MB
 const PATH = /^[A-Za-z][A-Za-z0-9_-]{0,40}\/[A-Za-z0-9_-]{1,80}$/;
 
-const TASK_COLS = ['title', 'owner', 'stream', 'status', 'priority', 'start', 'due', 'blocker', 'notify', 'created', 'updated', 'parent'];
+const TASK_COLS = ['title', 'owner', 'stream', 'status', 'priority', 'start', 'due', 'blocker', 'notify', 'created', 'updated', 'parent', 'meeting'];
 const MS_COLS = ['title', 'date', 'stream', 'done', 'updated'];
 const STATUSES = new Set(['todo', 'doing', 'blocked', 'done']);
 const PRIOS = new Set(['high', 'med', 'low']);
@@ -31,6 +33,9 @@ const PRIOS = new Set(['high', 'med', 'low']);
 const str = (v) => (v == null ? '' : String(v).trim());
 const parseExtra = (s) => { try { const o = JSON.parse(s || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } };
 const yes = (v) => /^(yes|true|1|done|✓)$/i.test(String(v ?? ''));
+
+/** A meeting id as kept on a task or decision: the id part of meetings/<id>, else ''. */
+export function meetingId(v) { const s = str(v); return /^[A-Za-z0-9_-]{1,80}$/.test(s) ? s : ''; }
 
 export function validPath(path) { return typeof path === 'string' && PATH.test(path); }
 
@@ -44,6 +49,8 @@ export function taskToDoc(row) {
     start: normalizeDate(row.start), due: normalizeDate(row.due), blocker: row.blocker || '',
     notify: row.notify === '' ? false : yes(row.notify), created: row.created || '', updated: row.updated || '',
     parent: str(row.parent),
+    // The meeting it came from. A meeting that no longer exists is just not shown (no error).
+    meeting: str(row.meeting) || meetingId(extra.meeting),
   };
 }
 
@@ -58,6 +65,7 @@ export function docToTaskCols(doc) {
     start: normalizeDate(doc.start), due: normalizeDate(doc.due), blocker: str(doc.blocker).slice(0, 300),
     notify: doc.notify === false ? 'no' : 'yes', created: str(doc.created), updated: str(doc.updated) || new Date().toISOString(),
     parent: str(doc.parent),
+    meeting: meetingId(doc.meeting),
     extra: Object.keys(extra).length ? JSON.stringify(extra) : '',
   };
 }
@@ -97,6 +105,9 @@ export class BoardStore {
       if (!r.id || !r.title) continue;
       const doc = taskToDoc(r);
       if (doc.parent && (doc.parent === r.id || !ids.has(doc.parent))) doc.parent = ''; // deleted parent = no parent
+      // Owners as team nicknames: a cell typed in the Sheet as "Kiakky", "@best" or "P'Kiak & Jai"
+      // would otherwise count as someone not on the team (and the real person shows "0 open").
+      doc.owner = canonOwner(doc.owner, members) || 'Unassigned';
       docs[`tasks/${r.id}`] = doc;
     }
     for (const r of ms) if (r.id && r.title) docs[`milestones/${r.id}`] = msToDoc(r);
@@ -128,14 +139,7 @@ export class BoardStore {
 
   /** "Bonny, เจ" -> "Bonnie, Jai" when the names are on the team list (aliases too); others kept as typed. */
   async ownerNicknames(owner) {
-    const names = String(owner || '').split(/\s*[,&\/]\s*|\s+and\s+/i).map((x) => x.trim()).filter(Boolean);
-    const out = [];
-    for (const n of names) {
-      const m = await this.team.memberByName(n);
-      const nick = m ? m.nickname : n;
-      if (!out.includes(nick)) out.push(nick);
-    }
-    return out.join(', ');
+    return canonOwner(owner, await this.team.members());
   }
 
   /** A subtask's parent must exist, must not be the task itself, and must not sit under the task (no loops). */
@@ -226,10 +230,28 @@ export function deepMerge(base, patch) {
 }
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * An owner cell -> team nicknames joined by ", ". Names are split on , & / and "and"; each one
+ * matching a nickname or alias (case, spaces, a leading @ and พี่/คุณ/P'/K./Khun ignored) becomes
+ * the nickname; others are kept as typed (the board lists them under "Not on the team list").
+ */
+export function canonOwner(owner, members) {
+  const names = String(owner || '').split(/\s*[,،&\/]\s*|\s+and\s+/i).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  for (const n of names) {
+    const k = normName(n);
+    const m = k && members.find((x) => normName(x.nickname) === k || (x.aliases || []).some((a) => normName(a) === k));
+    const nick = m ? m.nickname : n;
+    if (!out.includes(nick)) out.push(nick);
+  }
+  return out.join(', ');
+}
+
 /** What the board may know about a member. */
 export function memberDoc(m) {
   return {
-    nickname: m.nickname, label: String(m.role || ''), roleId: m.roleId, roleName: m.roleName, roleColor: m.roleColor,
+    nickname: m.nickname, aliases: (m.aliases || []).map((a) => String(a).trim()).filter(Boolean).slice(0, 20),
+    label: String(m.role || ''), roleId: m.roleId, roleName: m.roleName, roleColor: m.roleColor,
     admin: !!m.admin, manage: !!m.manage, linked: !!m.line_user_id,
     lineName: String(m.line_name || ''), picture: /^https:\/\//.test(m.line_picture || '') ? m.line_picture : '',
   };
