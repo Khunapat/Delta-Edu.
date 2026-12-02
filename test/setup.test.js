@@ -66,15 +66,18 @@ esac
 `, { mode: 0o755 });
   return bin;
 }
-const runProject = (dir, extra = {}) => spawnSync('bash', [join(dir, 'scripts/setup.sh')], {
-  encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, SETUP_STOP_AFTER: 'project', ...extra },
+const runProject = (dir, extra = {}, input = '') => spawnSync('bash', [join(dir, 'scripts/setup.sh')], {
+  input, encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, SETUP_STOP_AFTER: 'project', ...extra },
 });
 
 test('setup: a project number works, the project is remembered in .env, and a no-billing project stops the run', () => {
   const dir = sandbox({ env: 'BOT_NAME=Delta\n' });
   fakeGcloud(dir);
   let r = runProject(dir);
-  assert.notEqual(r.status, 0, 'Cloud Shell on khsquare (no billing): stop, nothing created');
+  assert.notEqual(r.status, 0, 'first run: the Cloud Shell project is never taken without asking');
+  assert.match(r.stderr, /No project chosen/);
+  r = runProject(dir, {}, 'yes\n');
+  assert.notEqual(r.status, 0, 'yes = Cloud Shell on khsquare (no billing): stop, nothing created');
   assert.match(r.stderr, /Billing is OFF for project khsquare/);
   r = runProject(dir, { PROJECT: '81596420680' });
   assert.equal(r.status, 0, r.stderr);
@@ -83,4 +86,12 @@ test('setup: a project number works, the project is remembered in .env, and a no
   r = runProject(dir); // a new Cloud Shell window, still on khsquare
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /project ok: delta-proj/, 'the saved project wins');
+});
+
+test('setup: on the first run you can type the project number instead of yes', () => {
+  const dir = sandbox({ env: 'BOT_NAME=Delta\n' });
+  fakeGcloud(dir);
+  const r = runProject(dir, {}, '81596420680\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /project ok: delta-proj/);
 });

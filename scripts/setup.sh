@@ -59,9 +59,18 @@ bold "1/6  Google Cloud project"
 # The project is remembered in .env (GCP_PROJECT) after the first run, so a new
 # Cloud Shell window that opens on another project can't send Delta Edu there.
 PROJECT="${PROJECT:-$(getenv GCP_PROJECT)}"
-PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
-if [ -z "$PROJECT" ]; then read -r -p "   Project ID (the one with billing, where Norse runs is fine): " PROJECT; fi
-[ -n "$PROJECT" ] || die "No project."
+if [ -z "$PROJECT" ]; then
+  # First run with this .env: never take Cloud Shell's current project silently
+  # (it may be Norse's or another one): ask, and remember the answer.
+  GUESS="$(gcloud config get-value project 2>/dev/null || true)"
+  note "Which Google Cloud project runs Delta Edu? (Cloud Shell is on: ${GUESS:-none})"
+  read -r -p "   Type 'yes' to use ${GUESS:-it}, or type the project ID or number: " ANS || true
+  case "$ANS" in
+    yes|YES|y|Y) PROJECT="$GUESS" ;;
+    *) PROJECT="$ANS" ;;
+  esac
+fi
+[ -n "$PROJECT" ] || die "No project chosen. Run again and type the project, or: PROJECT=<id> SERVICE=$SERVICE ./scripts/setup.sh"
 # A project number (all digits) works too: turn it into the project ID.
 if printf '%s' "$PROJECT" | grep -qE '^[0-9]+$'; then
   PROJECT="$(gcloud projects describe "$PROJECT" --format='value(projectId)' 2>/dev/null || true)"
