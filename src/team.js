@@ -239,7 +239,7 @@ export class Team {
   async createTasks(drafts, by, source = 'line') {
     const stamp = this.stamp();
     const rows = drafts.map((d) => ({
-      id: newId(),
+      id: d.id || newId(), // a task made from a meeting's action line brings its own id (meetings.js actionTaskId)
       title: d.title.trim(),
       owner: d.owners.join(', '),
       stream: d.stream || DEFAULT_BRAND,

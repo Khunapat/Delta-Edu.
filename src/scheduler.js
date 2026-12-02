@@ -1,8 +1,9 @@
 // Cloud Scheduler calls /cron/tick once an hour (one job = inside the free
 // tier). Each slot runs at most once a day, so retries and extra calls are safe.
 //
-//   morning  daily private digest (one push per person, only if needed: tasks to
-//            look at, a class to teach today, or a planned meeting they are in today)
+//   morning  daily private digest (one push per person a day, only if needed: tasks to
+//            look at, a class to teach today, or a planned meeting they are in that starts
+//            today; later days of a long meeting are listed but never a reason to push)
 //            + one gentle group tag for tasks overdue >= 2 days
 //            + everyone's LINE name and picture for the board (no pushes)
 //   monday   plan for the week + milestones + this week's classes and planned meetings (group)
@@ -66,7 +67,11 @@ export class Scheduler {
       const teaching = classesBetween(docs, today, today, { tutor: m.nickname });
       // Planned meetings today that this person is in (their role must be allowed to see meetings).
       const meetings = can(m, 'meetings') ? plannedMeetings(docs, today, today, { member: m }) : [];
-      if (!plan.items.length && !teaching.length && !meetings.length) continue;
+      // A meeting is a reason to send only on its first day: a meeting of several days costs each
+      // attendee at most one DM, not one a day. It is still listed on the later days when the
+      // person gets a digest anyway. Same single push, once-a-day guard and budget as the rest.
+      const meetingToday = meetings.some((x) => x.date === today);
+      if (!plan.items.length && !teaching.length && !meetingToday) continue;
       if ((await this.db.kvGet('lastpush:' + m.nickname, '')) === today) continue;
       const msgs = F.digestMessages({
         greeting: `Good morning ${m.nickname} ☀️`,
@@ -169,7 +174,7 @@ export class Scheduler {
         { label: `📅 Due this week (${week.length})`, lines: byPerson },
         { label: '🏁 Milestone', lines: ms.map((m) => `${m.title} · ${formatDay(m.date, today)}`) },
         ...(classes.length ? [{ label: `📚 Classes this week (${classes.length})`, lines: classes.map((c) => `${formatDay(c.date, today)}${c.time ? ' ' + c.time : ''} · ${c.course}${c.brand ? ` (${c.brand})` : ''}${c.tutor ? ' · ' + c.tutor : ''}`) }] : []),
-        ...(meetings.length ? [{ label: `🗓 Meetings this week (${meetings.length})`, lines: meetings.map((m) => `${formatWhen(m, today)} · ${m.title}${m.attendees ? ' · ' + m.attendees : ''}`) }] : []),
+        ...(meetings.length ? [{ label: `🗓 Meetings this week (${meetings.length})`, lines: meetings.map((m) => `${formatWhen(m, today)} · ${m.title} · ${m.attendees || 'nobody picked yet'}`) }] : []),
         ...(late.length ? [{ label: `🔴 Carried over (${late.length})`, color: '#C8462F', lines: late.map((t) => `${t.title} (${ownersOf(t).join(', ')})`) }] : []),
         ...(blocked.length ? [{ label: `🚧 Blocked (${blocked.length})`, color: '#C8462F', lines: blocked.map((t) => `${t.title}${t.blocker ? ': ' + t.blocker : ''}`) }] : []),
         ...(research ? [{ label: '📋 Feedback', lines: [research] }] : []),

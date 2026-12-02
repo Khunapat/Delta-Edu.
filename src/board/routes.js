@@ -8,7 +8,8 @@
 //   GET  /api/board/data     every document, with an ETag (304 when unchanged)
 //   GET  /api/board/activity who did what lately: { items: [{ at, who, where, text, page }] } newest first,
 //                            at most 30, only for pages the caller's role may see (no LINE ids)
-//   POST /api/board/write    { op: set|update|delete, path, data }   (pages the role may edit)
+//   POST /api/board/write    { op: set|create|update|delete, path, data }   (pages the role may edit;
+//                            create = only when the document does not exist yet, else 409 { error: "exists" })
 //   POST /api/board/team     partners only: { op: setAccess|addMember|removeMember|saveRoles, ... }
 
 import express from 'express';

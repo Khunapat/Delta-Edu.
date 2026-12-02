@@ -145,14 +145,35 @@ export function describe(row) {
 }
 
 /**
+ * What a Log row is about, for matching a question to it: the titles in it and the people in it
+ * (who did it, the owner, who it was given to / taken from). Never its days or a blocker's
+ * reason: "SAT plan" must not match a task moved to "Sat 21 Nov".
+ */
+export function subjects(row) {
+  const d = readDetail(row?.detail);
+  const action = String(row?.action || '');
+  const team = action.startsWith('team:');
+  // Old plain-text rows: "Title -> 2026-11-20" (postpone), "Title: reason" (blocked), "A | B" (create_tasks).
+  const old = d.text === undefined || team ? []
+    : action === 'postpone' ? [d.text.replace(/ -> [^>]*$/, '')]
+      : action === 'blocked' ? [d.text.replace(/: .*$/s, '')]
+        : action === 'create_tasks' ? d.text.split(' | ') : [d.text];
+  const titles = [d.title, ...old, ...(Array.isArray(d.titles) ? d.titles : []), ...(pair(d.rename) || [])];
+  const people = [row?.who, d.owner, ...(action === 'assign' ? [d.to, d.from] : []), ...(pair(d.owners) || []), team ? String(d.text || '').split(' ')[0] : ''];
+  const clean = (list) => list.map((x) => String(x ?? '').trim()).filter(Boolean);
+  return { titles: clean(titles), people: clean(people) };
+}
+
+/**
  * The rows a reader may see, oldest first (the order of the Log tab), at most `max` (the newest).
  * `pages` = { page: 'none'|'view'|'edit' } of the reader's role (in the group: of the least privileged member).
+ * `keep(item, row)`: an extra filter on top of the role filter (never instead of it).
  */
-export function visibleActivity(rows, pages, { max = 40 } = {}) {
+export function visibleActivity(rows, pages, { max = 40, keep = null } = {}) {
   const out = [];
   for (const r of rows || []) {
     const item = describe(r);
-    if (item && atLeast(pages?.[item.page], 'view')) out.push(item);
+    if (item && atLeast(pages?.[item.page], 'view') && (!keep || keep(item, r))) out.push(item);
   }
   return out.slice(-Math.max(1, max));
 }

@@ -1,7 +1,8 @@
 // Runs in the browser before the dashboard's own script. The dashboard was built for
 // claude.ai and asks for window.claude.use("db") / use("user"); this gives it the same
 // small interface, backed by the Delta server and the team Sheet:
-//   db.collection(name).onSnapshot / add / doc(id)      db.doc(path).onSnapshot / get / set / update / delete
+//   db.collection(name).onSnapshot / add / doc(id)      db.doc(path).onSnapshot / get / set / update / delete / create
+// create(data) saves only when the document isn't there yet; when it is, it rejects with code "exists" (HTTP 409).
 // Sign-in is LINE (LIFF). Only team members linked to Delta get in.
 //
 // Demo mode (/board?demo=1, &role=tutor for the tutor view) is for people outside the team who
@@ -221,6 +222,7 @@
     const before = docs[path];
     const next = Object.assign({}, docs);
     if (op === 'delete') delete next[path];
+    else if (op === 'create') { if (before == null) next[path] = clone(data); } // never painted over a document that is there
     else next[path] = op === 'update' ? deepMerge(before, data) : clone(data);
     pending++;
     setDocs(next); // show it now
@@ -236,7 +238,7 @@
         const back = Object.assign({}, docs);
         if (before == null) delete back[path]; else back[path] = before;
         setDocs(back);
-        throw Object.assign(new Error((r.body && r.body.error) || 'Could not save'), { code: r.status === 401 ? 'revoked' : 'failed' });
+        throw Object.assign(new Error((r.body && r.body.error) || 'Could not save'), { code: r.status === 401 ? 'revoked' : r.status === 409 ? 'exists' : 'failed' });
       }
     } finally {
       pending--;
@@ -252,6 +254,8 @@
     set: (data, opts) => write(opts && opts.merge && docs[path] ? 'update' : 'set', path, data),
     update: (data) => write('update', path, data),
     delete: () => write('delete', path),
+    /** Save only if nothing is there yet: two people making the same thing get one document, the second gets code "exists". */
+    create: (data) => write('create', path, data),
   });
   const collRef = (name) => ({
     id: name,
@@ -356,10 +360,13 @@
     me = demoMember(DEMO.role === 'tutor' ? 'Dao' : 'Alex');
     demoFilter();
   }
-  /** Like the server: a role only gets the documents of pages it may open. */
+  /** Like the server: a meeting's "decisions" lines only reach a role that may open Decisions. */
+  const blindMeeting = (path) => path.split('/')[0] === 'meetings' && !canDo('decisions');
+  const withoutDecisions = (v) => { const { decisions, ...rest } = v || {}; return rest; };
+  /** Like the server: a role only gets the documents of pages it may open, and meetings without decision text when Decisions is closed to it. */
   function demoFilter() {
     const next = {};
-    for (const [p, v] of Object.entries(docs)) { const page = pageOfPath(p); if (page ? canDo(page) : me.manage) next[p] = v; }
+    for (const [p, v] of Object.entries(docs)) { const page = pageOfPath(p); if (page ? canDo(page) : me.manage) next[p] = blindMeeting(p) ? withoutDecisions(v) : v; }
     setDocs(next);
   }
   const demoError = (msg, code) => Object.assign(new Error(msg), { code: code || 'failed' });
@@ -382,6 +389,10 @@
     const allowed = path.split('/')[0] === 'members' ? false : path === 'settings/roles' ? me.manage : page ? canDo(page, 'edit') : me.manage;
     if (!allowed) throw demoError("Your role can't change this", 'forbidden');
     const before = docs[path];
+    if (op === 'create' && before != null) throw demoError('exists', 'exists'); // like the server's 409
+    // Without Decisions view a meeting's decisions can't be changed, and none are shown back. This store holds what that role
+    // may see (its meetings have no decisions), so the field is dropped here; the server keeps the stored lines instead.
+    if (op !== 'delete' && blindMeeting(path)) data = withoutDecisions(data);
     const next = Object.assign({}, docs);
     if (op === 'delete') delete next[path];
     else next[path] = op === 'update' ? deepMerge(before, data) : clone(data);

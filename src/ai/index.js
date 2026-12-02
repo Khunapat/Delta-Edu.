@@ -1,11 +1,16 @@
 // One AI interface for the bot. Gemini (free tier) by default with a fallback
 // list of models; Claude (paid) if configured. The AI only ever returns JSON
 // that matches a schema; the server checks it and does the writing.
+//
+// Ai.extract is the ONLY way to the AI, and it masks phone numbers and emails in everything
+// textual it sends (the system text and every text part), whoever built them. Media (a voice
+// note, a photo) can't be masked and is passed on as it is.
 
 import { GeminiProvider } from './gemini.js';
 import { AnthropicProvider } from './anthropic.js';
 import { Usage, nextReset, describeReset } from './usage.js';
 import { isQuotaError, isDailyQuota } from './errors.js';
+import { scrub } from '../privacy.js';
 
 export class AiResting extends Error {
   constructor(resetAt, { daily = true } = {}) {
@@ -45,8 +50,11 @@ export class Ai {
   async extract({ system, parts, schema }) {
     if (!this.provider) throw new AiOff('no AI key configured');
     if (await this.resting()) throw new AiResting(nextReset());
+    // The privacy boundary: no caller can forget it. The caller's objects are not changed;
+    // inlineData (base64 media) and the schema go through untouched.
+    const safeParts = (Array.isArray(parts) ? parts : []).map((p) => (p && typeof p.text === 'string' ? { ...p, text: scrub(p.text) } : p));
     try {
-      return await this.provider.extract({ system, parts, schema });
+      return await this.provider.extract({ system: scrub(system), parts: safeParts, schema });
     } catch (err) {
       if (err instanceof AiResting) throw err;
       if (err?.timeout) throw new AiResting(null, { daily: false }); // too slow: "try again in a moment"

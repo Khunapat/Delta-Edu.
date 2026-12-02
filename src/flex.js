@@ -12,6 +12,7 @@
 
 import { formatDay, relDays, diffDays, formatStamp, formatWhen, isDayKey, isTime } from './dates.js';
 import { ownersOf, STATUS_LABEL } from './team.js';
+import { cut } from './privacy.js';
 
 // δelta Edu. tokens: deep green #0B5C03, light green #C8E88D, cream #FDFCF4, gold #D4A017 (LITE).
 export const C = {
@@ -48,15 +49,17 @@ export function banner(name) {
 }
 
 // ---- primitives --------------------------------------------------------
-export const textMsg = (text, quickReply) => ({ type: 'text', text: String(text).slice(0, 4900), ...(quickReply ? { quickReply } : {}) });
-export const flex = (altText, contents, quickReply) => ({ type: 'flex', altText: String(altText).slice(0, 380), contents, ...(quickReply ? { quickReply } : {}) });
+// Texts are shortened with cut(), never slice(): a cut never leaves half a phone number or
+// email behind (half of one would slip past the group mask in src/line.js).
+export const textMsg = (text, quickReply) => ({ type: 'text', text: cut(text, 4900), ...(quickReply ? { quickReply } : {}) });
+export const flex = (altText, contents, quickReply) => ({ type: 'flex', altText: cut(altText, 380), contents, ...(quickReply ? { quickReply } : {}) });
 const t = (text, o = {}) => ({ type: 'text', text: String(text || ' '), wrap: true, size: 'sm', color: C.ink, ...o });
 const box = (layout, contents, o = {}) => ({ type: 'box', layout, contents: contents.filter(Boolean), ...o });
 const sep = (margin = 'md') => ({ type: 'separator', color: C.line, margin });
 const filler = () => ({ type: 'filler' });
 const dot = (color, size = '8px') => box('vertical', [filler()], { width: size, height: size, cornerRadius: 'xxl', backgroundColor: color, flex: 0 });
 
-export const postback = (label, data, displayText) => ({ type: 'postback', label: label.slice(0, 20), data, ...(displayText ? { displayText } : {}) });
+export const postback = (label, data, displayText) => ({ type: 'postback', label: cut(label, 20), data, ...(displayText ? { displayText: cut(displayText, 300) } : {}) });
 export const datePicker = (label, data, { initial, min } = {}) => ({
   type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'date',
   ...(initial ? { initial } : {}), ...(min ? { min } : {}),
@@ -65,8 +68,11 @@ export const datePicker = (label, data, { initial, min } = {}) => ({
 export const timePicker = (label, data, { initial } = {}) => ({
   type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'time', ...(initial ? { initial } : {}),
 });
-/** Tap = the user "types" this text (free, no AI). In a group it needs @Delta in front. */
-export const say = (label, text) => ({ type: 'message', label: label.slice(0, 20), text });
+/**
+ * Tap = the user "types" this text (free, no AI). In a group it needs @Delta in front.
+ * `text` must be a fixed command, never a title or other free text: it is not masked in the group.
+ */
+export const say = (label, text) => ({ type: 'message', label: cut(label, 20), text });
 
 export function quickReply(actions) {
   return { items: actions.slice(0, 13).map((action) => ({ type: 'action', action })) };
@@ -278,8 +284,12 @@ export function createdMessage(tasks, today, by) {
 }
 
 // ---- meeting notes (decisions + action items, confirm before saving) ------
-/** m: { id, title, date, attendees[], summary, decisions[], actions[{ title, owners[], due }], questions[] } */
-export function meetingMessage(m, today, { saved = false } = {}) {
+/**
+ * m: { id, title, date, attendees[], summary, decisions[], actions[{ title, owners[], due }], questions[] }
+ * showDecisions false (a reader whose role may not view Decisions): the decided lines are not
+ * shown, only that they are kept for the partners.
+ */
+export function meetingMessage(m, today, { saved = false, showDecisions = true } = {}) {
   const sectionRows = (items, mark, color) => items.slice(0, 8).map((x, i) => box('horizontal', [
     box('vertical', [t(mark, { size: 'xxs', weight: 'bold', align: 'center', color: C.onAccent })], {
       width: '20px', height: '20px', cornerRadius: 'xxl', backgroundColor: color, justifyContent: 'center', flex: 0,
@@ -305,8 +315,9 @@ export function meetingMessage(m, today, { saved = false } = {}) {
   ], { margin: 'xl', alignItems: 'center' });
   const body = [
     m.summary ? t(m.summary, { size: 'sm', color: C.muted }) : null,
-    m.decisions.length ? head('✓ Decided', m.decisions.length, C.done) : null,
-    ...sectionRows(m.decisions, '✓', C.done),
+    showDecisions && m.decisions.length ? head('✓ Decided', m.decisions.length, C.done) : null,
+    ...(showDecisions ? sectionRows(m.decisions, '✓', C.done) : []),
+    !showDecisions && m.decisions.length ? t(`${m.decisions.length} decided ${m.decisions.length === 1 ? 'line' : 'lines'} kept for the partners to record on the board.`, { size: 'xs', color: C.muted, margin: 'md' }) : null,
     m.actions.length ? head('→ To do', m.actions.length, C.accent) : null,
     ...actionRows,
     m.questions.length ? head('? Open questions', m.questions.length, C.warn) : null,
@@ -326,7 +337,7 @@ export function meetingMessage(m, today, { saved = false } = {}) {
 }
 
 // ---- tasks (like the kanban .tcard) -------------------------------------
-const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
+const clip = (s, n) => (String(s).length > n ? cut(s, n - 1) + '…' : String(s));
 /** "↳ part of <parent>" and "Subtasks 2/3 done" (from team.tasks(): _parentTitle, _subDone, _subTotal). */
 export function familyText(task) {
   return {
@@ -478,7 +489,7 @@ export function digestMessages({ greeting, sections, today, actionable, classes 
         box('vertical', [filler()], { width: '4px', backgroundColor: C.brands.Both, cornerRadius: 'xxl', flex: 0 }),
         box('vertical', [
           t(`${isTime(m.time) ? m.time + ' · ' : ''}${m.title || 'Meeting'}`, { size: 'sm', weight: 'bold' }),
-          t([m.end && m.end > m.date ? formatWhen({ date: m.date, end: m.end }, today) : '', m.attendees || 'Everyone'].filter(Boolean).join(' · '), { size: 'xxs', color: C.muted }),
+          t([m.end && m.end > m.date ? formatWhen({ date: m.date, end: m.end }, today) : '', m.attendees].filter(Boolean).join(' · ') || ' ', { size: 'xxs', color: C.muted }),
         ], { flex: 1, margin: 'md' }),
       ], { margin: 'md' }));
     }
@@ -592,7 +603,7 @@ export function resultMessage({ kind, task, today, note, noteColor, headline, bu
   const k = RESULT[kind];
   const pic = kind === 'done' ? banner('done') : undefined;
   // alt text = what shows in notifications and chat lists
-  return flex(`${k.icon} ${k.label}: ${task.title}${headline ? ' · ' + headline : ''}`.slice(0, 380), bubble({
+  return flex(`${k.icon} ${k.label}: ${task.title}${headline ? ' · ' + headline : ''}`, bubble({
     hero: pic,
     header: pic ? undefined : { ...stripe(k.color), backgroundColor: k.color },
     body: [
@@ -613,7 +624,7 @@ export function resultMessage({ kind, task, today, note, noteColor, headline, bu
 /** Group ✓ lines ("✓ Jai · mockup") as one card. */
 export function noticesMessage(text, title = 'Team updates') {
   const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
-  return flex(`${title}: ${lines.join(' / ')}`.slice(0, 380), bubble({
+  return flex(`${title}: ${lines.join(' / ')}`, bubble({
     header: hero({ kicker: 'δELTA EDU. · TEAM', title, sub: lines.length === 1 ? '1 task done' : `${lines.length} tasks done` }),
     body: lines.slice(0, 15).map((l, i) => {
       const m = /^✓\s*(.*?)\s*·\s*(.*)$/.exec(l);
@@ -657,7 +668,7 @@ export function infoMessage({ title, sub, alt, tone = 'hero', lines = [], steps 
       ...(st.cmd ? { action: say(st.text, st.cmd), backgroundColor: C.panel2 } : {}),
     })),
   ];
-  return flex((alt || `${title}${sub ? ' · ' + sub : ''}`).slice(0, 380), bubble({
+  return flex(alt || `${title}${sub ? ' · ' + sub : ''}`, bubble({
     hero: pic,
     header,
     body: body.length ? body : [t(' ')],
@@ -810,8 +821,11 @@ export function whoAreYouMessage({ names = [], note = '', botName = 'Delta', wel
 }
 
 // ---- activity: who did what, when ------------------------------------------
-/** items: [{ at, who, where, text }] newest first (src/activity.js). */
-export function activityMessage(items, { timeZone = 'Asia/Bangkok', boardUri = '', title = 'What happened lately' } = {}) {
+/**
+ * items: [{ at, who, where, text }] newest first (src/activity.js).
+ * now: up to 4 lines on how the tasks asked about stand right now, shown above the history.
+ */
+export function activityMessage(items, { timeZone = 'Asia/Bangkok', boardUri = '', title = 'What happened lately', now = [] } = {}) {
   const body = items.slice(0, 10).map((it, i) => box('horizontal', [
     avatar(it.who, 26),
     box('vertical', [
@@ -824,6 +838,12 @@ export function activityMessage(items, { timeZone = 'Asia/Bangkok', boardUri = '
     ], { flex: 1, margin: 'md' }),
   ], { margin: i ? 'lg' : undefined, alignItems: 'flex-start' }));
   if (!body.length) body.push(t('Nothing recorded yet.', { size: 'sm', color: C.muted }), t('Changes to tasks, meetings, classes and decisions show up here.', { size: 'xs', color: C.faint, margin: 'sm' }));
+  if (now.length) {
+    body.unshift(
+      box('vertical', [t('NOW', { size: 'xxs', weight: 'bold', color: C.accent2 }), ...now.slice(0, 4).map((l) => t(clip(l, 220), { size: 'sm', margin: 'xs' }))], { backgroundColor: C.panel2, cornerRadius: 'md', paddingAll: '10px' }),
+      sep('lg'),
+    );
+  }
   const n = Math.min(items.length, 10);
   return flex(`${title}: ${items.slice(0, 3).map((it) => `${it.who} ${it.text}`).join(' / ') || 'nothing recorded yet'}`, bubble({
     size: 'mega',
@@ -845,7 +865,7 @@ export function meetingsMessage(meetings, today, { title = 'Meetings · next 14 
       t(m.title || 'Meeting', { size: 'sm', weight: 'bold', margin: 'xs' }),
       box('horizontal', [
         avatarStack(names, 22, C.panel2),
-        t(names.length ? names.join(', ') : 'Everyone', { size: 'xxs', color: C.muted, margin: names.length ? 'md' : undefined, gravity: 'center', flex: 1 }),
+        t(names.length ? names.join(', ') : 'Nobody picked yet', { size: 'xxs', color: C.muted, margin: names.length ? 'md' : undefined, gravity: 'center', flex: 1 }),
       ], { margin: 'sm', alignItems: 'center' }),
     ], { backgroundColor: C.panel2, cornerRadius: 'md', paddingAll: '10px', margin: body.length ? 'sm' : undefined }));
   }
@@ -879,7 +899,9 @@ export function itemDraftMessage(draft, today, { saved = false } = {}) {
   const noDate = !isDayKey(draft.date);
   const noTutor = draft.kind === 'class' && !draft.people.length;
   const noBrand = draft.kind === 'class' && !['Uni', 'LITE'].includes(draft.brand);
-  const ready = !(k.needsDate && noDate) && !noTutor && !noBrand;
+  // A meeting needs its people before it is saved: "nobody picked" is not "the whole team".
+  const noPeople = draft.kind === 'meeting' && !draft.people.length;
+  const ready = !(k.needsDate && noDate) && !noTutor && !noBrand && !noPeople;
   const dateLabel = draft.kind === 'decision' ? 'Decide by' : 'Date';
   const body = [
     tags(
@@ -894,7 +916,7 @@ export function itemDraftMessage(draft, today, { saved = false } = {}) {
     k.people
       ? draft.people.length
         ? box('horizontal', [avatarStack(draft.people, 26, C.panel), t(`${draft.kind === 'class' ? 'Tutor: ' : ''}${draft.people.join(', ')}`, { size: 'sm', color: C.ink, gravity: 'center', margin: 'md', flex: 1 })], { margin: 'lg', alignItems: 'center' })
-        : row('👤', draft.kind === 'class' ? 'Who teaches? Pick the tutor' : draft.kind === 'meeting' ? 'Nobody listed yet' : 'Nobody named', draft.kind === 'class' ? C.blocked : C.muted)
+        : row('👤', draft.kind === 'class' ? 'Who teaches? Pick the tutor' : draft.kind === 'meeting' ? (saved ? 'Nobody picked yet' : 'Who is in it? Pick people') : 'Nobody named', draft.kind === 'class' || (draft.kind === 'meeting' && !saved) ? C.blocked : C.muted)
       : null,
     noBrand && !saved ? row('🏷', 'Uni or LITE? Pick the brand', C.blocked) : null,
     draft.detail ? t(clip(draft.detail, 300), { size: 'sm', color: C.muted, margin: 'lg' }) : null,

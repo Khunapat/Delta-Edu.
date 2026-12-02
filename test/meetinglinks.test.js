@@ -149,16 +149,28 @@ test('roles: a role without the Meetings page still sees tasks with a meeting id
   assert.equal(t[`decisions/${id}-0`], undefined);
 });
 
-test('a tutor saving a meeting: decisions are not recorded, tasks still link (role has no decisions edit)', async () => {
+// Changed with the fix: a default tutor (Meetings view only) can no longer save minutes at all
+// (test/roles.test.js). This is the custom role that may: Meetings edit, Decisions none.
+test('a role with Meetings edit but no Decisions saves minutes: no decision documents, the decided lines are not shown back, tasks still link', async () => {
   const w = await makeWorld();
-  await w.setRole('Kiak', 'tutor');
-  const { save, id, confirm } = await readMeeting(w, 'Kiak');
+  await w.store.write({ op: 'set', path: 'settings/roles', data: { roles: [...normalizeRoles(null), { id: 'scribe', name: 'Scribe', color: '#111111', pages: { dashboard: 'view', meetings: 'edit', tasks: 'edit' } }] } });
+  await w.setRole('Kiak', 'scribe');
+  const DECIDED = /Start Thermo I in January|Classes on Saturday mornings/;
+  const { r, save, id, confirm } = await readMeeting(w, 'Kiak');
+  assert.match(r[0].altText, /^Meeting summary/);
+  assert.doesNotMatch(flat(r), DECIDED, 'the card to confirm does not show the decided lines');
+  assert.match(flat(r), /2 decided lines kept for the partners/);
   await w.tap('Kiak', confirm);
-  await w.tap('Kiak', save);
+  const saved = await w.tap('Kiak', save);
+  assert.match(saved[0].altText, /^Meeting saved/);
+  assert.doesNotMatch(flat(saved), DECIDED, 'nor the saved card');
   const docs = (await w.store.snapshot()).docs;
-  assert.ok(docs[`meetings/${id}`]);
-  assert.equal(Object.keys(docs).filter((p) => p.startsWith('decisions/')).length, 0);
+  assert.match(docs[`meetings/${id}`].decisions, DECIDED, 'the lines are kept in the meeting for a partner to record');
+  assert.equal(Object.keys(docs).filter((p) => p.startsWith('decisions/')).length, 0, 'no decision documents');
   assert.equal((await w.team.tasks()).filter((t) => t.meeting === id).length, 2);
+  const kiak = (await w.team.members()).find((m) => m.nickname === 'Kiak');
+  const mine = (await w.store.snapshot(kiak)).docs[`meetings/${id}`];
+  assert.ok(mine && !('decisions' in mine), 'their own board view has the meeting without the field');
 });
 
 test('members on the board carry aliases (for matching task owners), never LINE ids', async () => {
@@ -184,4 +196,72 @@ test('"0 open": owners typed in the Sheet as an alias, @name or with an honorifi
   assert.deepEqual([open('Kiak'), open('Best'), open('Jai')], [3, 2, 1]);
   // The bot's own write path maps the same way.
   assert.equal(await w.store.ownerNicknames('kiakky & @J'), 'Kiak, Jai');
+});
+
+// ---- One action line = one task, whether it is made on the board or confirmed in LINE ----
+test('action line id: the server\'s actionTaskId gives the same ids as the board page\'s copy (shared vectors)', async () => {
+  const { actionTaskId, sameLine } = await import('../src/meetings.js');
+  const line = 'Kiak: Make the flyer (2026-12-05)';
+  // The same values are pinned for the page's function in test/boardflow.test.js.
+  assert.equal(actionTaskId('g1', line, 0), 'masw41tp0ygr');
+  assert.equal(actionTaskId('g1', '  kiak:  make the FLYER (2026-12-05) ', 0), 'masw41tp0ygr', 'case and spacing do not count');
+  assert.equal(actionTaskId('g1', line), 'masw41tp0ygr');
+  assert.equal(actionTaskId('tsxaaoxa', 'Kiak: ทำสไลด์ Thermo', 0), 'mao3l0kuj3s8', 'a Thai line');
+  assert.equal(actionTaskId('g1', 'Best: Call the venue', 1), 'maxsw1seazgm');
+  const ids = [['g1', line, 0], ['g2', line, 0], ['g1', line, 1], ['g1', 'Jai: Send the recap', 0], ['g1', 'Kiak: Send the recap', 0]].map((a) => actionTaskId(...a));
+  assert.equal(new Set(ids).size, ids.length, 'meeting, owner and n all change the id');
+  for (const id of ids) assert.match(id, /^ma[a-z0-9]{10}$/);
+  assert.equal(sameLine('  Kiak:  Make   the FLYER '), 'kiak: make the flyer');
+});
+
+test('board "Make task" first, then Confirm in LINE: one task for the line, and LINE says it is already there', async () => {
+  const { actionTaskId } = await import('../src/meetings.js');
+  const w = await makeWorld();
+  const { save, id, confirm } = await readMeeting(w);
+  await w.tap('Jai', save);
+  const lines = (await w.store.get(`meetings/${id}`)).actions.split('\n');
+  assert.deepEqual(lines, ['Kiak: Thermo I lesson 1 slides (2026-11-20)', 'Best: Post the class schedule (2026-11-17)']);
+  // Best makes the first line a task on the board (the page writes it with "create" at the line's id).
+  const made = await w.store.write({ op: 'create', path: `tasks/${actionTaskId(id, lines[0], 0)}`, data: { title: 'Thermo I lesson 1 slides', owner: 'Kiak', due: '2026-11-20', meeting: id, action: lines[0] } }, { by: 'Best' });
+  assert.equal(made.after.meeting, id);
+  // Jai then confirms the task cards in LINE.
+  const r = await w.tap('Jai', confirm);
+  assert.match(r[0].altText, /^Added 1 task$/);
+  assert.match(flat(r), /Already a task on the board: \\"Thermo I lesson 1 slides\\"\. I didn't add it again\./);
+  const rows = (await w.db.all('Tasks')).filter((t) => t.meeting === id);
+  assert.deepEqual(rows.map((t) => [t.id, t.title, t.source]).sort(), [
+    [actionTaskId(id, lines[0], 0), 'Thermo I lesson 1 slides', 'board'],
+    [actionTaskId(id, lines[1], 0), 'Post the class schedule', 'line'],
+  ].sort(), 'one row per line; the LINE one has the line\'s own id too');
+  assert.deepEqual((await w.db.all('Log')).filter((x) => x.action === 'create_tasks').map((x) => JSON.parse(x.detail).titles), [['Post the class schedule']]);
+});
+
+test('Confirm in LINE first, then a stale board saves the same line: the board\'s create is refused (409), still one task', async () => {
+  const { actionTaskId } = await import('../src/meetings.js');
+  const w = await makeWorld();
+  const { save, id, confirm } = await readMeeting(w);
+  await w.tap('Jai', save);
+  await w.tap('Jai', confirm);
+  const lines = (await w.store.get(`meetings/${id}`)).actions.split('\n');
+  assert.deepEqual((await w.db.all('Tasks')).map((t) => t.id).sort(), lines.map((l) => actionTaskId(id, l, 0)).sort());
+  await assert.rejects(
+    w.store.write({ op: 'create', path: `tasks/${actionTaskId(id, lines[0], 0)}`, data: { title: 'Thermo I lesson 1 slides', owner: 'Kiak', meeting: id, action: lines[0] } }, { by: 'Best' }),
+    (e) => e.status === 409 && e.message === 'exists',
+  );
+  assert.equal((await w.db.all('Tasks')).length, 2);
+  // Everything already made on the board: Confirm adds nothing and says so (no empty "Added 0 tasks" card).
+  const v = await makeWorld();
+  const again = await readMeeting(v);
+  await v.tap('Jai', again.save);
+  const ls = (await v.store.get(`meetings/${again.id}`)).actions.split('\n');
+  for (const l of ls) await v.store.write({ op: 'create', path: `tasks/${actionTaskId(again.id, l, 0)}`, data: { title: l.replace(/^[^:]+: | \(.*$/g, ''), owner: l.split(':')[0], meeting: again.id, action: l } }, { by: 'Best' });
+  const r = await v.tap('Jai', again.confirm);
+  assert.equal(r.length, 1);
+  assert.match(r[0].text, /^Already tasks on the board: .*I didn't add them again\.$/);
+  assert.equal((await v.db.all('Tasks')).length, 2);
+  // A task that is not from a meeting keeps a random id.
+  v.provider.next({ intent: 'create_tasks', tasks: [{ title: 'Flyer', owners: ['Kiak'], due_text: 'friday', due_date: '2026-11-20', stream: 'Both', priority: 'med' }] });
+  const card = await v.dm('Jai', 'new task: Kiak makes the flyer by friday');
+  await v.tap('Jai', postbacks(card).find((d) => d.startsWith('a=dok')));
+  assert.equal((await v.db.all('Tasks')).find((t) => t.title === 'Flyer').id.length, 8, 'a random id, not a line id');
 });

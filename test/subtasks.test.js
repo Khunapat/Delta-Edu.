@@ -147,7 +147,7 @@ test('subtasks: the bot\'s own task cards and the AI context carry the parent', 
 });
 
 // ---- The board page's side of the contract: run its own code against a small db stub ----
-const PAGE = readFileSync(new URL('../board/index.html', import.meta.url), 'utf8');
+const PAGE = readFileSync(new URL('../board/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 /** Source of the block that starts at `marker`, up to its matching closing brace (skips strings and comments). */
 function pageBlock(marker) {
   const at = PAGE.indexOf(marker);

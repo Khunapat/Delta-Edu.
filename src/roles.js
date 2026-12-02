@@ -159,6 +159,21 @@ export function pageOfPath(path) {
   }[coll] || null;
 }
 
+/** May a reader with these pages ({ page: level }) read decision text? No pages = no. */
+export const seesDecisions = (pages) => atLeast((pages || {}).decisions, 'view');
+
+/**
+ * A document as one reader may get it. The one rule for decision text: a meeting carries its
+ * decisions as a "decisions" field, and a reader who may not view the Decisions page never
+ * receives it (board snapshot, write answers, AI knowledge). Everything else is unchanged.
+ * Decision words typed into a meeting's notes or summary can't be told apart and stay.
+ */
+export function forReader(path, doc, pages) {
+  if (!doc || typeof doc !== 'object' || String(path || '').split('/')[0] !== 'meetings' || seesDecisions(pages) || !('decisions' in doc)) return doc;
+  const { decisions, ...rest } = doc;
+  return rest;
+}
+
 /** Documents that never go to the browser (who to call and how). */
 export const hiddenPath = (path) => String(path || '').split('/')[0] === 'contacts';
 

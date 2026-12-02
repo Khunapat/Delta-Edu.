@@ -111,6 +111,22 @@ export function samples() {
       F.itemDraftMessage({ id: 'i4', kind: 'milestone', by: 'Jai', title: 'Brand launch', people: [], date: '2026-12-15', end: '', time: '', end_time: '', brand: 'Both', state: '', detail: '' }, today),
       F.itemDraftMessage({ id: 'i5', kind: 'note', by: 'Jai', title: 'Printer', people: [], date: '', end: '', time: '', end_time: '', brand: '', state: '', detail: 'The printer wants files as PDF' }, today),
     ] },
+    { id: 'item-meeting-who', title: 'Meeting with nobody picked: asked before saving', chat: 'direct', you: 'plan a pricing meeting on 18 Nov at 7 pm', messages: [
+      F.itemDraftMessage({ id: 'i6', kind: 'meeting', by: 'Jai', title: 'Pricing', people: [], date: '2026-11-18', end: '', time: '19:00', end_time: '', brand: '', state: '', detail: '' }, today),
+      F.textMsg('Who is in it? Tap the people, or "Whole team".', F.quickReply([...members.map((m) => F.postback(m.nickname, `a=ips&k=i6&n=${m.nickname}`)), F.postback('Whole team', 'a=ipa&k=i6', 'Whole team')])),
+    ] },
+    { id: 'day-passed', title: 'A day that just passed is asked, never moved to next year', chat: 'direct', you: 'milestone: open house on 10 Nov', messages: [
+      F.textMsg('10 Nov has passed. Do you mean 10 Nov 2027?', F.quickReply([F.postback('Yes, 10 Nov 2027', 'a=ids&k=i7&v=2027-11-10', 'Yes, 10 Nov 2027'), F.datePicker('Pick a date', 'a=idt&k=i7', { min: today })])),
+    ] },
+    { id: 'meeting-no-decisions', title: 'Meeting notes for a role without Decisions', chat: 'direct', you: 'meeting notes: …', messages: [
+      F.meetingMessage({
+        id: 'mt2', title: 'Tutor sync', date: today, attendees: ['Kiak'], summary: 'Synced on the worksheets.',
+        decisions: ['Use the new worksheet', 'Mock test in week 3'], actions: [{ title: 'Print the worksheet', owners: ['Kiak'], due: '2026-11-20' }], questions: [],
+      }, today, { showDecisions: false }),
+    ] },
+    { id: 'history', title: 'A why-question answered from the log (no AI answer)', chat: 'group', you: '@Delta why is Pure blocked?', messages: [F.activityMessage([
+      { at: '2026-11-16T03:02:00.000Z', who: 'Pure', where: 'LINE 1:1', text: 'marked "Marketing plan" blocked: waiting for the price list' },
+    ], { title: 'What the history says', now: ['"Marketing plan" (Pure): Blocked: waiting for the price list · due Fri 20 Nov'], boardUri: 'https://liff.line.me/2000000000-xxxxxxxx' })] },
     { id: 'meetings', title: '@Delta meetings', chat: 'group', you: '@Delta meetings', messages: [F.meetingsMessage([
       { title: 'Partner sync', date: today, end: '', time: '19:00', end_time: '20:00', attendees: 'Best, Jai, Kiak, Pure' },
       { title: 'Tutor camp', date: '2026-11-21', end: '2026-11-22', time: '', end_time: '', attendees: '' },

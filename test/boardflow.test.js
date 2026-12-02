@@ -4,8 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const PAGE = readFileSync(new URL('../board/index.html', import.meta.url), 'utf8');
+// A Windows checkout may hold the page with CRLF line ends: read it as LF, so the checks below mean the same everywhere.
+const PAGE = readFileSync(fileURLToPath(new URL('../board/index.html', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 /** Source of the block that starts at `marker`, up to its matching closing brace (skips strings, regexes are kept simple). */
 function block(marker) {
   const at = PAGE.indexOf(marker);
@@ -42,7 +44,7 @@ function names(members) {
 }
 
 test('board menu: Meetings > Decisions > Tasks > Timeline > Classes > Finance, then the rest', () => {
-  const nav = [...PAGE.matchAll(/<a href="#(\w+)" data-view="\1">/g)].map((m) => m[1]);
+  const nav = [...PAGE.matchAll(/<a href="#(\w+)" data-view="\1" title="[^"]+">/g)].map((m) => m[1]);
   assert.deepEqual(nav, ['dashboard', 'meetings', 'decisions', 'tasks', 'timeline', 'classes', 'finance', 'brands', 'notes', 'feedback', 'team']);
   assert.match(PAGE, /const VIEWS = \["dashboard","meetings","decisions","tasks","timeline","classes","finance","brands","notes","feedback","team"\]/);
   // the switch sits on both pages; its buttons follow what the role may open
@@ -79,7 +81,13 @@ test('board "0 open": owner names match nicknames and aliases (case, spaces, @, 
   assert.match(block('function workload(name, open, today)'), /hasOwner\(t,name\)/);
 });
 
-/** parseAction, meetingLinks and recordDecision from the page, on a team of Jai, Kiak, Pure (+ Best when asked). */
+/** One whole line of the page's script (for one-line helpers written as arrows). */
+function lineOf(marker) {
+  const at = PAGE.indexOf(marker);
+  assert.ok(at >= 0, `board page has ${marker}`);
+  return PAGE.slice(at, PAGE.indexOf('\n', at));
+}
+/** parseAction, meetingLinks, recordDecision and the Make-task save from the page, on a team of Jai, Kiak, Pure (+ Best when asked). */
 function meetingHelpers(members = [{ nickname: 'Jai', aliases: [] }, { nickname: 'Kiak', aliases: ['Kiakky'] }, { nickname: 'Pure', aliases: [] }], extra = {}) {
   const N = names(members);
   const state = Object.assign(N.state, { decisions: [], tasks: [], meetings: [] }, extra.state || {});
@@ -93,8 +101,15 @@ function meetingHelpers(members = [{ nickname: 'Jai', aliases: [] }, { nickname:
     block('function meetingLinks(m)'),
     'const recording = new Set();',
     block('async function recordDecision(m, x)'),
+    'const meetingById = (id) => (id ? state.meetings.find((m) => m.id === id) || null : null);',
+    'const writable = () => !!state.db;',
+    block('function actionTaskId(meetingId, line, n)'),
+    lineOf('const ACTION_TAKEN ='),
+    block('async function makeActionTask(body)'),
   ].join('\n');
-  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording') };
+  env.toast = extra.toast || (() => {});
+  env.console = { warn() {} };
+  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording, actionTaskId, makeActionTask') };
 }
 
 test('board meeting flow: action lines -> task presets; decisions and tasks linked by meeting id', () => {
@@ -227,12 +242,6 @@ test('board motion: page switches are instant (no exit wait, no blur, no stagger
   assert.match(PAGE, /@media \(prefers-reduced-motion: reduce\)\{\*\{transition:none !important;animation:none !important\}/);
 });
 
-/** One whole line of the page's script (for one-line helpers written as arrows). */
-function lineOf(marker) {
-  const at = PAGE.indexOf(marker);
-  assert.ok(at >= 0, `board page has ${marker}`);
-  return PAGE.slice(at, PAGE.indexOf('\n', at));
-}
 /** The page's meeting helpers, with today fixed. */
 function meetEnv(today = '2026-12-02') {
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -326,4 +335,246 @@ test('board activity: "5 min ago", "3 h ago", then the day and time in Bangkok',
   assert.match(card, /h\("span",\{class:"where"/);
   assert.doesNotMatch(card, /innerHTML/);
   assert.doesNotMatch(PAGE.slice(PAGE.indexOf('\n<script>\n')), /innerHTML|insertAdjacentHTML|document\.write/);
+});
+
+// ---------- one task per action line (Make task) ----------
+
+test('board Make task: the id comes from the meeting and the action line, the same in every browser', () => {
+  const { actionTaskId } = meetingHelpers();
+  const line = 'Kiak: Make the flyer (2026-12-05)';
+  assert.equal(actionTaskId('g1', line, 0), 'masw41tp0ygr', 'a fixed vector: a copy of this function anywhere must give the same id');
+  assert.equal(actionTaskId('g1', '  kiak:  make the FLYER (2026-12-05) ', 0), 'masw41tp0ygr', 'case and spacing do not count');
+  assert.equal(actionTaskId('g1', line), actionTaskId('g1', line, 0));
+  assert.equal(actionTaskId('tsxaaoxa', 'Kiak: ทำสไลด์ Thermo', 0), 'mao3l0kuj3s8', 'a Thai line: UTF-16 code units, no locale');
+  assert.equal(actionTaskId('g1', 'Best: Call the venue', 1), 'maxsw1seazgm');
+  const ids = [['g1', line, 0], ['g2', line, 0], ['g1', line, 1], ['g1', line, 2], ['g1', 'Jai: Send the recap', 0], ['g1', 'Kiak: Send the recap', 0], ['g1', '', 0], ['', '', 0]].map((a) => actionTaskId(...a));
+  for (const id of ids) assert.match(id, /^ma[a-z0-9]{10}$/);
+  assert.equal(new Set(ids).size, ids.length, 'another meeting, another owner or another n: another id');
+  // the store accepts these ids as they are
+  for (const id of ids) assert.match(id, /^[A-Za-z0-9_-]{1,80}$/);
+  // spread: many lines, no two the same
+  const seen = new Set();
+  for (let i = 0; i < 20000; i++) seen.add(actionTaskId('m' + (i % 50), 'Owner: task number ' + i, 0));
+  assert.equal(seen.size, 20000);
+  // pure arithmetic: nothing random, nothing from the browser
+  assert.doesNotMatch(block('function actionTaskId(meetingId, line, n)'), /crypto|random|Date|locale/i);
+});
+
+/** A board with meeting g1 and a db that records what Make task sends; create(id) fails with "exists" for ids in `taken`. */
+function makeTaskWorld({ actions = 'Jai: Send the recap\nKiak: Send the recap', tasks = [], taken = [], fail = null } = {}) {
+  const sent = [], toasts = [];
+  const db = {
+    doc: (p) => ({
+      create: async (d) => {
+        sent.push(['create', p, d]);
+        if (fail) throw fail;
+        if (taken.includes(p)) throw Object.assign(new Error('exists'), { code: 'exists' });
+      },
+      set: async (d) => { sent.push(['set', p, d]); },
+    }),
+    collection: (c) => ({ add: async (d) => { sent.push(['add', c, d]); } }),
+  };
+  const H = meetingHelpers(undefined, { state: { db, tasks, meetings: [{ id: 'g1', title: 'Weekly', source: 'line', actions, decisions: '' }] }, toast: (m) => toasts.push(m) });
+  const body = (action, extra) => ({ title: 'Send the recap', owner: 'Jai', status: 'todo', meeting: 'g1', action, ...extra });
+  return { ...H, sent, toasts, body };
+}
+
+test('board Make task: two editors saving the same action line write the same id with "create"', async () => {
+  const a = makeTaskWorld(), b = makeTaskWorld();
+  assert.equal(await a.makeActionTask(a.body('Jai: Send the recap')), true);
+  assert.equal(await b.makeActionTask(b.body('Jai: Send the recap', { title: 'Recap for parents' })), true);
+  assert.equal(a.sent.length, 1);
+  assert.deepEqual([a.sent[0][0], a.sent[0][1]], ['create', 'tasks/' + a.actionTaskId('g1', 'Jai: Send the recap', 0)]);
+  assert.equal(b.sent[0][1], a.sent[0][1], 'the second browser asks for the very same document, even with a changed title');
+  assert.equal(a.sent[0][2].action, 'Jai: Send the recap');
+  assert.deepEqual(a.toasts, ['Task added']);
+  // the same words for another person are another line: another id
+  const c = makeTaskWorld();
+  await c.makeActionTask(c.body('Kiak: Send the recap', { owner: 'Kiak' }));
+  assert.notEqual(c.sent[0][1], a.sent[0][1]);
+});
+
+test('board Make task: the server says the task exists -> "Someone already made this a task", the dialog closes, nothing else is written', async () => {
+  const id = 'tasks/' + meetingHelpers().actionTaskId('g1', 'Jai: Send the recap', 0);
+  const w = makeTaskWorld({ taken: [id] });
+  assert.equal(await w.makeActionTask(w.body('Jai: Send the recap')), true, 'true closes the dialog; the meeting opens again with the fresh list');
+  assert.deepEqual(w.toasts, ['Someone already made this a task']);
+  assert.deepEqual(w.sent.map((x) => x[0]), ['create'], 'no second try under a random id');
+  // any other failure keeps the dialog open and says why
+  const down = makeTaskWorld({ fail: Object.assign(new Error('Could not save'), { code: 'failed' }) });
+  assert.equal(await down.makeActionTask(down.body('Jai: Send the recap')), false);
+  assert.deepEqual(down.toasts, ["Couldn't save: Could not save"]);
+  // not connected: nothing is sent
+  const off = makeTaskWorld();
+  off.state.db = null;
+  assert.equal(await off.makeActionTask(off.body('Jai: Send the recap')), false);
+  assert.deepEqual(off.toasts, ["The board isn't connected yet."]);
+});
+
+test('board Make task: a line that got its task while the dialog was open sends no write', async () => {
+  const w = makeTaskWorld();
+  // the list refreshed under the open dialog: someone made this line a task (random id from LINE, changed title)
+  w.state.tasks = [{ id: 'tsline01', title: 'Recap to all parents', owner: 'Jai', meeting: 'g1', action: 'Jai: Send the recap' }];
+  assert.equal(await w.makeActionTask(w.body('Jai: Send the recap')), true);
+  assert.deepEqual(w.sent, []);
+  assert.deepEqual(w.toasts, ['Someone already made this a task']);
+  // the other line is still free
+  assert.equal(await w.makeActionTask(w.body('Kiak: Send the recap', { owner: 'Kiak' })), true);
+  assert.deepEqual(w.sent.map((x) => x[0]), ['create']);
+});
+
+test('board Make task: two lines with the same words get two ids (n = 0, then 1); a task moved off the meeting never blocks its line', async () => {
+  const twice = 'Best: Call the venue\nBest: Call the venue';
+  const first = makeTaskWorld({ actions: twice });
+  const id0 = first.actionTaskId('g1', 'Best: Call the venue', 0), id1 = first.actionTaskId('g1', 'Best: Call the venue', 1);
+  await first.makeActionTask(first.body('Best: Call the venue'));
+  assert.equal(first.sent[0][1], 'tasks/' + id0);
+  // the first one is on the board: the second line gets the next id, the same for everyone who sees the same list
+  for (let i = 0; i < 2; i++) {
+    const next = makeTaskWorld({ actions: twice, tasks: [{ id: id0, title: 'Call the venue', owner: 'Best', meeting: 'g1', action: 'Best: Call the venue' }] });
+    await next.makeActionTask(next.body('Best: Call the venue'));
+    assert.equal(next.sent[0][1], 'tasks/' + id1);
+  }
+  // both made: nothing more to make
+  const done = makeTaskWorld({ actions: twice, tasks: [id0, id1].map((id) => ({ id, title: 'Call the venue', owner: 'Best', meeting: 'g1', action: 'Best: Call the venue' })) });
+  assert.equal(await done.makeActionTask(done.body('Best: Call the venue')), true);
+  assert.deepEqual(done.sent, []);
+  // the made task was set to "From meeting: None": the line is open again and gets the next id, not a refusal forever
+  const moved = makeTaskWorld({ actions: 'Best: Call the venue', tasks: [{ id: id0, title: 'Call the venue', owner: 'Best', meeting: '', action: 'Best: Call the venue' }] });
+  assert.equal(await moved.makeActionTask(moved.body('Best: Call the venue')), true);
+  assert.equal(moved.sent[0][1], 'tasks/' + id1);
+});
+
+test('board Make task: only a task made from an action line uses create; every other new task keeps add', () => {
+  const dlg = block('function openTaskDialog(t, preset)');
+  assert.match(dlg, /if \(isNew && t\.action && body\.meeting === t\.meeting\) body\.action = t\.action;\n\s*if \(isNew\)\{\n\s*body\.created = stamp\(\);\n\s*if \(body\.action\) return makeActionTask\(body\);[^\n]*\n\s*return write\(\(\)=>state\.db\.collection\('tasks'\)\.add\(body\), preset\.parent \? "Subtask added" : "Task added"\);/);
+  assert.equal((PAGE.match(/\.create\(/g) || []).length, 1, 'create is used in one place');
+  assert.match(block('async function makeActionTask(body)'), /state\.db\.doc\('tasks\/'\+actionTaskId\(body\.meeting, body\.action, n\)\)\.create\(body\)/);
+  assert.match(PAGE, /const ACTION_TAKEN = "Someone already made this a task";/);
+});
+
+// ---------- meetings for a role without Decisions view ----------
+
+/** A stand-in for the page's h(): a plain tree we can search (no browser). */
+function fakeH(tag, attrs, ...kids) {
+  const el = { tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter((k) => k != null && k !== false), value: '', textContent: '',
+    classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {}, focus() {} };
+  el.replaceChildren = (...k) => { el.kids = k; };
+  return el;
+}
+const treeText = (el) => (typeof el === 'string' ? [el] : [el.textContent, ...Object.values(el.attrs).filter((v) => typeof v === 'string'), ...el.kids.flatMap(treeText)]).filter(Boolean);
+const treeFind = (el, fn, out = []) => { if (typeof el !== 'string') { if (fn(el)) out.push(el); el.kids.forEach((k) => treeFind(k, fn, out)); } return out; };
+
+/** openMeetingRead and openMeetingDialog from the page, for a role with these page levels. */
+function meetingDialogs(pages, { meetings, decisions = [], tasks = [] }) {
+  const level = (p) => pages[p] || 'none';
+  const N = names([{ nickname: 'Jai', aliases: [] }, { nickname: 'Kiak', aliases: [] }]);
+  const state = Object.assign(N.state, { meetings, decisions, tasks, meName: 'Kiak' });
+  const shown = [], sent = [], toasts = [];
+  state.db = {
+    doc: (p) => ({ update: async (d) => { sent.push(['update', p, d]); }, delete: async () => { sent.push(['delete', p]); } }),
+    collection: (c) => ({ add: async (d) => { sent.push(['add', c, d]); } }),
+  };
+  const input = (value) => Object.assign(fakeH('input'), { value: value == null ? '' : String(value) });
+  const env = {
+    state, str, lines, isDate, h: fakeH, $: () => null, memberByName: N.memberByName, hasOwner: N.hasOwner, ownersOf: N.ownersOf,
+    canView: (p) => level(p) !== 'none', canEdit: (p) => level(p) === 'edit', stamp: () => 'now', todayISO: () => '2026-12-02',
+    meetingById: (id) => state.meetings.find((m) => m.id === id) || null,
+    write: async (fn) => { await fn(); return true; }, toast: (m) => toasts.push(m),
+    modal: (title, fields, onSave, opts) => shown.push({ title, fields, onSave, opts: opts || {} }),
+    STATUS: { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done' }, DSTATUS: { open: 'Open', agreed: 'Agreed', dropped: 'Dropped' },
+    avatar: (n) => fakeH('span', { title: n }), icon: () => fakeH('svg'), fmtDate: (s) => s, isOverdue: () => false,
+    meetWhen: (m) => m.date, meetNeedsNotes: (m, today) => m.status === 'planned' && m.date < today,
+    openDecDialog() {}, openTaskDialog() {}, recordDecision() {},
+    inputEl: (type, value) => input(value), areaEl: (value) => input(value || ''),
+    selectEl: (options, value) => input(value), peoplePick: (current) => ({ get: () => current || '' }),
+    field: (label, el) => fakeH('div', { 'data-field': label }, el), pickField: (label) => fakeH('div', { 'data-field': label }),
+  };
+  const src = [
+    block('const sameText = (a,b) =>') + ';', block('function parseAction(line, fromLine)'), block('function splitNames(s)'),
+    block('function decOfMeeting(d, m)'), block('function meetingLinks(m)'), block('function cleanTime(v)'),
+    'const recording = new Set(); let meetPanel = null;',
+    block('function openMeetingRead(m0)'), block('function openMeetingDialog(m, preset)'),
+  ].join('\n');
+  return { state, shown, sent, toasts, ...run(src, env, 'openMeetingRead, openMeetingDialog') };
+}
+const TUTOR = { meetings: 'view', decisions: 'none', tasks: 'edit' };
+const MINUTES = { meetings: 'edit', decisions: 'none', tasks: 'edit' }; // a custom role: keeps the minutes, can't open Decisions
+const PARTNER = { meetings: 'edit', decisions: 'edit', tasks: 'edit' };
+// an older server (or a cached page) might still send the lines: the page must not draw them either way
+const HELD = { id: 'g1', title: 'Partner sync', date: '2026-11-30', status: 'held', attendees: 'Jai, Kiak', source: 'board', notes: 'Short notes',
+  decisions: 'Refund 80 percent before class two\nRaise the sample price in March', actions: 'Kiak: Draft the quiz' };
+
+test('board meeting dialog without Decisions view: no Decisions section, no decision text, no "Record decision"', () => {
+  const decs = [{ id: 'g1-0', title: 'Refund 80 percent before class two', status: 'agreed', meeting: 'g1' }];
+  for (const [name, pages] of [['tutor', TUTOR], ['minutes-taker', MINUTES]]) {
+    const w = meetingDialogs(pages, { meetings: [HELD], decisions: decs });
+    w.openMeetingRead(HELD);
+    const { fields, opts } = w.shown.at(-1);
+    const text = treeText(fields).join('\n');
+    assert.doesNotMatch(text, /Refund|Raise the sample price|Decisions|Record decision|Not recorded/, name);
+    assert.deepEqual(treeFind(fields, (e) => e.attrs['data-sec'] === 'decisions'), [], name + ': no Decisions section, not even an empty one');
+    assert.match(text, /Kiak: Draft the quiz/, name + ': action items and notes are still there');
+    assert.match(text, /Short notes/);
+    assert.equal(!!opts.extra, pages.meetings === 'edit', name + ': Edit only with Meetings edit');
+  }
+  // a partner sees the recorded decision, the line not recorded yet, and its button
+  const p = meetingDialogs(PARTNER, { meetings: [HELD], decisions: decs });
+  p.openMeetingRead(HELD);
+  const text = treeText(p.shown.at(-1).fields).join('\n');
+  assert.match(text, /Refund 80 percent before class two/);
+  assert.match(text, /Raise the sample price in March/);
+  assert.match(text, /Record decision/);
+  assert.equal(treeFind(p.shown.at(-1).fields, (e) => e.attrs['data-sec'] === 'decisions').length, 1);
+  // the code has no branch left that prints the raw lines
+  const read = block('function openMeetingRead(m0)');
+  assert.doesNotMatch(read, /lines\(m\.decisions\)/);
+  assert.match(read, /const decItems = !seeDec \? \[\]/);
+  assert.match(read, /!seeDec \|\| \(planned && !decItems\.length\) \? null : sec\("Decisions",/);
+  // the Meetings list counts decisions only for roles that can open Decisions
+  const list = block('function renderMeetings(today)');
+  assert.doesNotMatch(list, /lines\(m\.decisions\)/);
+  assert.match(list, /const flow = \[canView\("decisions"\) \? d\+" decision"\+\(d===1\?"":"s"\) : "",/);
+});
+
+test('board meeting dialog without Decisions view: editing or adding a meeting never sends a decisions field', async () => {
+  // the server sends this role the meeting without its decisions; the stored lines must survive an edit
+  const stripped = { ...HELD, decisions: '' };
+  const w = meetingDialogs(MINUTES, { meetings: [stripped] });
+  w.openMeetingDialog(stripped);
+  let dlg = w.shown.at(-1);
+  assert.equal(dlg.title, 'Edit meeting');
+  const labels = (f) => treeFind(f, (e) => e.attrs['data-field']).map((e) => e.attrs['data-field']);
+  assert.ok(!labels(dlg.fields).includes('Decisions (one per line)'), 'no Decisions field to fill in');
+  assert.ok(labels(dlg.fields).includes('Action items (one per line)') && labels(dlg.fields).includes('Notes'));
+  assert.doesNotMatch(treeText(dlg.fields).join('\n'), /decided/, 'the hint does not ask for decisions');
+  assert.equal(await dlg.onSave(), true);
+  assert.deepEqual([w.sent[0][0], w.sent[0][1]], ['update', 'meetings/g1']);
+  assert.ok(!('decisions' in w.sent[0][2]), 'update: no decisions key, so the server keeps what is stored');
+  assert.deepEqual(Object.keys(w.sent[0][2]).sort(), ['actions', 'attendees', 'date', 'end', 'end_time', 'notes', 'status', 'time', 'title', 'updated']);
+  // even if an old server still sent the lines, they are not shown in the form and not sent back
+  w.openMeetingDialog(HELD);
+  dlg = w.shown.at(-1);
+  assert.doesNotMatch(treeText(dlg.fields).join('\n') + JSON.stringify(treeFind(dlg.fields, (e) => e.tag === 'input').map((e) => e.value)), /Refund|Raise the sample price/);
+  await dlg.onSave();
+  assert.ok(!('decisions' in w.sent[1][2]));
+  // a new meeting by this role
+  w.openMeetingDialog(null, { status: 'held' });
+  dlg = w.shown.at(-1);
+  dlg.fields.kids.find((e) => e.attrs['data-field'] === 'Title').kids[0].value = 'Tutor sync';
+  assert.equal(await dlg.onSave(), true);
+  assert.deepEqual([w.sent[2][0], w.sent[2][1]], ['add', 'meetings']);
+  assert.ok(!('decisions' in w.sent[2][2]), 'add: no decisions key');
+  assert.equal(w.sent[2][2].title, 'Tutor sync');
+  // a tutor (Meetings view) gets no edit dialog at all
+  const t = meetingDialogs(TUTOR, { meetings: [stripped] });
+  t.openMeetingDialog(stripped);
+  assert.equal(t.shown.length, 0);
+  // a partner still edits the decisions
+  const p = meetingDialogs(PARTNER, { meetings: [HELD] });
+  p.openMeetingDialog(HELD);
+  assert.ok(labels(p.shown.at(-1).fields).includes('Decisions (one per line)'));
+  await p.shown.at(-1).onSave();
+  assert.equal(p.sent[0][2].decisions, HELD.decisions);
+  assert.match(treeText(p.shown.at(-1).fields).join('\n'), /Held: write what was decided and who does what, one per line\./);
 });

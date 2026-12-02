@@ -40,7 +40,11 @@ test('prompt: small talk is answered, team facts only from data, general knowled
   const p = systemPrompt({ botName: 'Delta', chat: 'group' });
   assert.match(p, /You are Delta, the LINE helper of the δelta Edu\. team/);
   assert.match(p, /Greetings, thanks and small talk/);
-  assert.match(p, /answer ONLY from DATA and KNOWLEDGE/);
+  // Changed with the fix: team facts come from all three sources, said in one rule.
+  assert.match(p, /TEAM FACTS[^\n]*come ONLY from DATA, KNOWLEDGE and RECENT ACTIVITY/);
+  assert.doesNotMatch(p, /ONLY from DATA and KNOWLEDGE\./);
+  assert.equal(p.split('\n').filter((l) => /\bONLY from\b/.test(l)).length, 1, 'one rule says where team facts come from');
+  assert.match(p, /Never invent team facts, reasons, numbers, prices or names/);
   assert.match(p, /\(general knowledge, not team data\)/);
   assert.match(p, /provisional or open are not final/);
   assert.doesNotMatch(p, /health or medical|FDA|NORSE|startup/);

@@ -6,14 +6,19 @@
 // The tutor pay ladder (settings/pay) is never sent: the bot computes pay itself.
 // Roles (src/roles.js): each section only when the reader's role may see that page
 // (notes, decisions, meetings, classes, feedback). In the group: the least privileged member's.
+// A meeting's "decisions" lines go only to a reader who may view Decisions (roles.js forReader).
 // Privacy rule: no phone numbers or emails ever go to the AI. Contact fields are
-// dropped and anything that looks like a phone number or email is masked.
+// dropped and anything that looks like a phone number or email is masked here, and once
+// more for every AI call as a whole (src/privacy.js, Ai.extract).
 
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { atLeast } from './roles.js';
+import { atLeast, forReader } from './roles.js';
 import { plannedMeetings } from './meetings.js';
+import { scrub } from './privacy.js';
+
+export { scrub };
 
 const FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'knowledge', 'delta-edu.md');
 
@@ -27,14 +32,6 @@ const COLLECTIONS = [
 // Never sent: who to call and how. (contacts/* is skipped as a whole.)
 const PRIVATE_KEYS = /^(email|e-?mail|phone|tel|mobile|line|lineid|line_id|contact|address|customer)$/i;
 const SKIP_KEYS = /^(id|example|updated|created|_updated|color|x|y|w|h)$/i;
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const PHONE = /(?:\+?66|0)[\s-]?\d{1,2}[\s-]?\d{3}[\s-]?\d{3,4}\b|\b\d{9,10}\b/g;
-
-/** Mask emails and phone numbers in free text. */
-export function scrub(s) {
-  return String(s ?? '').replace(EMAIL, '[email]').replace(PHONE, '[phone]');
-}
-
 /** One line from a document: "key: value · key: value", private keys dropped. */
 function line(doc, max = 320) {
   const parts = [];
@@ -76,7 +73,7 @@ export function researchText(s) {
 
 export function baseKnowledge() {
   if (!existsSync(FILE)) return '';
-  return readFileSync(FILE, 'utf8').split('\n').filter((l) => l.startsWith('- ') || /^\s{2,}\S/.test(l)).join('\n');
+  return readFileSync(FILE, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('- ') || /^\s{2,}\S/.test(l)).join('\n');
 }
 
 /**
@@ -98,14 +95,14 @@ export function buildKnowledge(docs = {}, { max = 9000, today = '', now = '', pa
   // Meetings still to come (planned in LINE or on the board): when, what, who.
   const meetings = see('meetings') && today ? plannedMeetings(docs, today, '9999-12-31') : [];
   if (meetings.length) {
-    parts.push(`Upcoming meetings, planned (${meetings.length}):\n${meetings.slice(0, 15).map((m) => `- ${m.date}${m.end ? ` to ${m.end}` : ''} ${m.time || '(no time yet)'}${m.end_time ? `-${m.end_time}` : ''} ${scrub(m.title)} · attendees: ${scrub(m.attendees) || 'everyone'}${over(m.date, m.end, m.end_time || m.time)}`.replace(/\s+/g, ' ')).join('\n')}`);
+    parts.push(`Upcoming meetings, planned (${meetings.length}):\n${meetings.slice(0, 15).map((m) => `- ${m.date}${m.end ? ` to ${m.end}` : ''} ${m.time || '(no time yet)'}${m.end_time ? `-${m.end_time}` : ''} ${scrub(m.title)} · attendees: ${scrub(m.attendees) || 'nobody picked yet'}${over(m.date, m.end, m.end_time || m.time)}`.replace(/\s+/g, ' ')).join('\n')}`);
   }
   const upcoming = new Set(meetings.map((m) => `meetings/${m.id}`));
   const research = docs['research/summary'];
   if (research && see('feedback')) parts.push(researchText(research));
   for (const [coll, label, page] of COLLECTIONS) {
     if (!see(page)) continue;
-    const rows = Object.entries(docs).filter(([p]) => p.split('/')[0] === coll && !upcoming.has(p)).map(([, d]) => line(d, coll === 'notes' ? 1500 : 320)).filter(Boolean);
+    const rows = Object.entries(docs).filter(([p]) => p.split('/')[0] === coll && !upcoming.has(p)).map(([p, d]) => line(pages ? forReader(p, d, pages) : d, coll === 'notes' ? 1500 : 320)).filter(Boolean);
     if (rows.length) parts.push(`${label} (${rows.length}):\n${rows.slice(0, 25).map((r) => '- ' + r).join('\n')}`);
   }
   let text = parts.join('\n\n');

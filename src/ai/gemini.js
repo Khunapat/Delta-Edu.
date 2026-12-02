@@ -81,6 +81,8 @@ export class GeminiProvider {
     throw lastErr || Object.assign(new Error('AI took too long'), { status: 504, timeout: true });
   }
 
+  // Not used by the bot. Every AI call goes through Ai.extract (src/ai/index.js), which masks
+  // phone numbers and emails; anything that would call this must do the same first.
   async complete({ system, messages, tools, runTool, maxIters = 6 }) {
     const contents = messages.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',

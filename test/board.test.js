@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeWorld, flat } from './helpers.js';
+import { makeWorld, flat, serveBoard } from './helpers.js';
 import { BoardStore, deepMerge, taskToDoc, docToTaskCols } from '../src/board/store.js';
 import { BoardAuth, COOKIE } from '../src/board/auth.js';
 import { boardRouter, preparePage, PAGE_TEXT } from '../src/board/routes.js';
@@ -107,9 +107,20 @@ test('board auth: only linked members; signed cookie; tampering and expiry rejec
   const req = (c) => ({ headers: { cookie: `${COOKIE}=${c}` } });
   assert.equal((await auth.member(req(cookie))).nickname, 'Kiak');
   const [body, mac] = cookie.split('.');
-  const forged = Buffer.from(JSON.stringify({ uid: 'Ujai', nick: 'Jai', exp: now + 1e9 })).toString('base64url');
-  assert.equal(await auth.member(req(`${forged}.${mac}`)), null, 'forged payload');
+  // The cookie holds no LINE id: only a keyed hash and the expiry (anyone can base64-decode it).
+  const payload = JSON.parse(Buffer.from(body, 'base64url').toString());
+  assert.deepEqual(Object.keys(payload).sort(), ['exp', 'sid', 'v']);
+  assert.ok(!JSON.stringify(payload).includes('Ukiak') && !Buffer.from(body, 'base64url').toString().includes('kiak'), 'no LINE id, no name');
+  const forged = Buffer.from(JSON.stringify({ ...payload, exp: payload.exp + 1e9 })).toString('base64url');
+  assert.equal(await auth.member(req(`${forged}.${mac}`)), null, 'forged payload (later expiry, old signature)');
   assert.equal(await auth.member(req(`${body}.x${mac.slice(1)}`)), null, 'bad signature');
+  // A cookie from before this change (it held the LINE id), validly signed: refused, sign in again.
+  assert.equal(await auth.member(req(auth.sign({ uid: 'Ukiak', nick: 'Kiak', exp: now + 1e9 }))), null, 'old cookie shape');
+  // An empty session id never matches a member who is not linked.
+  await w.db.update('Members', 'nickname', 'Best', { line_user_id: '' });
+  assert.equal(await auth.member(req(auth.sign({ v: 2, sid: '', exp: now + 1e9 }))), null, 'empty sid');
+  assert.equal(await auth.member(req(auth.sign({ v: 2, sid: auth.sidOf(''), exp: now + 1e9 }))), null, 'hash of no id');
+  assert.equal(auth.sidOf(''), '');
   now += 31 * 86400_000;
   assert.equal(await auth.member(req(cookie)), null, 'expired');
   const off = new BoardAuth({ secret: '', channelId: '', team: w.team });
@@ -306,4 +317,160 @@ test('board edit to Blocked: the group card says what is blocking, who marked it
   card = w.client.pushes.at(-1);
   assert.match(card.messages[0].altText, /Kiak is blocked · who can help/, 'no "marked by" when the owner did it');
   assert.match(flat(card), /🚧 Waiting for the price list/);
+});
+
+// ---- The session cookie holds no LINE id; unlinking or re-linking ends the session ----
+test('board session: the cookie has no LINE user id; unlink, re-link and removal end it; a rename does not', async () => {
+  const w = await makeWorld();
+  const LINE_ID = 'U0123456789abcdef0123456789abcdef'; // LINE's shape (made up)
+  await w.db.update('Members', 'nickname', 'Kiak', { line_user_id: LINE_ID });
+  const s = await serveBoard(w);
+  try {
+    const post = (path, body, cookie = '') => fetch(s.base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+    const r = await post('/api/board/login', { idToken: LINE_ID });
+    assert.equal(r.status, 200);
+    const setCookie = r.headers.get('set-cookie');
+    const bodyText = await r.text();
+    assert.doesNotMatch(setCookie + bodyText, /U[0-9a-f]{32}/, 'no LINE id in the Set-Cookie header or the answer');
+    const cookie = setCookie.split(';')[0];
+    const value = decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1));
+    const decoded = Buffer.from(value.split('.')[0], 'base64url').toString();
+    assert.doesNotMatch(decoded, /U[0-9a-f]{32}|Kiak/i, 'the payload anyone can decode has no LINE id and no name');
+    assert.deepEqual(Object.keys(JSON.parse(decoded)).sort(), ['exp', 'sid', 'v']);
+    const get = (path, c = cookie) => fetch(s.base + path, { headers: { cookie: c } });
+    assert.equal((await get('/api/board/me')).status, 200);
+
+    // Renamed in the Sheet, same LINE account: still signed in, as the new name.
+    await w.db.update('Members', 'nickname', 'Kiak', { nickname: 'Kiaky' });
+    const me = await get('/api/board/me');
+    assert.equal(me.status, 200);
+    assert.equal((await me.json()).member.nickname, 'Kiaky');
+    await w.db.update('Members', 'nickname', 'Kiaky', { nickname: 'Kiak' });
+
+    // Unlinked (line_user_id cleared in the Members tab): the old session is refused everywhere.
+    await w.db.update('Members', 'nickname', 'Kiak', { line_user_id: '' });
+    assert.equal((await get('/api/board/me')).status, 401);
+    assert.equal((await get('/api/board/data')).status, 401);
+    assert.equal((await post('/api/board/write', { op: 'set', path: 'tasks/zz', data: { title: 'x' } }, cookie)).status, 401);
+
+    // Re-linked to another LINE account: the old cookie stays dead, a new sign-in works.
+    const OTHER = 'Ufedcba9876543210fedcba9876543210';
+    await w.db.update('Members', 'nickname', 'Kiak', { line_user_id: OTHER });
+    assert.equal((await get('/api/board/me')).status, 401, 'old cookie after a re-link');
+    const again = await post('/api/board/login', { idToken: OTHER });
+    assert.equal(again.status, 200);
+    const fresh = again.headers.get('set-cookie').split(';')[0];
+    assert.doesNotMatch(again.headers.get('set-cookie'), /U[0-9a-f]{32}/);
+    assert.equal((await get('/api/board/me', fresh)).status, 200);
+
+    // Removed on the Team page: refused.
+    await w.team.removeMember('Kiak', { by: 'Jai' });
+    assert.equal((await get('/api/board/me', fresh)).status, 401);
+  } finally { s.close(); }
+});
+
+test('board link: the cookie set by "That\'s me" has no LINE id either', async () => {
+  const w = await makeWorld();
+  const NEW_ID = 'U00112233445566778899aabbccddeeff';
+  await w.db.update('Members', 'nickname', 'Kiak', { line_user_id: '' });
+  const s = await serveBoard(w);
+  try {
+    const r = await fetch(`${s.base}/api/board/link`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: NEW_ID, nickname: 'Kiak' }) });
+    assert.equal(r.status, 200);
+    const setCookie = r.headers.get('set-cookie');
+    assert.doesNotMatch(setCookie + await r.text(), /U[0-9a-f]{32}/);
+    const value = decodeURIComponent(setCookie.split(';')[0].split('=').slice(1).join('='));
+    assert.doesNotMatch(Buffer.from(value.split('.')[0], 'base64url').toString(), /U[0-9a-f]{32}/);
+    assert.equal((await fetch(`${s.base}/api/board/me`, { headers: { cookie: setCookie.split(';')[0] } })).status, 200);
+  } finally { s.close(); }
+});
+
+// ---- A CRLF checkout (Windows without .gitattributes) is prepared the same way ----
+test('page: a CRLF copy of the board page is prepared the same way as the LF one', () => {
+  const lf = readFileSync(new URL('../board/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const crlf = lf.replace(/\n/g, '\r\n');
+  const logoSvg = readFileSync(new URL('../brand/delta-logo.svg', import.meta.url), 'utf8');
+  for (const opts of [{ liffId: '200-abc', logoSvg }, { liffId: '200-abc', logoSvg, demo: true }, { liffId: '200-abc' }]) {
+    const a = preparePage(lf, opts);
+    const b = preparePage(crlf, opts);
+    assert.deepEqual(b.missing, []);
+    assert.equal(b.html.replace(/\r\n/g, '\n'), a.html, 'same page once line ends are normalised');
+    assert.equal(b.html.split('<script src="/board/client.js"></script>').length, 2, 'client.js once');
+    assert.ok(b.html.includes('<script src="/board/client.js"></script>\n<script>\r\n'), 'right before the main script');
+  }
+});
+
+// ---- "create": set only when the document is not there yet (two editors, one task) ----
+test('board store: create writes once; the second create of the same id gets 409 "exists" and changes nothing', async () => {
+  const w = await boardWorld();
+  const first = await w.store.write({ op: 'create', path: 'tasks/ma1234567890', data: { title: 'Make the flyer', owner: 'Jai', meeting: 'g1', action: 'Jai: Make the flyer' } }, { by: 'Jai' });
+  assert.equal(first.before, null);
+  assert.equal(first.after.title, 'Make the flyer');
+  await assert.rejects(
+    w.store.write({ op: 'create', path: 'tasks/ma1234567890', data: { title: 'Make the flyer (again)', owner: 'Best' } }, { by: 'Best' }),
+    (e) => e.status === 409 && e.message === 'exists',
+  );
+  const rows = (await w.db.all('Tasks')).filter((r) => r.id === 'ma1234567890');
+  assert.equal(rows.length, 1, 'one row');
+  assert.equal(rows[0].title, 'Make the flyer', 'the first data is kept');
+  assert.equal(rows[0].created_by, 'Jai');
+
+  // Two at the same moment: exactly one passes (tasks, and a Board-tab document).
+  for (const path of ['tasks/ma0000000001', 'decisions/same-id', 'milestones/ms-same']) {
+    const out = await Promise.allSettled(['first', 'second'].map((title) => w.store.write({ op: 'create', path, data: { title, date: '2026-12-01' } }, { by: 'Jai' })));
+    assert.deepEqual(out.map((x) => x.status).sort(), ['fulfilled', 'rejected'], path);
+    assert.equal(out.find((x) => x.status === 'rejected').reason.status, 409, path);
+    assert.equal((await w.store.get(path)).title, out.find((x) => x.status === 'fulfilled').value.after.title, `${path}: the winner's data`);
+  }
+  assert.equal((await w.db.all('Tasks')).filter((r) => r.id === 'ma0000000001').length, 1);
+  assert.equal((await w.db.all('Board')).filter((r) => r.path === 'decisions/same-id').length, 1);
+
+  // After a delete the id is free again; set and update still replace and merge.
+  await w.store.write({ op: 'delete', path: 'tasks/ma1234567890' });
+  await w.store.write({ op: 'create', path: 'tasks/ma1234567890', data: { title: 'Made again' } }, { by: 'Best' });
+  await w.store.write({ op: 'set', path: 'tasks/ma1234567890', data: { title: 'Replaced' } }, { by: 'Best' });
+  await w.store.write({ op: 'update', path: 'tasks/ma1234567890', data: { due: '2026-12-01' } }, { by: 'Best' });
+  const t = await w.store.get('tasks/ma1234567890');
+  assert.equal(t.title, 'Replaced');
+  assert.equal(t.due, '2026-12-01');
+
+  // A row that lost its title in the Sheet still holds its id: create says exists, set never adds a second row.
+  await w.db.insert('Tasks', { id: 'ghost1', title: '' });
+  await assert.rejects(w.store.write({ op: 'create', path: 'tasks/ghost1', data: { title: 'Ghost' } }, { by: 'Jai' }), (e) => e.status === 409);
+  await w.store.write({ op: 'set', path: 'tasks/ghost1', data: { title: 'Ghost' } }, { by: 'Jai' });
+  assert.equal((await w.db.all('Tasks')).filter((r) => r.id === 'ghost1').length, 1, 'no second row with the same id');
+
+  // The roles document always exists; bad data and protected paths answer as for set.
+  await assert.rejects(w.store.write({ op: 'create', path: 'settings/roles', data: { roles: [] } }, { by: 'Jai' }), (e) => e.status === 409);
+  await assert.rejects(w.store.write({ op: 'create', path: 'tasks/arr', data: [] }, { by: 'Jai' }), (e) => e.status === 400);
+  await assert.rejects(w.store.write({ op: 'create', path: 'members/m-x', data: { nickname: 'x' } }, { by: 'Jai' }), (e) => e.status === 403);
+});
+
+test('board routes: two editors create the same task id -> 200 then 409 { error: "exists" }, one row, one Log line, role-checked', async () => {
+  const w = await boardWorld();
+  await w.setRole('Kiak', 'tutor');
+  const a = await serveBoard(w);
+  const b = await serveBoard(w);
+  try {
+    await a.login('Ujai');
+    await b.login('Ubest');
+    const body = (by) => ({ op: 'create', path: 'tasks/ma9f3k2x7q1b', data: { title: `Book the room (${by})`, owner: 'Kiak', meeting: 'g1', action: 'Kiak: Book the room' } });
+    const r1 = await a.call('/api/board/write', { method: 'POST', body: body('Jai') });
+    const r2 = await b.call('/api/board/write', { method: 'POST', body: body('Best') });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.json.doc.title, 'Book the room (Jai)');
+    assert.equal(r2.status, 409);
+    assert.deepEqual(r2.json, { error: 'exists' });
+    const rows = (await w.db.all('Tasks')).filter((r) => r.id === 'ma9f3k2x7q1b');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].title, 'Book the room (Jai)', "the second editor's copy did not replace the first");
+    assert.equal((await w.db.all('Log')).filter((r) => r.action === 'board_create').length, 1, 'the refused create is not logged');
+    assert.equal(w.client.pushes.filter((p) => p.to === 'Ukiak').length, 1, 'one new-task DM');
+
+    // Same role rules as set: a tutor can't create a decision; nobody creates a member.
+    await b.login('Ukiak');
+    assert.equal((await b.call('/api/board/write', { method: 'POST', body: { op: 'create', path: 'decisions/x1', data: { title: 'Price' } } })).status, 403);
+    assert.equal((await a.call('/api/board/write', { method: 'POST', body: { op: 'create', path: 'members/m-x', data: {} } })).status, 403);
+    assert.equal((await a.call('/api/board/write', { method: 'POST', body: { op: 'create', path: 'tasks/arr', data: [1] } })).status, 400);
+  } finally { a.close(); b.close(); }
 });

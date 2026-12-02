@@ -159,9 +159,13 @@ test('why-question + team_status with no answer: the history card from the log, 
     assert.match(r[0].altText, /^What the history says: Kiak marked "Marketing plan" blocked/, text);
     assert.doesNotMatch(flat(r[0]), /Team tasks|Budget sheet/);
   }
-  // Nothing in the log about it: the latest entries, still not the Team card.
+  // Changed with the fix: nothing in the log or the tasks about it used to show the latest
+  // (unrelated) entries as if they were the answer. Now it says so. Still never the Team card.
   w.provider.next({ intent: 'team_status', answer: '' });
-  assert.match((await w.say('Best', 'why is the venue not booked'))[0].altText, /^What happened lately: /);
+  const none = await w.say('Best', 'why is the venue not booked');
+  assert.equal(none[0].type, 'text');
+  assert.match(none[0].text, /^I can't find anything about that in the tasks or the history\./);
+  assert.doesNotMatch(flat(none), /Team tasks|Budget sheet|Marketing plan/);
   assert.match(SCHEMA.properties.answer.description, /ALWAYS filled for a why \/ who \/ when \/ what-happened message/);
 });
 
@@ -216,7 +220,11 @@ test('item days: topic words, "last friday" and a last day before the first are 
     assert.match(flat(r), /The last day \(\\"10 Dec[^)]*\) is before the first day, so I left it out/);
   }
   w.provider.next({ intent: 'add_item', item: item({ kind: 'milestone', title: 'Open house', date_text: '10 Nov' }) });
-  assert.match(flat(await w.dm('Jai', 'milestone: open house on 10 Nov')), /That day has passed this year, so I took Wed 10 Nov 2027/);
+  // Changed with the fix: this used to be taken as 10 Nov of NEXT year with only a remark. Now it is asked.
+  r = await w.dm('Jai', 'milestone: open house on 10 Nov');
+  assert.match(flat(r), /10 Nov has passed\. Do you mean 10 Nov 2027\?/);
+  assert.match(flat(r), /No date yet · pick one/);
+  assert.doesNotMatch(flat(r), /That day has passed this year, so I took/);
 
   // Tasks follow the same rule: "the Monday post" is not a due date.
   w.provider.next({ intent: 'create_tasks', tasks: [{ title: 'Write the Monday post', owners: ['@me'], due_text: '', due_date: '', stream: 'Both', priority: 'med' }] });
@@ -446,7 +454,7 @@ test('AI context: NOW is given, and today\'s meetings and classes that are over 
   const k = buildKnowledge(docs, { today: '2026-12-02', now: '18:30', pages: PARTNER.pages });
   assert.match(k, /09:00 Morning stand-up · attendees: Jai, Best \(earlier today\)/);
   assert.match(k, /20:00 Evening sync · attendees: Jai\n|20:00 Evening sync · attendees: Jai$/m);
-  assert.match(k, /Camp · attendees: everyone$/m, 'a meeting of several days is not over');
+  assert.match(k, /Camp · attendees: nobody picked yet$/m, 'a meeting of several days is not over; nobody picked is never called everyone');
   assert.match(k, /Thermodynamics I \(Uni\) tutor Kiak \(earlier today\)/);
   assert.doesNotMatch(buildKnowledge(docs, { today: '2026-12-02', pages: PARTNER.pages }), /earlier today/);
 

@@ -9,7 +9,7 @@ import { TUTOR, PARTNER } from '../src/roles.js';
 import { SCHEMA, CALENDAR_DAYS, contextBlock, systemPrompt } from '../src/ai/brain.js';
 import { buildKnowledge } from '../src/knowledge.js';
 import { command } from '../src/rules.js';
-import { plannedMeetings } from '../src/meetings.js';
+import { plannedMeetings, isFor } from '../src/meetings.js';
 import { imageMime } from '../src/media.js';
 
 const item = (o) => ({ kind: 'none', title: '', people: [], date_text: '', date: '', end_date_text: '', end_date: '', time_text: '', time: '', end_time: '', brand: '', state: '', detail: '', ...o });
@@ -142,7 +142,10 @@ test('prompt and schema: add_item, any-task updates, activity questions, what-ca
   assert.match(ctx, /RECENT ACTIVITY[^\n]*\n\(nothing recorded yet\)/);
   const p = systemPrompt({ botName: 'Delta', chat: 'group' });
   assert.match(p, /intent add_item/);
-  assert.match(p, /RECENT ACTIVITY plus DATA/);
+  // Changed with the fix: the two prompt rules that disagreed ("RECENT ACTIVITY plus DATA" vs "ONLY from DATA
+  // and KNOWLEDGE") are one rule now.
+  assert.match(p, /RECENT ACTIVITY says who did it, when and where/);
+  assert.match(p, /answer is never empty/);
   assert.match(p, /team_status = ONLY an explicit ask for the whole team overview/);
   assert.match(p, /concrete short list/);
   assert.match(p, /\(from the photo, not team data\)/);
@@ -260,7 +263,7 @@ test('add_item: the Time, People and Cancel buttons; an unclear day is a questio
   assert.match(timed[0].altText, /Fri 27 Nov · 19:30$/);
   assert.equal(timed.length, 1);
   const people = await w.tap('Jai', data.find((d) => d.startsWith('a=ipp')));
-  assert.deepEqual(people[0].quickReply.items.map((i) => i.action.label), ['Jai', '✓ Best', 'Kiak']);
+  assert.deepEqual(people[0].quickReply.items.map((i) => i.action.label), ['Jai', '✓ Best', 'Kiak', 'Whole team'], 'a meeting also offers the whole team');
   const toggled = await w.tap('Jai', postbacks(people).find((d) => d.includes('n=Kiak')));
   assert.match(flat(toggled), /Now: Best, Kiak/);
   assert.match(flat(await w.tap('Jai', data.find((d) => d.startsWith('a=ix')))), /Cancelled/);
@@ -356,9 +359,19 @@ test('"meetings": planned meetings in the next 14 days; held meetings and far on
   assert.equal(w.provider.calls.length, 0);
   assert.match(r[0].altText, /^Meetings · next 14 days: Tutor camp Sat 14 Nov to Tue 17 Nov, Partner sync Wed 18 Nov · 19:00$/);
   assert.doesNotMatch(flat(r), /Far away|Old notes/);
+  // Changed with the fix: a meeting with nobody listed used to count as "for everyone".
+  assert.match(flat(r), /Nobody picked yet/, 'the team-wide list says nobody is picked (not "Everyone")');
+  assert.doesNotMatch(flat(r), /Everyone/);
   const mine = await w.dm('Jai', 'my meetings');
-  assert.match(mine[0].altText, /Jai's meetings · 14 days: Tutor camp/, 'a meeting with nobody listed is for everyone');
-  assert.doesNotMatch(flat(mine), /Partner sync/);
+  assert.match(mine[0].altText, /Jai's meetings · 14 days: You have no meetings/, 'nobody picked yet is in nobody\'s personal list');
+  assert.doesNotMatch(flat(mine), /Partner sync|Tutor camp/);
+  const kiak = await w.dm('Kiak', 'my meetings');
+  assert.match(kiak[0].altText, /Kiak's meetings · 14 days: Partner sync/);
+  assert.doesNotMatch(flat(kiak), /Tutor camp/);
+  const members = await w.team.members();
+  for (const m of members) assert.equal(isFor({ attendees: '' }, m), false, `${m.nickname}: nobody listed matches nobody`);
+  assert.equal(isFor({ attendees: 'Kiakky, Best' }, members.find((m) => m.nickname === 'Kiak')), true, 'an alias still matches');
+  assert.equal(isFor({ attendees: 'Kiakky, Best' }, members.find((m) => m.nickname === 'Jai')), false);
   assert.deepEqual(plannedMeetings((await w.store.snapshot()).docs, '2026-11-18', '2026-11-18').map((m) => m.id), ['a']);
 });
 
@@ -531,4 +544,85 @@ test('GET /api/board/activity: signed-in members only, newest first, filtered by
     const all = b.raw.join('\n');
     assert.doesNotMatch(all, /Ukiak|Ubest|Ujai|Cteam|0812345678|4321/, 'no LINE ids, nothing typed to the AI, no money');
   } finally { b.close(); }
+});
+
+// ---- "Nobody picked yet" is not "the whole team" --------------------------------
+test('add_item meeting: with nobody on the list it asks "Who is in it?"; Save waits; "Whole team" fills in everyone by name', async () => {
+  const w = await makeWorld();
+  // Every named person is unknown: they are left out, and the people are asked.
+  w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Pricing', people: ['Somchai', 'Nong'], date_text: '18 Nov', time_text: '7 pm' }) });
+  const r = await w.dm('Jai', 'plan a pricing meeting with Somchai and Nong on 18 Nov at 7 pm');
+  assert.match(flat(r), /Somchai, Nong are not on the team list, so I left them out/);
+  assert.match(flat(r), /Missing info/);
+  assert.doesNotMatch(flat(r), /Ready ✓/);
+  assert.match(flat(r), /Who is in it\? Pick people/);
+  assert.match(r.at(-1).text, /^Who is in it\?/);
+  assert.deepEqual(r.at(-1).quickReply.items.map((i) => i.action.label), ['Jai', 'Best', 'Kiak', 'Whole team']);
+  const data = postbacks(r);
+  const save = data.find((d) => d.startsWith('a=iok'));
+  // Save with nobody: asked again, nothing written.
+  const again = await w.tap('Jai', save);
+  assert.match(again.at(-1).text, /^Who is in it\?/);
+  assert.equal((await docsOf(w, 'meetings')).length, 0);
+  // "Whole team": every current member, by name.
+  const whole = await w.tap('Jai', data.find((d) => d.startsWith('a=ipa')));
+  assert.match(flat(whole), /Ready ✓/);
+  assert.match(flat(whole), /Jai, Best, Kiak/);
+  assert.equal(whole.length, 1, 'day and time were given: nothing left to ask');
+  const saved = await w.tap('Jai', save);
+  assert.match(saved[0].altText, /^Meeting saved: Pricing · Wed 18 Nov · 19:00/);
+  assert.equal((await docsOf(w, 'meetings'))[0].attendees, 'Jai, Best, Kiak');
+  assert.equal(w.provider.calls.length, 1, 'no AI for the buttons');
+  assert.equal(w.client.pushes.length, 0, 'and no push');
+});
+
+test('add_item meeting: nobody named at all, or everyone unticked, is asked too; the Whole team button is role- and chat-checked', async () => {
+  const w = await makeWorld();
+  w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Launch', people: [], date_text: '18 Nov', time_text: '7 pm' }) });
+  const r = await w.say('Jai', 'plan a meeting about launch on 18 Nov at 7 pm');
+  assert.match(r.at(-1).text, /^Who is in it\?/);
+  const data = postbacks(r);
+  const whole = data.find((d) => d.startsWith('a=ipa'));
+  // Another chat, and a role that can't add meetings: refused, the draft is unchanged.
+  assert.match(flat(await w.tap('Jai', whole)), /already saved or cancelled/, 'not from the 1:1 chat');
+  await w.setRole('Kiak', 'tutor');
+  assert.match(flat(await w.tap('Kiak', whole, undefined, 'group')), /Your role can't add meetings/);
+  const id = new URLSearchParams(whole).get('k');
+  assert.deepEqual((await w.db.kvGet('item:' + id)).people, []);
+  // Pick one person, untick them again, then Save: asked, not saved.
+  await w.tap('Jai', data.find((d) => d.startsWith('a=ips') && d.includes('n=Best')), undefined, 'group');
+  const none = await w.tap('Jai', data.find((d) => d.startsWith('a=ips') && d.includes('n=Best')), undefined, 'group');
+  assert.match(none.at(-1).text, /^Nobody yet \(tap to add\)/);
+  assert.doesNotMatch(flat(none), /Now: -/);
+  const asked = await w.tap('Jai', data.find((d) => d.startsWith('a=iok')), undefined, 'group');
+  assert.match(asked.at(-1).text, /^Who is in it\?/);
+  assert.equal((await docsOf(w, 'meetings')).length, 0);
+  // A class's picker has no "Whole team"; a decision can still be saved with nobody named.
+  w.provider.next({ intent: 'add_item', item: item({ kind: 'decision', title: 'Max 12 students', state: 'agreed' }) });
+  const dec = await w.dm('Jai', 'we decided max 12 students per group');
+  assert.match(flat(dec), /Ready ✓/);
+  assert.doesNotMatch(flat(await w.tap('Jai', postbacks(dec).find((d) => d.startsWith('a=ipp')))), /Whole team/);
+  assert.equal(w.provider.calls.length, 2);
+  assert.equal(w.client.pushes.length, 0);
+});
+
+test('a planned meeting with no attendees (as the board may save it): in nobody\'s 08:00 DM or "today", still in "meetings" and the Monday post', async () => {
+  const w = await makeWorld();
+  await plan(w, 'bd1', { title: 'No people sync', attendees: '' });
+  await w.scheduler.tick({ now: new Date('2026-11-16T01:30:00Z'), force: 'morning' });
+  assert.equal(w.client.pushes.length, 0, 'no push for anyone');
+  for (const who of ['Jai', 'Best', 'Kiak']) {
+    assert.doesNotMatch(flat(await w.dm(who, 'today')), /No people sync/);
+    assert.doesNotMatch(flat(await w.dm(who, 'my meetings')), /No people sync/);
+  }
+  const all = await w.dm('Jai', 'meetings');
+  assert.match(flat(all), /No people sync/);
+  assert.match(flat(all), /Nobody picked yet/);
+  await w.scheduler.tick({ now: new Date('2026-11-16T02:30:00Z'), force: 'monday' });
+  assert.match(flat(w.client.pushes.find((p) => p.to === 'Cteam')), /Mon 16 Nov · 19:00 · No people sync · nobody picked yet/);
+  // With a name it is that person's again (control).
+  await plan(w, 'bd1', { title: 'No people sync', attendees: 'Jai' });
+  w.client.pushes.length = 0;
+  await w.scheduler.tick({ now: new Date('2026-11-16T01:40:00Z'), force: 'morning' });
+  assert.deepEqual(w.client.pushes.map((p) => p.to), ['Ujai']);
 });

@@ -336,3 +336,53 @@ test('setup code: only the right code unlocks the admin link; 5 wrong tries a da
   w.client.groupMembers = new Map([['Cteam', new Set(['Ujai', 'Upure'])]]);
   assert.match(flat(await w.tap('Upure', `a=lk&n=${encodeURIComponent('100%Pure')}`)), /Linked\. Hi 100%Pure/);
 });
+
+// ---- Addressed to the bot = a real mention or a typed "@Delta"; a bare "Delta …" is chat ----
+test('group: text that merely starts with the word "Delta" is ordinary chat: no AI, no reply, nothing armed', async () => {
+  const { stripMentions, typedMention } = await import('../src/bot.js');
+  const w = await makeWorld();
+  for (const text of ['Delta is a nice name', 'delta edu LITE price is too low I think', 'Delta-Edu flyer looks great', 'DELTA: lunch?', 'Delta', 'Delta team', 'Delta meeting', 'Delta help', 'Deltas are greek letters', 'the Delta logo is nice']) {
+    await w.say('Jai', text, false);
+    assert.equal(w.client.replies.length, 0, `no reply to "${text}"`);
+  }
+  assert.equal(w.provider.calls.length, 0, 'no AI call');
+  assert.equal(await w.db.kvGet('await:Ujai', null), null, '"Delta meeting" did not start the notes flow');
+  assert.equal((await w.db.all('Log')).filter((r) => String(r.action).startsWith('ai:')).length, 0, 'nothing logged as an AI message');
+
+  // Typed "@Delta …" without picking the mention (what the group buttons send) still works.
+  const team = await w.say('Jai', '@Delta team', false);
+  assert.match(team[0].altText, /Team tasks/);
+  assert.equal(w.provider.calls.length, 0, 'a command: no AI');
+  w.provider.next({ intent: 'other', answer: 'hi' });
+  await w.say('Jai', '@delta hello there', false);
+  assert.equal(w.provider.calls.length, 1);
+  assert.match(w.provider.calls[0].text, /MESSAGE:\nhello there$/);
+  w.provider.next({ intent: 'other', answer: 'hi' });
+  await w.say('Jai', '@Delta, are you there', false);
+  assert.match(w.provider.calls[1].text, /MESSAGE:\n, are you there$/);
+  await w.say('Jai', '@Deltas are greek letters', false);
+  assert.equal(w.provider.calls.length, 2, '"@Deltas" is not the bot');
+
+  // A real mention followed by the brand name keeps the word "Delta".
+  w.provider.next({ intent: 'other', answer: 'hi' });
+  await w.say('Jai', 'Delta Edu LITE price?');
+  assert.match(w.provider.calls[2].text, /MESSAGE:\nDelta Edu LITE price\?$/);
+  assert.equal(stripMentions('@Delta Delta Edu LITE price?', [{ index: 0, length: 6, isSelf: true }], 'Delta'), 'Delta Edu LITE price?');
+  assert.equal(stripMentions('@δelta Edu. bot Delta team', [{ index: 0, length: 15, isSelf: true }], 'Delta'), 'Delta team', 'a longer display name');
+  assert.equal(stripMentions('@Delta team', [], 'Delta'), 'team');
+  assert.equal(stripMentions('Delta team', [], 'Delta'), 'Delta team');
+  assert.ok(typedMention('Delta').test('  @delta ช่วยด้วย') && typedMention('Delta').test('@Deltaช่วยด้วย'));
+  assert.ok(!typedMention('Delta').test('Delta team') && !typedMention('Delta').test('hi @Delta'));
+  assert.ok(typedMention('D.Bot').test('@D.Bot hi') && !typedMention('D.Bot').test('@DxBot hi'), 'the name is not read as a pattern');
+});
+
+test('group: a bare "Delta …" gets no "we haven\'t met" or "no team group" reply either', async () => {
+  const w = await makeWorld();
+  w.uid.Stranger = 'Ustranger';
+  await w.say('Stranger', 'Delta is a nice name', false);
+  assert.equal(w.client.replies.length, 0, 'someone not linked, in the team group');
+  const fresh = await makeWorld({ link: false });
+  await fresh.say('Jai', 'Delta is a nice name', false);
+  assert.equal(fresh.client.replies.length, 0, 'before any team group exists');
+  assert.equal(w.provider.calls.length + fresh.provider.calls.length, 0);
+});

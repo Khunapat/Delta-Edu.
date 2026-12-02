@@ -18,16 +18,18 @@ cards with buttons rather than long text.
 
 ## What it does
 
-**Team group** (the AI only runs when someone types `@Delta`)
+**Team group** (the AI only runs when someone calls `@Delta`: a real LINE mention of the
+bot, or text that starts with `@Delta`. A sentence that just starts with the word
+"Delta", like "Delta Edu flyer looks great", is normal chat: no AI, no reply.)
 
 | Type | What happens |
 | --- | --- |
-| `@Delta Kiak and Pure: Thermo I slides by Friday, Uni` | A task card with owners, due date and brand tag, with **Confirm · Due date · Who · Title · Brand · Cancel**. Nothing is saved until someone taps Confirm. Unknown names and unclear dates ("next week") are asked about; the bot never guesses an owner or a date. |
+| `@Delta Kiak and Pure: Thermo I slides by Friday, Uni` | A task card with owners, due date and brand tag, with **Confirm · Due date · Who · Title · Brand · Cancel**. Nothing is saved until someone taps Confirm. Unknown names and unclear dates ("next week") are asked about; the bot never guesses an owner or a date, and a name or day the AI adds that you didn't type is dropped. |
 | `@Delta make a meeting for me, Jai and Kiak from 10 Dec to 11 Dec at 9 pm` | Just type it: a **meeting, class, decision, milestone or note** comes back as a card with **Save · Date · Time · People · Cancel**; Save puts it on the board (see **Type it, Delta does it**). |
 | `@Delta mark Pure's flyer done` · `@Delta give the flyer to Kiak` | Updates any open task. Your own: at once. Someone else's: only its creator or a partner, and first a **Yes / Cancel** card. Handing a task over always asks first. |
-| `@Delta why is Pure blocked?` · `@Delta what did Best do today?` | A real answer from the **activity log**: who did it, when, on the board or in LINE, and the reason if one was recorded (if not, Delta says so). |
+| `@Delta why is Pure blocked?` · `@Delta what did Best do today?` | A real answer from the **activity log**: who did it, when, on the board or in LINE, and the reason if one was recorded (if not, Delta says so). When the AI gives no answer, Delta answers from the log and the task list itself. |
 | `@Delta activity` | The last 10 changes: who · what · when · where. No AI. Also `history`, `log`, `recent`, `updates`, `what happened`, `what's new`. |
-| `@Delta meetings` | Planned meetings in the next 14 days (`my meetings`: only yours). No AI. |
+| `@Delta meetings` | Planned meetings in the next 14 days (`my meetings`: only the ones you are listed in). No AI. |
 | (reply to a photo) `@Delta what does this say?` | Delta looks at the photo you replied to (up to 4 MB, same AI call) and answers, marked *(from the photo, not team data)*. |
 | `@Delta team` | Done / doing / overdue / blocked tiles, who is on what, and the risk list. No AI. |
 | `@Delta classes` | The team's classes for the next 7 days (from the board). No AI. |
@@ -81,8 +83,15 @@ or in the 18:00 round-up) or the **🚧 blocked line** asking who can help.
 - Overdue: DM first. After 2 days, one gentle `@tag` in the group, once per task.
 - Monday 09:00 plan: due this week, milestones, **this week's classes and planned
   meetings**, feedback form line; Friday 17:00 done / late / blocked; 18:00 ✓ round-up.
-- A meeting planned in LINE sends **no push of its own**: people see it in
-  `meetings`, `today`, the 08:00 DM on the day and the Monday post.
+- Planning or saving a meeting sends **no push**. The cost comes on the meeting's day:
+  each attendee gets the 08:00 DM even with nothing else that day, so **at most one
+  DM (1 push) per attendee per meeting**. Someone who gets a digest anyway has the
+  meeting added to it (no second push), nothing is sent past 90% of the push budget,
+  and a meeting of several days counts on its first day only (later days are listed
+  when you get a DM anyway). That DM is your one push for the day: a task given
+  later that day is in tomorrow's DM.
+- A meeting with **nobody picked** is in nobody's 08:00 DM, `today` or `my meetings`.
+  It still shows in `meetings`, the Monday post and on the board ("nobody picked yet").
 
 **Saving AI quota**: commands and buttons never call the AI (classes, decisions,
 pay, my tasks, team, today…). In the group the AI runs only on `@Delta`. Gemini
@@ -107,8 +116,24 @@ then taps their name. A stranger who finds the new bot can't take the admin spot
 can link (LINE is asked each time). Linking is a tap on your own name: the bot
 shows the unlinked team names only to people in the team group (before the group
 exists: only the admin's name, and only after the setup code), and tapping or typing `I am …` goes through the
-same checks. Each nickname links to one LINE account. Phone numbers and emails never appear in the group and are
-never sent to the AI.
+same checks. Each nickname links to one LINE account.
+
+**Phone numbers and emails** never appear in the group and are never sent to the AI.
+This is done in two places only, so no message can skip it (`src/privacy.js`):
+
+- every AI call: all text is masked (`[phone]`, `[email]`) right before it is sent
+  (`Ai.extract`). When your message had one, Delta says so once in its reply. What
+  the AI writes back then has the mask too ("Call the printer [phone]"): type the
+  real thing with the **Title** button or on the board if the task needs it.
+- every message to the group (replies and pushes): masked in the text people read
+  (cards, alt text, button labels, the text a button posts); links, button data and
+  @mentions are left alone. Texts are never cut through the middle of a number.
+- **Not masked**: 1:1 chats, the Sheet and the board keep what was typed.
+- **Can't be masked**: a voice note or a photo (meeting notes, a photo you reply to)
+  goes to the AI as it is. Don't record or photograph contact details. The AI is told
+  to leave them out, and what it returns is still masked in the group.
+- The pattern knows emails, Thai phone formats and `+country` numbers (any run of
+  9 to 10 digits counts). It does not know LINE ids or numbers spelled in words.
 
 ## Roles (who sees what)
 
@@ -119,7 +144,8 @@ server (`src/roles.js`), never just hidden in the page.
   and the roles. The people in `TEAM_SEED` are partners (Jai, Best, Kiak, Pure), all
   at the same level. Can't be changed or deleted.
 - **Tutor** (blue, the default for new people): Dashboard, Brands and Team to look at,
-  Tasks, Classes and Timeline to edit, Meetings to read; no Finance, Decisions, Notes
+  Tasks, Classes and Timeline to edit, Meetings to read (so no meeting notes from
+  LINE, and never the decisions written in a meeting); no Finance, Decisions, Notes
   or Feedback (and so no pay ladder or budget). Partners can change its pages, name
   and colour, but not delete it.
 - **More roles**: partners add them on the board's Team page (name, colour, and for
@@ -139,8 +165,17 @@ Timeline, `classes`, `finance` + `settings/budget` + `settings/pay` → Finance,
   roles. The last partner can't be demoted or removed, and you can't remove yourself.
 - In LINE: `pay` needs Finance, `decisions` needs Decisions, `classes` needs Classes,
   `team` (everyone's tasks) needs Tasks; adding or changing tasks needs Tasks *edit*.
-  Saved meeting notes add decisions only when the saver may edit Decisions. The AI
-  only uses what the asker's role may see. In the group everyone reads the answer, so
+  The meeting-notes flow (`meeting`, sending notes, **Save / Cancel** on the card)
+  needs Meetings *edit*, like the board; saved notes add decision documents only when
+  the saver may edit Decisions.
+- **Decision text follows Decisions view, everywhere**: a meeting keeps its decisions
+  in a `decisions` field, and a member without Decisions view never gets it: not in
+  the board data, not in the answer to a save, not in what the AI is told (in the
+  group: the least access), and not on the LINE meeting card shown to them (it says
+  "2 decided lines kept for the partners"). When such a member edits a meeting, the
+  stored decisions stay as they are. Words about a decision typed into a meeting's
+  notes or summary can't be told apart and stay visible.
+- The AI only uses what the asker's role may see. In the group everyone reads the answer, so
   the AI, the `team` / `decisions` / `classes` cards and the Monday post (feedback line)
   use what **everyone on the team list** may see, linked or not yet (the least access).
   When LINE counts more people in the group than are linked (someone not on the list,
@@ -167,8 +202,9 @@ things that are not tasks, and change tasks, so there is little clicking:
 
 Rules (the AI only suggests, like for tasks):
 
-- **People** must be on the team list (nickname or alias; "me" is the sender). Other
-  names are listed back and left out. A class has exactly one tutor.
+- **People** must be on the team list (nickname or alias; "me" is the sender) **and
+  in your message**: a name the AI adds that you didn't type is dropped. Other names
+  you typed are listed back and left out. A class has exactly one tutor.
 - **Days** are read by the bot's own parser (`src/dates.js`), also ranges
   ("from 10 Dec to 11 Dec", "10-11 Dec", "from 10 of December to 11 of December").
   When the AI copied no day words, a day in the message counts only where it clearly
@@ -176,14 +212,25 @@ Rules (the AI only suggests, like for tasks):
   ("the Monday post"); tasks follow the same rule. A day that has passed ("last
   Friday", "yesterday") is left empty and said; a last day before the first is left
   out and said. The AI's own date is used only for words the parser can't read at all.
+  The day, last-day, time and due words the AI says it copied count only when they
+  really are in your message (case, spaces and punctuation aside; Thai too); else
+  they are ignored and Delta reads the message itself or asks.
+- **A day that just passed is asked, never moved to next year**: "on 1 Dec" typed on
+  2 Dec gets "1 Dec has passed. Do you mean 1 Dec 2027?" (**Yes** / pick a date), for
+  meetings, classes, milestones, tasks and postponing (with or without the AI). A
+  written year is taken as written. A day that is nearer ahead than behind ("10 Jan"
+  typed in December) is the coming one, and the card shows the year.
 - **Times** too (`parseTime`: "9 pm", "21:00", "9.30 pm", "noon", "3 ทุ่ม", "บ่าย 2",
   "9-11 pm", "10 am-2 pm"; also "9 tonight", "8 in the evening"). A bare "at 9" is
   asked: **9 am / 9 pm / Pick time / No time yet**; am or pm is never taken from the
   AI. The AI's time is used only for a clock time written in words ("nine pm").
 - **Missing things are asked, not guessed**: the day (date picker), a class's tutor
-  and brand, and once "What time?" (**Pick time / No time yet**).
+  and brand, a meeting's people, and once "What time?" (**Pick time / No time yet**).
 - **Who is in a meeting**: only the people named. If you ask for "a meeting with Best"
-  and are not on it yourself, Delta says so (tap **People**).
+  and are not on it yourself, Delta says so (tap **People**). With nobody on the list
+  Delta asks "Who is in it?" before it saves: tap names, or **Whole team** (everyone
+  on the team list now, written out by name; someone who joins later is not added).
+  "Nobody picked" is never read as "everyone".
 - **Adding only**: moving or cancelling a meeting, class, decision, milestone or note
   that already exists is done on the board. Delta says so, and warns when a planned
   meeting with the same name already exists.
@@ -204,6 +251,8 @@ so a tap by anyone else leaves it open. When it isn't clear which task you mean,
 get buttons to pick: the tasks the AI listed as possible, else the named teammate's
 ("mark Pure's task done" → Pure's tasks), else your own. Words our parser calls
 unclear ("next week") are never given a day on the card: Delta asks after Yes.
+A task only moves to a day that is in your message; when the AI names a day you
+didn't type, Delta asks "to which day?" instead.
 
 ## Activity: who did what, when
 
@@ -218,8 +267,12 @@ gave it, or just as "a note"). Three ways to read it:
 - Ask: "why is Pure blocked?", "who moved the SAT plan?". The AI gets the last 40
   visible lines and must answer from them (who, when, board or LINE, the reason if
   recorded; no reason recorded = it says so and suggests asking that person). If
-  the AI gives no answer, Delta shows the matching lines of the log itself (**What
-  the history says**), never the Team card.
+  the AI gives no answer to a why / who / when / what-happened message (whatever it
+  took the message for), Delta answers without it: the log lines about the task or
+  person you named (**What the history says**) plus how that task stands now; with no
+  log line, what the task shows now; and when nothing matches, it says so. Titles
+  and people are matched as whole words, never days ("SAT" is not "Sat 21 Nov").
+  Never the Team card, and a real ask (a task, a note) is never taken over.
 - The board: `GET /api/board/activity` feeds the Dashboard's **Recent activity**.
 
 Each line belongs to a page (tasks, meetings, decisions, classes, timeline, team,
@@ -380,20 +433,26 @@ count up only on the first page of a visit). Pages:
   and dialogs fit the screen with Save / Close in reach.
 - **Meetings**: **Upcoming** lists planned meetings (`status: planned`: day or day
   range, time, attendees), whether planned in LINE or on the board; they also show on
-  the calendar. Below it, the meetings that were held, with their notes:
+  the calendar. A planned meeting with nobody picked is in nobody's 08:00 LINE
+  message or `my meetings` (it is not "everyone"): tick the people who are in it.
+  Below it, the meetings that were held, with their notes:
   each meeting shows its **Decisions** (recorded ones, plus lines not yet
   recorded with **Record decision**), its **Tasks** (tasks whose `meeting` is this
   meeting: status, owners, due; click opens the task) and **Action items not yet
   tasks** with **Make task** (title without the leading `Name:` when that name is on
   the team, or always on a meeting saved from LINE, whose lines are `owners: title`;
   owner when that name is on the team; due from a `(YYYY-MM-DD)` in the line) and
-  **+ Add task from this meeting**. A task made from an action line keeps that line
+  **+ Add task from this meeting**. **Make task** gives the task an id worked out from
+  the meeting and the line and saves it with `create`, so two people (or the board and
+  a task card confirmed in LINE) make **one** task: the second gets "Someone already
+  made this a task". A task made from an action line keeps that line
   (task field `action`, in the Sheet's `extra` column), so the line counts as done even
   after the title is changed on the LINE card or in the dialog; otherwise a task covers
   one line with the same title (and owners). A decision line counts as recorded when
   `decisions/<meeting id>-<n>` exists (any title, also from bot builds without the
   `meeting` field) or a linked decision has its title; it is never recorded twice.
-  The list shows "3 tasks · 1 done" and "2 decisions" per meeting.
+  The list shows "3 tasks · 1 done" and "2 decisions" per meeting. Without Decisions
+  view a meeting shows no decisions at all (see Roles).
   The task and decision dialogs have a **From meeting** pick; linked tasks and
   decisions show a 📝 chip that opens the meeting.
 - **Decisions** (open / agreed / dropped; `meeting` = the meeting it came from),
@@ -415,7 +474,9 @@ always needs the LINE sign-in below.
 - Sign-in is LINE (a LIFF app; outside LINE it opens LINE's login page). Linked
   members go straight in; someone in the team group who hasn't linked yet taps
   their name once (same rules as in the chat), which also links them for the
-  bot's messages. The session is a signed cookie. The board gets a read-only
+  bot's messages. The session is a signed cookie that holds a keyed hash and an
+  expiry, never the LINE user id; unlinking or re-linking someone ends their old
+  session. The board gets a read-only
   member list (`members/m-<nick>`: nickname, aliases, label, role, LINE name and picture,
   linked) and never sees LINE user ids, phone numbers or emails. What else it gets
   depends on the role (see Roles).
@@ -431,6 +492,10 @@ always needs the LINE sign-in below.
 4. Copy the **Channel ID** and the **LIFF ID**, re-run `setup.sh` and paste them.
    The menu bar's last button becomes **Board**.
 
+Writes are `POST /api/board/write` with `op`: `set`, `update`, `delete`, or `create`
+(saves only when the document isn't there yet; otherwise `409 { "error": "exists" }`).
+The check and the write run under a lock in the one running instance.
+
 `board/index.html` is a single file (no build step). `src/board/routes.js` puts
 `board/client.js` (the `db`/`user` runtime backed by `/api/board/*`) before the
 page's script and the wordmark (`brand/delta-logo.svg`) in the sidebar.
@@ -443,6 +508,9 @@ or in one go: `meeting notes: …`. One AI call returns a **meeting card**
 (summary, ✓ decisions, → action items, ? open questions; always in English) with
 **Save to board / Cancel**. Action items come as the usual task cards. Saving puts
 the meeting on the board's Meetings page and its decisions on the Decisions page.
+It needs Meetings *edit* (a default Tutor is told so at `meeting`, when notes
+arrive and at Save; no AI call is spent). The Save / Cancel buttons work only in the
+chat where the card is.
 Everything stays linked so a meeting flows down to its work: the action-item tasks
 you confirm keep the meeting's id (Tasks column `meeting`), and the decisions it
 saves keep it too (`decisions/<id>.meeting`). Tasks point at the meeting, not the
@@ -450,6 +518,13 @@ other way; if the meeting card is cancelled the tasks keep the id and the board
 just doesn't show a link. A role that can't open Meetings still sees those tasks.
 Photos and voice notes are only read after `meeting`, and only from the person
 who asked. Voice notes are converted with ffmpeg (in the Docker image).
+In the group, after `@Delta meeting`, only the person who asked can send the notes
+within 30 minutes: a photo, a voice note, `@Delta <notes>`, or text starting with
+`meeting notes:`. Any other text without `@Delta` stays chat, and the first notes
+received end the wait.
+For typed notes, a due day or meeting day the AI gives counts only when the notes
+have those words. An action item confirmed in LINE and the same line made a task on
+the board are one task (same id); LINE then says "Already a task on the board".
 
 `meeting` (one word) is this notes flow for a meeting that **happened**. A meeting
 that is **coming** is typed as a sentence ("meeting with Kiak on Friday at 7 pm",
@@ -482,7 +557,8 @@ time and attendees), upcoming **Classes** and the feedback summary (`src/knowled
 when the asker's role may see that page (in the group: everyone on the team list's). **This
 repo is public**: private facts (equity, the pay ladder, prices not agreed yet,
 open partner decisions, the roadmap) go on the board's Notes page, never in this
-repo. Contacts are never sent; phone numbers and emails are masked.
+repo. Contacts are never sent; phone numbers and emails are masked in every AI call
+(see **Team only**).
 
 ## Brand files
 
@@ -516,24 +592,30 @@ npm run preview   # cards.html: every card (real code, sample data) as LINE lays
 
 Without `SHEET_ID` the bot uses an in-memory sheet (data is lost on restart).
 
+Windows: `.gitattributes` keeps text files LF in every checkout. A clone made before
+it should be cloned again (or, after committing local work, `git rm --cached -r .`
+then `git reset --hard`). The `setup.sh` tests need bash (Git Bash); without it they
+are skipped, and the test name says so.
+
 ## Code map
 
 - `src/bot.js`: group and 1:1 handling, drafts, buttons, task updates, classes / decisions / pay commands, things added by typing (`startItem` … `saveItem`), confirm cards for other people's tasks, the quoted photo
 - `src/activity.js`: Log rows → "who did what" lines, filtered by role (card, AI context, board feed)
-- `src/meetings.js`: planned meetings (pure helpers for the card, the reminders and the AI)
+- `src/meetings.js`: planned meetings (pure helpers for the card, the reminders and the AI); the id of a task made from a meeting's action line
+- `src/privacy.js`: phone numbers and emails masked at the two exits (every AI call, every group message)
 - `src/classes.js`: classes, decisions and the progressive pay ladder (pure helpers)
 - `src/scheduler.js`: daily digest, overdue tag, weekly posts, evening round-up
 - `src/flex.js`: cards in the δelta Edu. style; `scripts/cards/`: sample cards + a LINE-like preview
-- `src/dates.js`: English and Thai dates ("next fri", "20 Nov", "ศุกร์หน้า"), date ranges and clock times ("9 pm", "3 ทุ่ม"); ambiguous ones become questions; "SAT" is never Saturday
+- `src/dates.js`: English and Thai dates ("next fri", "20 Nov", "ศุกร์หน้า"), date ranges and clock times ("9 pm", "3 ทุ่ม"); ambiguous ones and days that just passed become questions; `saidIn` checks that words the AI "copied" are in the message; "SAT" is never Saturday
 - `src/rules.js`: commands and update phrases that need no AI
 - `src/ai/`: Gemini / Claude providers, model fallback, usage counter, prompts + JSON schemas (`brain.js`, `meeting.js`)
 - `src/knowledge.js`, `knowledge/delta-edu.md`: what the AI knows for questions
 - `src/research.js`: Google Form responses → the board's Feedback page
 - `src/sheets.js`, `src/team.js`: the Sheet as a database; members (roles, LINE profile, team changes), tasks, brand tags
 - `src/roles.js`: roles and page access (partner, tutor, custom), document → page map
-- `src/line.js`: replies, counted pushes, @mentions
+- `src/line.js`: replies, counted pushes, @mentions; group messages are masked here
 - `src/richmenu.js`, `scripts/rich-menu.js`, `scripts/rich-menu/`: the 1:1 menu bar
-- `src/board/`: `store.js` (documents ↔ Sheet, filtered by role), `auth.js` (LINE Login, cookie, LINE name/picture), `routes.js` (incl. the Team API and `GET /api/board/activity`); `board/`: the page and `client.js` (`use('user')`: `me()`, `can(page, level)`, `team(op)`, `activity()`)
+- `src/board/`: `store.js` (documents ↔ Sheet, filtered by role; `create`), `auth.js` (LINE Login, cookie without the LINE id, LINE name/picture), `routes.js` (incl. the Team API and `GET /api/board/activity`); `board/`: the page and `client.js` (`use('user')`: `me()`, `can(page, level)`, `team(op)`, `activity()`)
 - `src/app.js`: HTTP routes (`/webhook`, `/health`, `/cron/tick`); `src/index.js` wires it all up
 - `scripts/setup.sh`: deploy (with the Norse guard)
 

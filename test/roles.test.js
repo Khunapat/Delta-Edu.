@@ -1,6 +1,9 @@
 // Roles (like Discord): partners see and change everything and manage the team; tutors
 // (the default for new people) get tasks, classes, timeline and a read-only view of meetings
 // and the team, but never money, notes, decisions or feedback. Checked on the server.
+// One rule for decision text: without Decisions view a member never gets a meeting's
+// "decisions" lines (snapshot, write answers, AI knowledge, LINE meeting cards), and the
+// meeting-notes flow in LINE needs Meetings edit, like the board.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, serveBoard, flat, postbacks } from './helpers.js';
@@ -22,7 +25,7 @@ async function rolesWorld() {
   await put('tasks/t1', { title: 'Thermo I slides', owner: 'Kiak' });
   await put('milestones/m1', { title: 'Launch', date: '2026-12-01' });
   await put('classes/c1', { date: '2026-11-18', time: '18:00', course: 'Thermodynamics I', brand: 'Uni', tutor: 'Kiak', students: 6 });
-  await put('meetings/mt1', { title: 'Kick-off', date: '2026-11-15', notes: 'Talked about the launch' });
+  await put('meetings/mt1', { title: 'Kick-off', date: '2026-11-15', notes: 'Talked about the launch', decisions: 'Refund 80 percent before class two\nRaise the LITE price in March' });
   await put('finance/f1', { type: 'expense', amount: 1111, note: 'Ads boost' });
   await put('settings/budget', { monthly: 2222 });
   await put('settings/pay', { bands: [{ upTo: 10, share: 0.5 }] });
@@ -337,15 +340,96 @@ test('bot: a tutor can\'t use "pay" or "decisions"; classes still work; partners
   assert.equal(w.provider.calls.length, 0, 'no AI for commands');
 });
 
-test('bot: a tutor\'s meeting is saved without adding decisions', async () => {
+// Changed with the fix: this test used to expect a view-only tutor to save minutes from LINE.
+test('bot: a tutor (Meetings view only) can\'t use the meeting-notes flow: refused at "meeting", when notes arrive, and at Save / Cancel', async () => {
   const w = await rolesWorld();
-  w.provider.next({ is_meeting: true, title: 'Tutor sync', date_text: '', attendees: ['Kiak'], summary: 'Synced.', decisions: ['Use the new worksheet'], action_items: [], open_questions: [] });
-  const r = await w.dm('Kiak', 'meeting notes: we agreed to use the new worksheet');
-  const saved = await w.tap('Kiak', postbacks(r).find((d) => d.startsWith('a=mok')));
+  const NO = /Your role can't add meeting notes/;
+  // 1. The command: refused, nothing is awaited.
+  assert.match(flat(await w.dm('Kiak', 'meeting')), NO);
+  assert.equal(await w.db.kvGet('await:Ukiak', null), null);
+  assert.match(flat(await w.dm('Kiak', 'new meeting')), NO);
+  assert.doesNotMatch(flat(await w.dm('Kiak', 'new meeting')), /Send notes/);
+  // 2. Notes arriving: no AI call, no download.
+  assert.match(flat(await w.dm('Kiak', 'meeting notes: we agreed to use the new worksheet')), NO);
+  assert.match(flat(await w.say('Kiak', 'meeting notes: we agreed to use the new worksheet')), NO);
+  await w.bot.handle({ type: 'message', replyToken: 'r', source: { type: 'user', userId: 'Ukiak' }, message: { type: 'image', id: 'p1' } });
+  assert.doesNotMatch(flat(w.client.lastReply()), /type "meeting" first/, 'the notes flow is not offered');
+  assert.equal(w.provider.calls.length, 0, 'no AI call spent on notes that can\'t be saved');
+  assert.equal(w.client.contentCalls || 0, 0, 'nothing downloaded');
+
+  // 3. A partner's card in the group: the tutor can neither cancel nor save it, from the group or from 1:1.
+  w.provider.next({ is_meeting: true, title: 'Partner sync', date_text: '', attendees: ['Jai'], summary: 'Synced.', decisions: ['Use the new worksheet'], action_items: [], open_questions: [] });
+  const card = await w.say('Jai', 'meeting notes: we agreed to use the new worksheet');
+  const save = postbacks(card).find((d) => d.startsWith('a=mok'));
+  const cancel = postbacks(card).find((d) => d.startsWith('a=mx'));
+  const id = new URLSearchParams(save).get('m');
+  assert.match(flat(await w.tap('Kiak', cancel, undefined, 'group')), NO);
+  assert.match(flat(await w.tap('Kiak', save, undefined, 'group')), NO);
+  assert.match(flat(await w.tap('Kiak', save)), /already saved or cancelled/, 'from another chat: not this card\'s chat');
+  assert.ok(await w.db.kvGet('meeting:' + id, null), 'the card is still there');
+  assert.equal((await w.store.snapshot()).docs[`meetings/${id}`], undefined, 'nothing saved by the tutor');
+  assert.match(flat(await w.tap('Best', save)), /already saved or cancelled/, 'a partner in another chat neither');
+
+  // The partner saves: the meeting and its decision are recorded.
+  const saved = await w.tap('Jai', save, undefined, 'group');
   assert.match(saved[0].altText, /^Meeting saved/);
   const docs = (await w.store.snapshot()).docs;
-  assert.ok(Object.values(docs).some((d) => d.title === 'Tutor sync'), 'meeting saved');
-  assert.ok(!Object.values(docs).some((d) => d.title === 'Use the new worksheet'), 'no decision documents');
+  assert.equal(docs[`meetings/${id}`].decisions, 'Use the new worksheet');
+  assert.equal(docs[`decisions/${id}-0`].title, 'Use the new worksheet');
+  assert.match((await w.db.all('Log')).filter((r) => r.action === 'meeting_saved').map((r) => r.who).join(), /^Jai$/);
+  assert.equal(await w.db.kvGet('meeting:' + id, null), null);
+});
+
+test('decision text follows Decisions view: stripped from a meeting in the snapshot, the API, the write answer; never wiped by such a member', async () => {
+  const w = await rolesWorld();
+  const TEXT = /Refund 80 percent|Raise the LITE price/;
+  const kiak = await member(w, 'Kiak');
+  const jai = await member(w, 'Jai');
+  const forTutor = await w.store.snapshot(kiak);
+  const forPartner = await w.store.snapshot(jai);
+  assert.ok(forTutor.docs['meetings/mt1'], 'the meeting itself is viewable');
+  assert.ok(!('decisions' in forTutor.docs['meetings/mt1']), 'without its decisions field');
+  assert.equal(forTutor.docs['meetings/mt1'].notes, 'Talked about the launch');
+  assert.match(forPartner.docs['meetings/mt1'].decisions, TEXT);
+  assert.notEqual(forTutor.etag, forPartner.etag);
+  assert.match((await w.store.snapshot()).docs['meetings/mt1'].decisions, TEXT, 'the bot (no member) still reads it');
+
+  const s = await serveBoard(w);
+  try {
+    await s.login('Ukiak');
+    const data = await s.call('/api/board/data');
+    assert.equal(data.status, 200);
+    assert.doesNotMatch(s.raw.join('\n'), TEXT, 'never in what the server sends a tutor');
+    assert.equal((await s.call('/api/board/write', { method: 'POST', body: { op: 'update', path: 'meetings/mt1', data: { title: 'x' } } })).status, 403, 'view only');
+
+    // A custom role: Meetings edit, Decisions none. It may edit the meeting; the stored lines stay.
+    await w.store.write({ op: 'set', path: 'settings/roles', data: { roles: [...normalizeRoles(null), { id: 'scribe', name: 'Scribe', color: '#111111', pages: { dashboard: 'view', meetings: 'edit', tasks: 'edit' } }] } });
+    await w.setRole('Kiak', 'scribe');
+    const upd = await s.call('/api/board/write', { method: 'POST', body: { op: 'update', path: 'meetings/mt1', data: { title: 'Kick-off (renamed)', decisions: '' } } });
+    assert.equal(upd.status, 200);
+    assert.equal(upd.json.doc.title, 'Kick-off (renamed)');
+    assert.ok(!('decisions' in upd.json.doc), 'the answer carries no decisions');
+    assert.match((await w.store.get('meetings/mt1')).decisions, TEXT, 'update with decisions "" did not wipe them');
+    const set = await s.call('/api/board/write', { method: 'POST', body: { op: 'set', path: 'meetings/mt1', data: { title: 'Kick-off', date: '2026-11-15', notes: 'New notes' } } });
+    assert.equal(set.status, 200);
+    const stored = await w.store.get('meetings/mt1');
+    assert.match(stored.decisions, TEXT, 'a replace keeps them too');
+    assert.equal(stored.notes, 'New notes');
+    const other = await s.call('/api/board/write', { method: 'POST', body: { op: 'set', path: 'meetings/mt1', data: { title: 'Kick-off', date: '2026-11-15', decisions: 'Something made up' } } });
+    assert.equal(other.status, 200);
+    assert.match((await w.store.get('meetings/mt1')).decisions, TEXT, 'and can\'t be replaced by a member who can\'t see them');
+    // A new meeting of their own keeps what they typed (the LINE minutes flow needs that); still not sent back.
+    const mine = await s.call('/api/board/write', { method: 'POST', body: { op: 'create', path: 'meetings/mine1', data: { title: 'Tutor sync', date: '2026-11-16', decisions: 'Use the new worksheet' } } });
+    assert.equal(mine.status, 200);
+    assert.ok(!('decisions' in mine.json.doc));
+    assert.equal((await w.store.get('meetings/mine1')).decisions, 'Use the new worksheet');
+    assert.doesNotMatch(s.raw.join('\n'), TEXT);
+    // Deleting stays allowed with Meetings edit; a partner's edit changes the field as before.
+    assert.equal((await s.call('/api/board/write', { method: 'POST', body: { op: 'delete', path: 'meetings/mine1' } })).status, 200);
+    await s.login('Ujai');
+    const byPartner = await s.call('/api/board/write', { method: 'POST', body: { op: 'update', path: 'meetings/mt1', data: { decisions: 'Refund 80 percent before class two' } } });
+    assert.equal(byPartner.json.doc.decisions, 'Refund 80 percent before class two');
+  } finally { s.close(); }
 });
 
 test('AI knowledge follows the role: tutor in 1:1, least privileged member in the group', async () => {
@@ -362,16 +446,26 @@ test('AI knowledge follows the role: tutor in 1:1, least privileged member in th
   assert.doesNotMatch(tutorDm, /Secret partner plan|Refund policy|Feedback form|1111|2222/);
   assert.match(tutorDm, /Thermodynamics I \(Uni\) tutor Kiak/, 'classes are fine for tutors');
   assert.match(tutorDm, /Kick-off/, 'meetings are viewable');
+  assert.match(tutorDm, /Talked about the launch/);
+  assert.doesNotMatch(tutorDm, /Refund 80 percent|Raise the LITE price/, 'but not the decisions written in the meeting');
+  assert.match(partnerDm, /Refund 80 percent before class two/, 'a partner gets them');
   assert.match(tutorDm, /Thermo I slides/, 'tasks are viewable');
 
   // In the group even a partner's question is answered with what the tutor may see
   const group = await ask(() => w.say('Jai', 'what did we decide about refunds?'));
-  assert.doesNotMatch(group, /Secret partner plan|Refund policy|Feedback form/);
+  assert.doesNotMatch(group, /Secret partner plan|Refund policy|Feedback form|Refund 80 percent|Raise the LITE price/);
+  assert.match(group, /Kick-off/);
   assert.match(group, /Thermo I slides/);
 
   // Everyone a partner: the group gets everything again
   await w.setRole('Kiak', 'partner');
-  assert.match(await ask(() => w.say('Jai', 'what did we decide?')), /Refund policy/);
+  const all = await ask(() => w.say('Jai', 'what did we decide?'));
+  assert.match(all, /Refund policy/);
+  assert.match(all, /Refund 80 percent before class two/);
+  // buildKnowledge itself: tutor pages strip the field, no pages (the bot's own use) keep everything.
+  const docs = (await w.store.snapshot()).docs;
+  assert.doesNotMatch(buildKnowledge(docs, { today: '2026-11-16', pages: BUILT_IN[1].pages }), /Refund 80 percent/);
+  assert.match(buildKnowledge(docs, { today: '2026-11-16' }), /Refund 80 percent/);
 });
 
 test('AI: a role without the Tasks page sends no team tasks to the AI', async () => {

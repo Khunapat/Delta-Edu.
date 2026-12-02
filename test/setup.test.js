@@ -3,24 +3,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, cpSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname;
-const script = readFileSync(join(root, 'scripts/setup.sh'), 'utf8');
+// fileURLToPath, never URL.pathname: that one is "/C:/…" on Windows and percent-encoded everywhere.
+const root = fileURLToPath(new URL('..', import.meta.url));
+// Read as LF whatever the checkout: bash can't run a CRLF script.
+const script = readFileSync(join(root, 'scripts/setup.sh'), 'utf8').replace(/\r\n/g, '\n');
+const WIN = process.platform === 'win32';
+/** A path bash can open: forward slashes on Windows (Git Bash), unchanged elsewhere. */
+const sh = (p) => (WIN ? p.replace(/\\/g, '/') : p);
+
+/**
+ * Windows only: is there a bash that can run a script by its Windows path (Git Bash)? WSL's
+ * bash.exe can't open such paths, so it counts as none. Linux and macOS never skip: a missing
+ * bash must fail there.
+ */
+function bashOnWindows() {
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'bash-'));
+    writeFileSync(join(dir, 'probe.sh'), '#!/bin/bash\necho probe-ok\n');
+    return /probe-ok/.test(spawnSync('bash', [sh(join(dir, 'probe.sh'))], { encoding: 'utf8' }).stdout || '');
+  } catch { return false; }
+}
+const NO_BASH = WIN && !bashOnWindows();
+/** A test that runs setup.sh with bash; without bash on Windows it is skipped, and its name says so. */
+const bashTest = (name, fn) => (NO_BASH ? test(`${name} (skipped: no bash on this Windows machine)`, { skip: true }, fn) : test(name, fn));
 
 /** A copy of the repo bits setup.sh reads; SETUP_GUARD_ONLY makes it stop right after the guard. */
 function sandbox({ pkgName = 'delta-edu-bot', env = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'setup-'));
   mkdirSync(join(dir, 'scripts'));
-  cpSync(join(root, 'scripts/setup.sh'), join(dir, 'scripts/setup.sh'));
+  writeFileSync(join(dir, 'scripts/setup.sh'), script, { mode: 0o755 });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: pkgName }, null, 2));
   if (env) writeFileSync(join(dir, '.env'), env);
   return dir;
 }
-const run = (dir, extraEnv = {}) => spawnSync('bash', [join(dir, 'scripts/setup.sh')], {
-  encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: dir, SETUP_GUARD_ONLY: '1', ...extraEnv },
+// The guard-only runs stop before gcloud, so on Windows the real PATH (to find bash) is safe.
+const guardEnv = (dir) => (WIN ? { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: sh(dir) } : { PATH: '/usr/bin:/bin', HOME: dir });
+const run = (dir, extraEnv = {}) => spawnSync('bash', [sh(join(dir, 'scripts/setup.sh'))], {
+  encoding: 'utf8', env: { ...guardEnv(dir), SETUP_GUARD_ONLY: '1', ...extraEnv },
 });
 
 test('setup: the default service is delta-edu-bot, never norse-bot', () => {
@@ -29,13 +53,13 @@ test('setup: the default service is delta-edu-bot, never norse-bot', () => {
   assert.match(script, /setenv BOT_NAME "Delta"/);
 });
 
-test('setup: SERVICE=norse-bot is refused before gcloud is touched', () => {
+bashTest('setup: SERVICE=norse-bot is refused before gcloud is touched', () => {
   const r = run(sandbox(), { SERVICE: 'norse-bot' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /Norse bot/);
 });
 
-test('setup: refuses to run from the Norse folder or with the Norse .env', () => {
+bashTest('setup: refuses to run from the Norse folder or with the Norse .env', () => {
   let r = run(sandbox({ pkgName: 'norse-bot' }));
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /not the Delta Edu bot/);
@@ -44,7 +68,7 @@ test('setup: refuses to run from the Norse folder or with the Norse .env', () =>
   assert.match(r.stderr, /Norse settings file/);
 });
 
-test('setup: in the Delta Edu folder the guard passes', () => {
+bashTest('setup: in the Delta Edu folder the guard passes', () => {
   const r = run(sandbox({ env: 'BOT_NAME=Delta\n' }));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /guard ok: delta-edu-bot/);
@@ -55,7 +79,7 @@ function fakeGcloud(dir) {
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   writeFileSync(join(bin, 'gcloud'), `#!/bin/bash
-echo "$@" >> "${dir}/gcloud.log"
+echo "$@" >> "${sh(dir)}/gcloud.log"
 case "$*" in
   "config get-value project") echo khsquare ;;
   "config set project"*) ;;
@@ -66,11 +90,12 @@ esac
 `, { mode: 0o755 });
   return bin;
 }
-const runProject = (dir, extra = {}, input = '') => spawnSync('bash', [join(dir, 'scripts/setup.sh')], {
-  input, encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, SETUP_STOP_AFTER: 'project', ...extra },
+const runProject = (dir, extra = {}, input = '') => spawnSync('bash', [sh(join(dir, 'scripts/setup.sh'))], {
+  input, encoding: 'utf8',
+  env: { PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH}`, ...(WIN ? { SystemRoot: process.env.SystemRoot } : {}), HOME: sh(dir), SETUP_STOP_AFTER: 'project', ...extra },
 });
 
-test('setup: a project number works, the project is remembered in .env, and a no-billing project stops the run', () => {
+bashTest('setup: a project number works, the project is remembered in .env, and a no-billing project stops the run', () => {
   const dir = sandbox({ env: 'BOT_NAME=Delta\n' });
   fakeGcloud(dir);
   let r = runProject(dir);
@@ -88,10 +113,18 @@ test('setup: a project number works, the project is remembered in .env, and a no
   assert.match(r.stdout, /project ok: delta-proj/, 'the saved project wins');
 });
 
-test('setup: on the first run you can type the project number instead of yes', () => {
+bashTest('setup: on the first run you can type the project number instead of yes', () => {
   const dir = sandbox({ env: 'BOT_NAME=Delta\n' });
   fakeGcloud(dir);
   const r = runProject(dir, {}, '81596420680\n');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /project ok: delta-proj/);
+});
+
+test('repo: .gitattributes keeps text files LF in every checkout (and images binary)', () => {
+  const attrs = readFileSync(join(root, '.gitattributes'), 'utf8');
+  assert.match(attrs, /^\* text=auto eol=lf$/m);
+  assert.match(attrs, /^\*\.sh text eol=lf$/m);
+  assert.match(attrs, /^\*\.png binary$/m);
+  assert.doesNotMatch(attrs, /\.svg/, 'the logo SVG is read as text by the page and the tests');
 });

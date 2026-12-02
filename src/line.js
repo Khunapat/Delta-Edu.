@@ -10,8 +10,13 @@
 //   low        (18:00 ✓ round-up)    also stops when the month is ahead of
 //              pace (more than 90% × day/days-in-month used), so the budget
 //              lasts to the end of the month
+//
+// Privacy: this is also the one place every outgoing message passes. Anything sent to a
+// group (a reply there, or a push to a C… / R… id) has phone numbers and emails masked in its
+// visible text (src/privacy.js maskForGroup). 1:1 messages are sent as built.
 
 import { messagingApi } from '@line/bot-sdk';
+import { maskForGroup } from './privacy.js';
 
 const LINE_COUNT_TTL_MS = 10 * 60_000;
 
@@ -69,10 +74,14 @@ export class Line {
     return Math.floor(limit * 0.9 * (d / days));
   }
 
-  async reply(replyToken, messages) {
+  /**
+   * Reply (free). Masked for a group unless the caller says the chat is 1:1 (`direct: true`):
+   * forgetting the option hides too much, never too little.
+   */
+  async reply(replyToken, messages, { direct = false } = {}) {
     const list = (Array.isArray(messages) ? messages : [messages]).filter(Boolean).slice(0, 5);
     if (!replyToken || !list.length) return;
-    await this.client.replyMessage({ replyToken, messages: list });
+    await this.client.replyMessage({ replyToken, messages: direct ? list : maskForGroup(list) });
   }
 
   async recipients(to) {
@@ -115,7 +124,9 @@ export class Line {
       await this.db.log('bot', to, 'push_skipped', `${kind} ${why} ${used}/${limit}`);
       return false;
     }
-    await this.client.pushMessage({ to, messages: list });
+    // A group or room: phone numbers and emails never appear there.
+    const group = to.startsWith('C') || to.startsWith('R');
+    await this.client.pushMessage({ to, messages: group ? maskForGroup(list) : list });
     await this.db.kvUpdate(key, (n) => (Number(n) || 0) + cost, 0);
     if (this.lineCount?.month === key) this.lineCount.used += cost;
     return true;

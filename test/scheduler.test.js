@@ -113,3 +113,64 @@ test('18:00 round-up is low priority: it waits when the month is ahead of pace',
   assert.equal(r.ran[0].sent, true);
   assert.match(flat(w.client.pushes.at(-1)), /mockup/);
 });
+
+// ---- The 08:00 DM for a planned meeting: what it costs, exactly ----
+const meet = (w, id, data) => w.store.write({ op: 'set', path: `meetings/${id}`, data: { title: 'Partner sync', date: '2026-11-16', time: '19:00', attendees: 'Kiak, Best', status: 'planned', notes: '', ...data } });
+
+test('meeting DM: one push per attendee on the meeting\'s day, once, inside the digest, within the budget', async () => {
+  const w = await makeWorld();
+  await meet(w, 'a', {});
+  await w.team.createTasks([{ title: 'C due today', owners: ['Best'], due: '2026-11-16' }], 'Jai');
+  await w.scheduler.tick({ now: at('2026-11-16T01:30:00Z') });
+  assert.deepEqual(w.client.pushes.map((p) => p.to).sort(), ['Ubest', 'Ukiak'], 'the attendees only; Jai (not in it, no tasks) gets nothing');
+  const best = w.client.pushes.find((p) => p.to === 'Ubest');
+  assert.match(flat(best), /C due today/);
+  assert.match(flat(best), /Meetings today/, 'the meeting rides in the same push as the tasks: no second push');
+  assert.equal(await w.db.kvGet(w.line.monthKey()), 2, 'two pushes counted');
+  // The same slot again, and a forced morning the same day: nothing more.
+  await w.scheduler.tick({ now: at('2026-11-16T01:40:00Z') });
+  await w.scheduler.tick({ now: at('2026-11-16T01:50:00Z'), force: 'morning' });
+  assert.equal(w.client.pushes.length, 2, 'once a day');
+  // That DM is the person's one push for the day: a task given later waits for tomorrow's DM.
+  w.provider.next({ intent: 'create_tasks', tasks: [{ title: 'Flyer', owners: ['Kiak'], due_text: 'friday', due_date: '2026-11-20', stream: 'Both', priority: 'med' }] });
+  const card = await w.dm('Jai', 'new task: Kiak makes the flyer by friday');
+  await w.tap('Jai', JSON.stringify(card).match(/a=dok&d=[a-z0-9]+/)[0]);
+  assert.equal(w.client.pushes.length, 2, 'no extra push after a meeting DM');
+});
+
+test('meeting DM: skipped past 90% of the push budget, and for a role that can\'t see Meetings', async () => {
+  const w = await makeWorld();
+  await meet(w, 'a', {});
+  await w.db.kvSet(w.line.monthKey(), 270);
+  await w.scheduler.tick({ now: at('2026-11-16T01:30:00Z') });
+  assert.equal(w.client.pushes.length, 0, '270 of 300 used: a digest never uses the last 10%');
+  assert.ok((await w.db.all('Log')).some((r) => r.action === 'push_skipped' && /digest 90%/.test(r.detail)));
+
+  const v = await makeWorld();
+  await meet(v, 'a', {});
+  await v.store.write({ op: 'set', path: 'settings/roles', data: { roles: [{ id: 'partner', name: 'Partner', color: '#0B5C03', pages: Object.fromEntries(['dashboard', 'brands', 'tasks', 'classes', 'finance', 'timeline', 'decisions', 'meetings', 'notes', 'feedback', 'team'].map((p) => [p, 'edit'])) }, { id: 'tutor', name: 'Tutor', color: '#3E7CB1', pages: { tasks: 'edit' } }] } });
+  await v.setRole('Kiak', 'tutor');
+  await v.scheduler.tick({ now: at('2026-11-16T01:30:00Z') });
+  assert.deepEqual(v.client.pushes.map((p) => p.to), ['Ubest'], 'Kiak\'s role has no Meetings page');
+});
+
+test('meeting DM: a meeting of several days is a reason to push on its first day only', async () => {
+  const w = await makeWorld();
+  await meet(w, 'camp', { title: 'Tutor camp', date: '2026-11-16', end: '2026-11-19', time: '', attendees: 'Jai, Best, Kiak' });
+  await w.scheduler.tick({ now: at('2026-11-16T01:30:00Z') });
+  assert.deepEqual(w.client.pushes.map((p) => p.to).sort(), ['Ubest', 'Ujai', 'Ukiak'], 'day 1: one each');
+  for (const day of ['17', '18', '19']) {
+    w.setNow(`2026-11-${day}T01:30:00Z`);
+    await w.scheduler.tick({ now: at(`2026-11-${day}T01:30:00Z`) });
+  }
+  assert.equal(w.client.pushes.length, 3, 'days 2 to 4: no push for the meeting alone');
+  assert.equal(await w.db.kvGet(w.line.monthKey()), 3);
+  // On a later day it is still listed for someone who gets a digest anyway, and on the "today" card.
+  w.setNow('2026-11-18T01:30:00Z');
+  await w.team.createTasks([{ title: 'Due on day 3', owners: ['Best'], due: '2026-11-18' }], 'Jai');
+  await w.scheduler.tick({ now: at('2026-11-18T01:30:00Z'), force: 'morning' });
+  const best = w.client.pushes.filter((p) => p.to === 'Ubest').at(-1);
+  assert.match(flat(best), /Due on day 3/);
+  assert.match(flat(best), /Tutor camp/);
+  assert.match(flat(await w.dm('Kiak', 'today')), /Tutor camp/);
+});

@@ -28,6 +28,8 @@ export class AnthropicProvider {
     }
   }
 
+  // Not used by the bot. Every AI call goes through Ai.extract (src/ai/index.js), which masks
+  // phone numbers and emails; anything that would call this must do the same first.
   async complete({ system, messages, tools, runTool, maxIters = 6 }) {
     const history = messages.map((m) => ({ role: m.role, content: m.text }));
 

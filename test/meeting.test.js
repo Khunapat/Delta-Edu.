@@ -126,3 +126,54 @@ test('group: after "@Delta meeting", plain chat stays chat; "@Delta <notes>" is 
   assert.ok(w.provider.calls.at(-1).schema.properties.is_meeting, 'read as meeting notes');
   assert.match(r[0].altText, /Meeting summary/);
 });
+
+// ---- The armed flow in the group: what is taken without a mention after "@Delta meeting" ----
+test('group, after "@Delta meeting": only "meeting notes: …" (or a photo / voice note) from the same person is taken without a mention, once', async () => {
+  const w = await makeWorld();
+  await w.say('Jai', 'meeting');
+  const replies = w.client.replies.length;
+  // Ordinary chat that happens to start with "meeting:" / "minutes:" stays chat.
+  for (const text of ['meeting: still on for 5 pm?', 'minutes: 10 more and I am there', 'ประชุม: เลื่อนไหม', 'the meeting notes are in the drive', 'Delta lunch anyone?', 'ok see you at 5']) {
+    await w.say('Jai', text, false);
+  }
+  assert.equal(w.provider.calls.length, 0, 'no AI call for chat');
+  assert.equal(w.client.replies.length, replies, 'and no reply');
+  // Someone else typing notes, or sending a photo, while Jai is the one asked: nothing.
+  await w.say('Best', 'meeting notes: we agreed to open IGCSE Physics', false);
+  await media(w, 'Best', 'image', 'p9', 'group');
+  assert.equal(w.provider.calls.length, 0);
+
+  // The explicit form is read as the notes, and ends the wait.
+  w.provider.next({ ...AI_MEETING, action_items: [] });
+  const r = await w.say('Jai', 'meeting notes: we agreed to open IGCSE Physics in December', false);
+  assert.match(r[0].altText, /Meeting summary/);
+  assert.equal(w.provider.calls.length, 1);
+  assert.ok(w.provider.calls[0].schema.properties.is_meeting);
+  assert.match(w.provider.calls[0].text, /MEETING NOTES:\nwe agreed to open IGCSE Physics in December$/);
+  assert.equal(await w.db.kvGet('await:Ujai', null), null, 'the wait is over');
+  // After that: more "meeting notes:" without a mention, or a photo, is chat again.
+  await w.say('Jai', 'meeting notes: and one more thing', false);
+  await media(w, 'Jai', 'image', 'p1', 'group');
+  assert.equal(w.provider.calls.length, 1, 'not read a second time');
+  // And the next "@Delta <question>" is a question, not notes.
+  w.provider.next({ intent: 'other', answer: 'Two tasks.' });
+  await w.say('Jai', 'what is due this week?');
+  assert.equal(w.provider.calls.length, 2);
+  assert.ok(!w.provider.calls[1].schema.properties.is_meeting, 'the chat reader, not the meeting reader');
+});
+
+test('group: "meeting notes: …" without a mention is chat when nobody was asked, in another chat, or after 30 minutes', async () => {
+  const w = await makeWorld();
+  await w.say('Jai', 'meeting notes: we agreed to open IGCSE Physics', false);
+  assert.equal(w.provider.calls.length, 0, 'not armed');
+  await w.dm('Jai', 'meeting'); // armed in the 1:1 chat, not in the group
+  await w.say('Jai', 'meeting notes: we agreed to open IGCSE Physics', false);
+  assert.equal(w.provider.calls.length, 0, 'armed elsewhere');
+  await w.say('Jai', 'meeting');
+  const a = await w.db.kvGet('await:Ujai');
+  await w.db.kvSet('await:Ujai', { ...a, at: a.at - 31 * 60_000 });
+  await w.say('Jai', 'meeting notes: we agreed to open IGCSE Physics', false);
+  await media(w, 'Jai', 'audio', 'v1', 'group');
+  assert.equal(w.provider.calls.length, 0, 'the 30 minutes are over');
+  assert.equal(w.client.replies.filter((x) => /Meeting summary/.test(flat(x))).length, 0);
+});

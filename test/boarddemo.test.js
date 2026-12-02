@@ -4,10 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { preparePage } from '../src/board/routes.js';
 
-const PAGE = readFileSync(new URL('../board/index.html', import.meta.url), 'utf8');
-const CLIENT = readFileSync(new URL('../board/client.js', import.meta.url), 'utf8');
+// LF whatever the checkout: a Windows clone may hold these files with CRLF line ends.
+const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+const PAGE = read('../board/index.html');
+const CLIENT = read('../board/client.js');
 const SCRIPT = PAGE.slice(PAGE.indexOf('\n<script>\n'));
 const CSS = PAGE.slice(PAGE.indexOf('<style>'), PAGE.indexOf('</style>'));
 
@@ -87,7 +90,7 @@ test('demo mode in client.js: decided by ?demo=1 alone, before any request; the 
 
 test('board page: demo ribbon, and the page itself never calls the server in demo mode', () => {
   assert.match(PAGE, /<div class="demo-ribbon hidden" id="demo-ribbon" role="note">Demo · sample data · nothing is saved<\/div>/);
-  assert.match(CSS, /\.demo-ribbon\{position:fixed;[^}]*pointer-events:none/);
+  assert.equal(PAGE.split('id="demo-ribbon"').length - 1, 1, 'one ribbon');
   assert.match(SCRIPT, /const DEMO = !!\(window\.claude && window\.claude\.demo\);/);
   assert.match(SCRIPT, /if \(DEMO\)\{ \$\("demo-ribbon"\)\.classList\.remove\("hidden"\); document\.body\.classList\.add\("demo-on"\); \}/);
   // one fetch in the page, behind the demo check
@@ -216,8 +219,10 @@ test('board timeline on a phone: Earlier / Later go grey and off at the ends, an
 test('board toast on a phone: never on the Select-tasks bar (demo or not), and never takes a tap', () => {
   assert.match(CSS, /\n\.toast\{position:fixed;bottom:18px;[^}]*pointer-events:none\}/);
   const rule = 'body.bulk-on .toast,body:has(#overlay) .toast{bottom:auto;top:calc(10px + env(safe-area-inset-top, 0px))}';
-  const at = CSS.indexOf(rule), demo = CSS.indexOf('body.demo-on .toast{bottom:52px}');
-  assert.ok(at > 0 && demo > 0 && at > demo, 'the rule comes after the demo offset, so it wins in demo mode too');
+  const at = CSS.indexOf(rule);
+  assert.ok(at > 0, 'the rule is there');
+  // demo mode has nothing at the bottom of the screen any more, so no demo offsets for the toast or the bar
+  assert.doesNotMatch(CSS, /body\.demo-on \.toast|body\.demo-on \.bulk/);
   const phones = CSS.lastIndexOf('@media', at);
   assert.ok(CSS.slice(phones, at).startsWith('@media (max-width:860px){'), 'only where the bar sits at the bottom of the screen');
   assert.equal(CSS.split('body.bulk-on .toast').length - 1, 1, 'no second rule that puts it back at the bottom');
@@ -268,4 +273,83 @@ test('board Recent activity: client.js keeps the last list when a refresh fails,
   assert.match(CLIENT, /let lastActivity = \[\];/);
   assert.match(CLIENT, /if \(r\.ok && r\.body && Array\.isArray\(r\.body\.items\)\) lastActivity = clean\(r\.body\.items\)\.slice\(0, 30\);/);
   assert.match(CLIENT, /else if \(r\.status === 401 \|\| r\.status === 403\) lastActivity = \[\];/);
+});
+
+/** One CSS rule's declarations, by its exact selector (the first rule with it, or the one inside `within`). */
+function cssRule(selector, within = CSS) {
+  const at = within.indexOf('\n' + selector + '{') >= 0 ? within.indexOf('\n' + selector + '{') + 1 : within.indexOf(selector + '{');
+  assert.ok(at >= 0, 'CSS has ' + selector);
+  return within.slice(at + selector.length + 1, within.indexOf('}', at));
+}
+
+test('board demo ribbon: part of the page (first row of the sidebar / phone header), never a layer over content', () => {
+  // where it sits: the first thing in the sidebar, before the logo; nothing of it is left at the end of the body
+  assert.match(PAGE, /<aside class="side">\n {4}<div class="demo-ribbon hidden" id="demo-ribbon" role="note">Demo · sample data · nothing is saved<\/div>\n {4}<div class="logo"><b>DELTA_EDU<\/b><\/div>/);
+  assert.ok(PAGE.indexOf('id="demo-ribbon"') < PAGE.indexOf('<div class="main">'), 'inside the page shell');
+  // in the flow: no fixed or absolute position, no offsets, no stacking, on any width
+  const rules = [...CSS.matchAll(/([^{}\n]*\.demo-ribbon[^{}]*)\{([^}]*)\}/g)].map((m) => [m[1].trim(), m[2]]);
+  assert.deepEqual(rules.map((r) => r[0]), ['.demo-ribbon', '.side > .demo-ribbon'], 'the base rule and the phone row');
+  for (const [sel, body] of rules) assert.doesNotMatch(body, /position\s*:|bottom\s*:|top\s*:|left\s*:|right\s*:|z-index|inset|transform|float/, sel);
+  assert.match(cssRule('.demo-ribbon'), /^flex:none;/);
+  // phones: one full-width row above the logo and the menu strip, inside the sticky header
+  const phone = CSS.slice(CSS.indexOf('@media (max-width:860px){\n  .side > .demo-ribbon{'));
+  assert.ok(phone.startsWith('@media (max-width:860px){\n  .side > .demo-ribbon{flex:1 1 100%;'), 'a row of its own');
+  // the same colours in light and dark (dark text on the ribbon would not be readable): fixed, about 6.7:1
+  assert.match(cssRule('.demo-ribbon'), /background:#7A4E00;color:#FFF6DC/);
+  assert.doesNotMatch(CSS, /\[data-ui="dark"\][^{]*\.demo-ribbon/);
+  // nothing else is moved out of its way any more
+  assert.doesNotMatch(CSS, /body\.demo-on/);
+  // a short desktop window: the sidebar scrolls on its own instead of cutting off its last rows
+  assert.match(CSS, /@media \(min-width:861px\)\{ \.side\{overflow-y:auto\} \}/);
+  // the page still switches it on only in demo mode
+  assert.match(SCRIPT, /if \(DEMO\)\{ \$\("demo-ribbon"\)\.classList\.remove\("hidden"\); document\.body\.classList\.add\("demo-on"\); \}/);
+});
+
+test('board menu: every link has a name on every width (hidden text on phones, never display:none) and a tooltip', () => {
+  const nav = PAGE.slice(PAGE.indexOf('<nav class="nav" id="nav">'), PAGE.indexOf('</nav>'));
+  const links = [...nav.matchAll(/<a ([^>]*)>(.*?)<\/a>/g)];
+  assert.equal(links.length, 11);
+  for (const [, attrs, inner] of links) {
+    const m = attrs.match(/^href="#(\w+)" data-view="\1" title="([^"]+)"$/);
+    assert.ok(m, 'href, data-view, title: ' + attrs);
+    const label = inner.match(/^<svg class="ic"><use href="#i-[\w-]+"\/><\/svg><span class="lbl">([^<]+)<\/span>(<span class="badge num" id="b-\w+">0<\/span>)?$/);
+    assert.ok(label, 'icon, then the name as text: ' + inner);
+    assert.equal(m[2], label[1], 'the tooltip says the same as the name');
+    assert.ok(label[1].trim().length >= 4);
+    // the name is the text itself: an aria-label would hide the count badge ("Tasks 9") on wide screens
+    assert.doesNotMatch(attrs + inner, /aria-label|aria-hidden/);
+  }
+  assert.equal(new Set(links.map((l) => l[1].match(/title="([^"]+)"/)[1])).size, 11, '11 different names');
+  // phones show icons only: the label is clipped for the eye but stays in the accessibility tree
+  assert.doesNotMatch(CSS, /span\.lbl\{[^}]*display\s*:\s*none/);
+  assert.doesNotMatch(CSS, /span\.lbl\{[^}]*visibility\s*:\s*hidden/);
+  const phone = CSS.slice(CSS.indexOf('@media (max-width:560px){\n  .kpis{'));
+  const end = phone.indexOf('\n}\n');
+  const hide = cssRule('.nav a span.lbl', phone.slice(0, end));
+  for (const part of ['position:absolute', 'width:1px', 'height:1px', 'overflow:hidden', 'clip-path:inset(50%)', 'white-space:nowrap']) assert.ok(hide.includes(part), part);
+  const on = cssRule('.nav a.on span.lbl', phone.slice(0, end));
+  for (const part of ['position:static', 'width:auto', 'height:auto', 'overflow:visible', 'clip-path:none']) assert.ok(on.includes(part), 'the current page shows its name: ' + part);
+  assert.equal(CSS.split('.nav a span.lbl{').length - 1, 1, 'only on phones: wide screens show every name');
+  // the clipped label is measured from its link, so it never adds sideways scroll to the strip
+  assert.match(CSS, /\n\.nav a\{[^}]*position:relative/);
+});
+
+test('demo store: a tutor gets every meeting without its decisions; the partner keeps them', async () => {
+  const partner = await demoDump();
+  const tutor = await demoDump('tutor');
+  const lines = partner.docs['meetings/g1'].decisions.split('\n');
+  assert.equal(lines.length, 2);
+  const meetings = Object.entries(tutor.docs).filter(([p]) => p.startsWith('meetings/'));
+  assert.equal(meetings.length, Object.keys(partner.docs).filter((p) => p.startsWith('meetings/')).length, 'the same meetings');
+  for (const [p, m] of meetings) assert.ok(!('decisions' in m), p);
+  assert.equal(Object.keys(tutor.docs).filter((p) => p.startsWith('decisions/')).length, 0);
+  const all = JSON.stringify(tutor);
+  for (const line of lines) assert.ok(!all.includes(line), 'not in anything a tutor is given: ' + line);
+  assert.equal(tutor.docs['meetings/g1'].notes, partner.docs['meetings/g1'].notes);
+  assert.equal(tutor.docs['meetings/g1'].actions, partner.docs['meetings/g1'].actions);
+  // one rule, written once
+  assert.match(CLIENT, /const blindMeeting = \(path\) => path\.split\('\/'\)\[0\] === 'meetings' && !canDo\('decisions'\);/);
+  assert.match(CLIENT, /next\[p\] = blindMeeting\(p\) \? withoutDecisions\(v\) : v;/);
+  assert.match(CLIENT, /if \(op !== 'delete' && blindMeeting\(path\)\) data = withoutDecisions\(data\);/);
+  assert.match(CLIENT, /if \(op === 'create' && before != null\) throw demoError\('exists', 'exists'\);/);
 });

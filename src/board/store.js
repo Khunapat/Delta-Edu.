@@ -10,16 +10,21 @@
 //
 // Roles: snapshot(member) gives only the documents that member's role may see, and
 // write(..., { member }) refuses pages the role can't edit. The bot's own calls (no member) see all.
+// A member who may not view Decisions gets meetings without their "decisions" field, and a
+// meeting they edit keeps the stored field (roles.js forReader).
 //
-// The board page talks in documents (like a tiny Firestore): set, update
-// (shallow merge), delete. Fields the Sheet has no column for (e.g. a task's
-// "assigned" map) are kept as JSON in the row's "extra" column.
+// The board page talks in documents (like a tiny Firestore): set, create (set only when the
+// document does not exist yet, else 409 "exists"), update (shallow merge), delete. Fields the
+// Sheet has no column for (e.g. a task's "assigned" map) are kept as JSON in the row's "extra" column.
+// Writes to one document run one at a time (all task writes share one lock), so two "create"
+// calls for the same id can't both pass. The locks are in-process: Cloud Run runs one instance.
 
 import { createHash } from 'node:crypto';
 import { normalizeDate } from '../dates.js';
 import { withLock } from '../lock.js';
+import { cut } from '../privacy.js';
 import { normName } from '../team.js';
-import { ROLES_PATH, canView, canWrite, hiddenPath, normalizeRoles, validateRoles } from '../roles.js';
+import { ROLES_PATH, canView, canWrite, forReader, hiddenPath, normalizeRoles, seesDecisions, validateRoles } from '../roles.js';
 
 const PART = 45000;                 // a Sheet cell holds 50,000 characters
 const MAX_DOC = 900_000;            // one document (e.g. an imported table) at most ~0.9 MB
@@ -60,9 +65,9 @@ export function docToTaskCols(doc) {
   for (const [k, v] of Object.entries(doc)) if (!TASK_COLS.includes(k) && k !== 'id') extra[k] = v;
   const owner = str(doc.owner);
   return {
-    title: str(doc.title).slice(0, 200), owner: /^unassigned$/i.test(owner) ? '' : owner, stream: str(doc.stream) || 'Both',
+    title: cut(str(doc.title), 200), owner: /^unassigned$/i.test(owner) ? '' : owner, stream: str(doc.stream) || 'Both',
     status: STATUSES.has(doc.status) ? doc.status : 'todo', priority: PRIOS.has(doc.priority) ? doc.priority : 'med',
-    start: normalizeDate(doc.start), due: normalizeDate(doc.due), blocker: str(doc.blocker).slice(0, 300),
+    start: normalizeDate(doc.start), due: normalizeDate(doc.due), blocker: cut(str(doc.blocker), 300),
     notify: doc.notify === false ? 'no' : 'yes', created: str(doc.created), updated: str(doc.updated) || new Date().toISOString(),
     parent: str(doc.parent),
     meeting: meetingId(doc.meeting),
@@ -132,7 +137,12 @@ export class BoardStore {
       for (let i = 2; docs[path]; i++) path = `${base}-${i}`;
       docs[path] = memberDoc(m);
     }
-    if (member) for (const p of Object.keys(docs)) if (!canView(member, p)) delete docs[p];
+    if (member) {
+      for (const p of Object.keys(docs)) {
+        if (!canView(member, p)) delete docs[p];
+        else docs[p] = forReader(p, docs[p], member.pages); // no decision text without the Decisions page
+      }
+    }
     const etag = createHash('sha1').update(JSON.stringify(docs)).digest('hex').slice(0, 16);
     return { docs, etag };
   }
@@ -161,27 +171,52 @@ export class BoardStore {
   }
 
   /**
-   * Apply one write. op: 'set' (replace), 'update' (shallow merge, doc must exist), 'delete'.
-   * Returns { before, after } so callers can react (e.g. notify new owners).
+   * Apply one write. op: 'set' (replace), 'create' (like set, but 409 "exists" when the document
+   * is already there: two people can't both make it), 'update' (shallow merge, doc must exist),
+   * 'delete'. Returns { before, after } so callers can react (e.g. notify new owners).
    */
   async write({ op, path, data = {} }, { by = '', member = null } = {}) {
     if (!validPath(path)) throw httpError(400, 'bad path');
-    if (!['set', 'update', 'delete'].includes(op)) throw httpError(400, 'bad op');
+    if (!['set', 'create', 'update', 'delete'].includes(op)) throw httpError(400, 'bad op');
     if (op !== 'delete' && (typeof data !== 'object' || data === null || Array.isArray(data))) throw httpError(400, 'bad data');
     const [coll, id] = path.split('/');
     if (coll === 'members') throw httpError(403, 'The team list comes from the Members tab in the Sheet');
     if (hiddenPath(path)) throw httpError(403, 'Contacts are not kept on the board');
     // From the board (a signed-in member): only pages their role may edit.
     if (member && !canWrite(member, path)) throw httpError(403, "Your role can't change this");
+    // A member who may not view Decisions edits a meeting: the stored decisions stay as they are
+    // (their page never got them, so it must not be able to wipe them), and the answer has none.
+    const blind = !!member && coll === 'meetings' && !seesDecisions(member.pages);
     // Task writes run one at a time, so the parent check and the row update see no other
-    // task write in between (two opposite parent links can't both pass and make a loop).
-    if (coll === 'tasks') return withLock(this.locks, 'tasks-write', () => this.applyWrite(op, path, coll, id, data, by));
-    return this.applyWrite(op, path, coll, id, data, by);
+    // task write in between (two opposite parent links can't both pass and make a loop), and a
+    // "create" checks and inserts with nothing in between. Other documents: one write at a time
+    // per document, for the same reason.
+    const out = await withLock(this.locks, coll === 'tasks' ? 'tasks-write' : 'doc:' + path,
+      () => this.applyWrite(op, path, coll, id, data, by, { keepDecisions: blind }));
+    return blind ? { before: forReader(path, out.before, member.pages), after: forReader(path, out.after, member.pages) } : out;
   }
 
-  async applyWrite(op, path, coll, id, data, by) {
+  /** Is there a row for this document, even one snapshot() skips (a task or milestone row with an id but no title)? */
+  async rowExists(coll, id, before) {
+    if (before) return true;
+    if (coll === 'tasks') return (await this.db.all('Tasks', { fresh: true })).some((r) => r.id === id);
+    if (coll === 'milestones') return (await this.db.all('Milestones', { fresh: true })).some((r) => r.id === id);
+    return false;
+  }
+
+  async applyWrite(op, path, coll, id, data, by, { keepDecisions = false } = {}) {
     const before = await this.get(path);
     if (op === 'update' && !before) throw httpError(404, 'not found');
+    const exists = await this.rowExists(coll, id, before);
+    if (op === 'create') {
+      if (exists) throw httpError(409, 'exists');
+      op = 'set';
+    }
+    if (keepDecisions && before && op !== 'delete') {
+      data = { ...data };
+      delete data.decisions;
+      if (op === 'set' && 'decisions' in before) data.decisions = before.decisions;
+    }
     let after = op === 'delete' ? null : op === 'update' ? deepMerge(before, data) : { ...data };
     const stamp = this.now().toISOString();
     // Roles are checked strictly (partner locked, tutor kept, known pages only).
@@ -194,8 +229,9 @@ export class BoardStore {
         cols.owner = await this.ownerNicknames(cols.owner);
         if (!cols.title) throw httpError(400, 'task needs a title');
         if (cols.parent && cols.parent !== (before?.parent || '')) await this.checkParent(id, cols.parent);
-        if (before) {
+        if (exists) {
           // Through Team so the bot's rules apply (done_at, reminders reset when the date moves).
+          // (Also for a row with this id that lost its title in the Sheet: never a second row.)
           await this.team.updateTask(id, cols);
         } else {
           await this.db.insert('Tasks', {

@@ -761,8 +761,9 @@ button.pchip:hover span{text-decoration:underline}
   .span2{grid-column:auto}
   .fields{grid-template-columns:1fr}
   .nav a{padding:8px 9px}
-  .nav a span.lbl{display:none}
-  .nav a.on span.lbl{display:inline}
+  /* icons only, but every link keeps its name for screen readers (hidden from the eye, not from the accessibility tree) */
+  .nav a span.lbl{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .nav a.on span.lbl{position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none}
   .nav .badge{display:none}
   .topbar{flex-wrap:wrap;gap:10px}
   .search{order:2;flex:1 1 100%;max-width:none;padding:8px 14px}
@@ -818,9 +819,13 @@ select:disabled{background-image:none !important;padding-right:11px !important}
 .where.line{background:var(--done-soft);color:var(--done);border-color:transparent}
 
 /* demo mode */
-.demo-ribbon{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:45;pointer-events:none;max-width:calc(100vw - 24px);
-  font-size:12px;font-weight:800;padding:5px 12px;border-radius:999px;background:#7A4E00;color:#FFF6DC;box-shadow:0 4px 14px rgba(0,0,0,.2)}
-body.demo-on .toast{bottom:52px}
+/* the notice is part of the page (first row of the sidebar, or of the phone header): it never lies on content, controls or dialogs */
+.demo-ribbon{flex:none;margin:-8px 0 -6px;font-size:12px;font-weight:800;line-height:1.3;padding:5px 10px;border-radius:8px;background:#7A4E00;color:#FFF6DC;text-align:center;overflow-wrap:anywhere}
+@media (max-width:860px){
+  .side > .demo-ribbon{flex:1 1 100%;margin:-10px -16px 2px;padding:4px 16px;border-radius:0}
+}
+/* a short window: the sidebar scrolls on its own, so the menu and the notice both stay reachable */
+@media (min-width:861px){ .side{overflow-y:auto} }
 
 /* kanban column tabs (phones) and the timeline's scroll buttons */
 .col-tabs{display:none}
@@ -881,8 +886,7 @@ body.demo-on .toast{bottom:52px}
   .modal-x{margin:0}
   .modal-actions{position:sticky;bottom:0;z-index:6;background:var(--panel);margin:0 -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px));border-top:1px solid var(--line);border-radius:0 0 18px 18px}
   .modal-actions .btn{min-height:40px}
-  body.demo-on .bulk{bottom:calc(48px + env(safe-area-inset-bottom, 0px))}
-  /* a message never sits on a dialog's Save and Cancel row, or on the Select-tasks bar (one or two rows tall, lifted in demo mode) */
+  /* a message never sits on a dialog's Save and Cancel row, or on the Select-tasks bar (one or two rows tall) */
   body.bulk-on .toast,body:has(#overlay) .toast{bottom:auto;top:calc(10px + env(safe-area-inset-top, 0px))}
 }
 @media (max-width:700px){
@@ -941,6 +945,7 @@ body.demo-on .toast{bottom:52px}
 
 <div class="app">
   <aside class="side">
+    <div class="demo-ribbon hidden" id="demo-ribbon" role="note">Demo · sample data · nothing is saved</div>
     <div class="logo"><b>DELTA_EDU</b></div>
     <div class="nav-wrap">
       <div class="nav-label">Menu</div>
@@ -948,17 +953,17 @@ body.demo-on .toast{bottom:52px}
       <button class="nav-arrow r" id="nav-r" type="button" aria-label="Show more menu items" hidden><svg class="ic"><use href="#i-chev-r"/></svg></button>
       <nav class="nav" id="nav">
         <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
-        <a href="#dashboard" data-view="dashboard"><svg class="ic"><use href="#i-grid"/></svg><span class="lbl">Dashboard</span></a>
-        <a href="#meetings" data-view="meetings"><svg class="ic"><use href="#i-chat"/></svg><span class="lbl">Meetings</span></a>
-        <a href="#decisions" data-view="decisions"><svg class="ic"><use href="#i-scale"/></svg><span class="lbl">Decisions</span><span class="badge num" id="b-decisions">0</span></a>
-        <a href="#tasks" data-view="tasks"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tasks</span><span class="badge num" id="b-tasks">0</span></a>
-        <a href="#timeline" data-view="timeline"><svg class="ic"><use href="#i-cal"/></svg><span class="lbl">Timeline</span></a>
-        <a href="#classes" data-view="classes"><svg class="ic"><use href="#i-cap"/></svg><span class="lbl">Classes</span><span class="badge num" id="b-classes">0</span></a>
-        <a href="#finance" data-view="finance"><svg class="ic"><use href="#i-wallet"/></svg><span class="lbl">Finance</span></a>
-        <a href="#brands" data-view="brands"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Brands</span><span class="badge num" id="b-brands">0</span></a>
-        <a href="#notes" data-view="notes"><svg class="ic"><use href="#i-note"/></svg><span class="lbl">Notes</span></a>
-        <a href="#feedback" data-view="feedback"><svg class="ic"><use href="#i-bars"/></svg><span class="lbl">Feedback</span></a>
-        <a href="#team" data-view="team"><svg class="ic"><use href="#i-users"/></svg><span class="lbl">Team</span></a>
+        <a href="#dashboard" data-view="dashboard" title="Dashboard"><svg class="ic"><use href="#i-grid"/></svg><span class="lbl">Dashboard</span></a>
+        <a href="#meetings" data-view="meetings" title="Meetings"><svg class="ic"><use href="#i-chat"/></svg><span class="lbl">Meetings</span></a>
+        <a href="#decisions" data-view="decisions" title="Decisions"><svg class="ic"><use href="#i-scale"/></svg><span class="lbl">Decisions</span><span class="badge num" id="b-decisions">0</span></a>
+        <a href="#tasks" data-view="tasks" title="Tasks"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tasks</span><span class="badge num" id="b-tasks">0</span></a>
+        <a href="#timeline" data-view="timeline" title="Timeline"><svg class="ic"><use href="#i-cal"/></svg><span class="lbl">Timeline</span></a>
+        <a href="#classes" data-view="classes" title="Classes"><svg class="ic"><use href="#i-cap"/></svg><span class="lbl">Classes</span><span class="badge num" id="b-classes">0</span></a>
+        <a href="#finance" data-view="finance" title="Finance"><svg class="ic"><use href="#i-wallet"/></svg><span class="lbl">Finance</span></a>
+        <a href="#brands" data-view="brands" title="Brands"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Brands</span><span class="badge num" id="b-brands">0</span></a>
+        <a href="#notes" data-view="notes" title="Notes"><svg class="ic"><use href="#i-note"/></svg><span class="lbl">Notes</span></a>
+        <a href="#feedback" data-view="feedback" title="Feedback"><svg class="ic"><use href="#i-bars"/></svg><span class="lbl">Feedback</span></a>
+        <a href="#team" data-view="team" title="Team"><svg class="ic"><use href="#i-users"/></svg><span class="lbl">Team</span></a>
       </nav>
     </div>
     <div class="foot">
@@ -1271,7 +1276,6 @@ body.demo-on .toast{bottom:52px}
 </div>
 
 <div class="tip hidden" id="tip" role="tooltip"></div>
-<div class="demo-ribbon hidden" id="demo-ribbon" role="note">Demo · sample data · nothing is saved</div>
 <datalist id="dl-courses"></datalist>
 <datalist id="dl-fin-cats"></datalist>
 
@@ -1534,6 +1538,32 @@ body.demo-on .toast{bottom:52px}
     });
     const actions = al.filter(a => !a.by).map(({ by, ...a }) => a);
     return { tasks, decs, decLines, actions };
+  }
+  /** The id of the task made from a meeting's action line: "ma" + 10 letters and digits, worked out from the meeting id and the
+      line (case and spacing don't count), so every browser gets the same id for the same line. n > 0: a second task for a
+      line whose first id is already used (two lines with the same words, or a task that was moved away from the meeting). */
+  function actionTaskId(meetingId, line, n){
+    const s = String(meetingId) + "|" + String(line).trim().toLowerCase().replace(/\s+/g, " ") + (n ? "|" + n : "");
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return "ma" + ((h2 >>> 0).toString(36).padStart(7, "0") + (h1 >>> 0).toString(36).padStart(7, "0")).slice(-10);
+  }
+  const ACTION_TAKEN = "Someone already made this a task";
+  /** Make task, saved: one task per action line, whoever saves first. The task gets the line's own id (actionTaskId) and is
+      written with "create", which the server refuses when that id exists: two people saving the same line make one task. */
+  async function makeActionTask(body){
+    if (!writable()){ toast("The board isn't connected yet."); return false; }
+    const m = meetingById(body.meeting);
+    // the list may be newer than this dialog: the line already has its task, so nothing is sent
+    if (m && !meetingLinks(m).actions.some(a => sameText(a.line.slice(0,300), body.action))){ toast(ACTION_TAKEN); return true; }
+    let n = 0; while (state.tasks.some(t => t.id === actionTaskId(body.meeting, body.action, n))) n++;
+    try { await state.db.doc('tasks/'+actionTaskId(body.meeting, body.action, n)).create(body); toast("Task added"); return true; }
+    catch(e){
+      if (e && e.code === "exists"){ toast(ACTION_TAKEN); return true; } // the data was reloaded: the task is in the list now
+      console.warn(e); toast("Couldn't save"+(e && e.message ? ": "+e.message : ". Check your connection and try again.")); return false;
+    }
   }
   /** "From meeting" select for the task and decision dialogs: None + meetings, newest first. */
   function meetingSelect(current){
@@ -3059,9 +3089,10 @@ body.demo-on .toast{bottom:52px}
     if (!all.length){ list.append(h("li",{class:"empty"},"No meeting notes yet. Send “meeting” to the bot after a meeting, or add one here.")); return; }
     all.forEach(m => {
       const L = meetingLinks(m), dt = parseISO(m.date);
-      const d = canView("decisions") ? L.decs.length + L.decLines.length : lines(m.decisions).length;
+      // decisions are counted only for roles that can open Decisions (the server sends them no decision text at all)
+      const d = L.decs.length + L.decLines.length;
       const done = L.tasks.filter(t=>t.status==="done").length, left = L.actions.length;
-      const flow = [d+" decision"+(d===1?"":"s"),
+      const flow = [canView("decisions") ? d+" decision"+(d===1?"":"s") : "",
         L.tasks.length ? L.tasks.length+" task"+(L.tasks.length===1?"":"s")+" · "+done+" done" : "",
         left ? left+" action item"+(left===1?"":"s")+(canView("tasks") ? " not yet tasks" : "") : ""].filter(Boolean);
       const needs = meetNeedsNotes(m, today); // planned, and its day has passed
@@ -3601,7 +3632,11 @@ body.demo-on .toast{bottom:52px}
       if (parent && !isNew && parent !== (t.parent||"") && (parent === t.id || descendantIds(t.id).has(parent))){ toast("That task is one of this task's subtasks, so it can't be its parent."); return false; }
       // Made from a meeting's action line: remember the line, so it counts as made even if the title was changed here
       if (isNew && t.action && body.meeting === t.meeting) body.action = t.action;
-      if (isNew){ body.created = stamp(); return write(()=>state.db.collection('tasks').add(body), preset.parent ? "Subtask added" : "Task added"); }
+      if (isNew){
+        body.created = stamp();
+        if (body.action) return makeActionTask(body); // from "Make task": the line's own id, never a second task for it
+        return write(()=>state.db.collection('tasks').add(body), preset.parent ? "Subtask added" : "Task added");
+      }
       return write(()=>state.db.doc('tasks/'+t.id).update(body), "Task saved");
     }, roOpts("tasks", { onClose: preset.back || null, onDelete: isNew ? null : () => deleteTasks([t.id]),
          deleteNote: () => { const n = orphanCount([t.id]); return n ? "Its "+n+" "+subWord(n)+" will stay as normal tasks." : ""; },
@@ -3707,15 +3742,15 @@ body.demo-on .toast{bottom:52px}
       // a recorded line has left the list: it may be recorded again if that decision is ever deleted
       recording.forEach(k => { const [mid, i] = k.split("\n"); if (mid === m.id && !L.decLines.some(y => String(y.i) === i)) recording.delete(k); });
       const seeDec = canView("decisions"), seeTasks = canView("tasks"), editDec = canEdit("decisions"), editTasks = canEdit("tasks");
-      const decItems = seeDec
-        ? L.decs.map(d => h("li",{class:"mi click","data-dec":d.id,role:"button",tabindex:"0",title:"Open decision",onclick:()=>openDecDialog(d, {back}),
+      // without Decisions view: no Decisions section, no decision lines, no "Record decision"
+      const decItems = !seeDec ? []
+        : L.decs.map(d => h("li",{class:"mi click","data-dec":d.id,role:"button",tabindex:"0",title:"Open decision",onclick:()=>openDecDialog(d, {back}),
               onkeydown:(e)=>{ if (e.key==="Enter"){ e.preventDefault(); openDecDialog(d, {back}); } }},
             h("span",{class:"tag "+d.status}, DSTATUS[d.status]), h("span",{class:"mt wrap-any"}, d.title)))
           .concat(L.decLines.map(x => h("li",{class:"mi","data-line":String(x.i)},
             h("span",{class:"tag todo"},"Not recorded"), h("span",{class:"mt wrap-any"}, x.text),
             editDec ? h("button",{class:"btn sm primary",type:"button",disabled:recording.has(m.id+"\n"+x.i),
-              onclick:(e)=>{ e.currentTarget.disabled = true; recordDecision(m, x); }},"Record decision") : null)))
-        : lines(m.decisions).map(x => h("li",{class:"mi"}, h("span",{class:"mt wrap-any"}, x)));
+              onclick:(e)=>{ e.currentTarget.disabled = true; recordDecision(m, x); }},"Record decision") : null)));
       const taskItems = seeTasks ? L.tasks.slice().sort((a,b)=>(a.status==="done")-(b.status==="done") || (a.due||"9").localeCompare(b.due||"9")).map(t => {
         const late = isOverdue(t, today);
         return h("li",{class:"mi click","data-task":t.id,role:"button",tabindex:"0",title:"Open task",onclick:()=>openTaskDialog(t, {back}),
@@ -3733,8 +3768,8 @@ body.demo-on .toast{bottom:52px}
       body.replaceChildren(...[
         h("div",{class:"meta-line"}, [meetWhen(m), planned ? "Planned" : "", m.source==="line" ? "from LINE" : ""].filter(Boolean).join(" · ")),
         who.length ? h("div",{class:"mi","data-sec":"attendees"}, h("span",{class:"stack"}, who.slice(0,6).map(x=>avatar(x,true))), h("span",{class:"mt wrap-any"}, m.attendees)) : null,
-        needs ? h("div",{class:"warnbox","data-sec":"needs-notes"}, "This meeting's day has passed."+(canEdit("meetings") ? " Add the notes: what was decided and who does what." : " Its notes are not in yet.")) : null,
-        planned && !decItems.length ? null : sec("Decisions", decItems.length ? String(decItems.length) : "", decItems, "No decisions in this meeting."),
+        needs ? h("div",{class:"warnbox","data-sec":"needs-notes"}, "This meeting's day has passed."+(canEdit("meetings") ? (seeDec ? " Add the notes: what was decided and who does what." : " Add the notes: who does what.") : " Its notes are not in yet.")) : null,
+        !seeDec || (planned && !decItems.length) ? null : sec("Decisions", decItems.length ? String(decItems.length) : "", decItems, "No decisions in this meeting."),
         seeTasks && !(planned && !L.tasks.length) ? sec("Tasks", L.tasks.length ? L.tasks.length+" · "+done+" done" : "", taskItems, "No tasks from this meeting yet.",
           editTasks ? h("button",{class:"btn sm",type:"button",style:"justify-self:start",onclick:()=>openTaskDialog(null, {meeting:m.id, back})}, icon("#i-plus"), "Add task from this meeting") : null) : null,
         actItems.length ? sec(seeTasks ? "Action items not yet tasks" : "Action items", String(actItems.length), actItems, "") : null,
@@ -3777,7 +3812,9 @@ body.demo-on .toast{bottom:52px}
     const iTime = inputEl("time", m.time || ""), iUntil = inputEl("time", m.end_time || "");
     const iStatus = selectEl([["planned","Planned"],["held","Held"]], preset.status === "planned" || preset.status === "held" ? preset.status : (m.status || (m.date > today ? "planned" : "held")));
     const iAtt = peoplePick(m.attendees);
-    const iDec = areaEl(m.decisions, 3), iAct = areaEl(m.actions, 3), iNotes = areaEl(m.notes, 5, "Agenda before the meeting, notes after it");
+    // Without Decisions view the decisions field is neither shown nor sent: the server keeps what is stored.
+    const seeDec = canView("decisions");
+    const iDec = areaEl(seeDec ? m.decisions : "", 3), iAct = areaEl(m.actions, 3), iNotes = areaEl(m.notes, 5, "Agenda before the meeting, notes after it");
     const fDec = field("Decisions (one per line)",iDec,true), fAct = field("Action items (one per line)",iAct,true);
     const hint = h("p",{class:"full muted",style:"margin:0;font-size:12px"});
     // a new meeting on a later day starts as Planned, until someone picks the status by hand
@@ -3785,16 +3822,17 @@ body.demo-on .toast{bottom:52px}
     const sync = () => {
       const planned = iStatus.value === "planned";
       fDec.classList.toggle("hidden", planned && !iDec.value.trim()); fAct.classList.toggle("hidden", planned && !iAct.value.trim());
-      hint.textContent = planned ? "Planned: it shows under Upcoming, on the calendar and on the dashboard." : "Held: write what was decided and who does what, one per line.";
+      hint.textContent = planned ? "Planned: it shows under Upcoming, on the calendar and on the dashboard." : seeDec ? "Held: write what was decided and who does what, one per line." : "Held: write who does what, one per line.";
     };
     iStatus.addEventListener("change", ()=>{ statusPicked = true; sync(); });
     iDate.addEventListener("change", ()=>{ if (!statusPicked && isDate(iDate.value)) iStatus.value = iDate.value > today ? "planned" : "held"; sync(); });
     sync();
     const fields = h("div",{class:"fields"}, field("Title",iTitle,true), field("Date",iDate), field("End date (optional)",iEnd), field("Time",iTime), field("Until (optional)",iUntil),
-      field("Status",iStatus,true), pickField("Attendees",iAtt), fDec, fAct, field("Notes",iNotes,true), hint);
+      field("Status",iStatus,true), pickField("Attendees",iAtt), seeDec ? fDec : null, fAct, field("Notes",iNotes,true), hint);
     modal(isNew?"Add meeting":"Edit meeting", fields, async () => {
       const body = { title:iTitle.value.trim(), date:iDate.value, end:iEnd.value||"", time:cleanTime(iTime.value), end_time:cleanTime(iUntil.value), status:iStatus.value,
-        attendees:iAtt.get(), decisions:iDec.value.trim(), actions:iAct.value.trim(), notes:iNotes.value.trim(), updated:stamp() };
+        attendees:iAtt.get(), actions:iAct.value.trim(), notes:iNotes.value.trim(), updated:stamp() };
+      if (seeDec) body.decisions = iDec.value.trim();
       if (!body.title){ toast("Add a title first"); return false; }
       if (!isDate(body.date)){ iDate.focus(); toast("Pick a date"); return false; }
       if (body.end && body.end < body.date){ iEnd.focus(); toast("The end date is before the date. Pick a later end date."); return false; }

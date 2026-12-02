@@ -5,12 +5,16 @@
 //   3. Only a linked member gets a session: a signed cookie, 30 days. Someone in the
 //      team group who hasn't linked yet gets their unlinked team names to tap
 //      (the bot's own rules decide: src/bot.js linkChoices / tryLink), no typing.
-// Every API call checks the cookie AND that the person is still linked.
+// The cookie never holds the LINE user id (LINE ids never reach the browser): only a keyed hash
+// of it (HMAC with the session secret) and the expiry. Every API call checks the cookie AND
+// looks the member up again by that hash, so unlinking or re-linking ends the old session.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const COOKIE = 'delta_board';
 const DAY = 86400_000;
+// Keeps the session id apart from the cookie signature (whose input is base64url: never a ':').
+const SID_LABEL = 'delta-board-sid';
 
 export class BoardAuth {
   constructor({ secret, channelId, team, linker = null, ttlDays = 30, now = () => Date.now(), verify = null }) {
@@ -95,16 +99,25 @@ export class BoardAuth {
     return claims;
   }
 
+  /** The opaque session id of a LINE account: a keyed hash, '' when there is no id or no secret. */
+  sidOf(uid) {
+    if (!uid || !this.secret) return '';
+    return createHmac('sha256', this.secret).update(`${SID_LABEL}:${uid}`).digest('base64url');
+  }
+
   session(member) {
-    const cookie = this.sign({ uid: member.line_user_id, nick: member.nickname, exp: this.now() + this.ttl });
+    const cookie = this.sign({ v: 2, sid: this.sidOf(member.line_user_id), exp: this.now() + this.ttl });
     return { cookie, member };
   }
 
-  /** Session from the request cookie, still a linked member -> member, else null. */
+  /**
+   * Session from the request cookie, still a linked member -> member, else null. Cookies from
+   * before (they held the LINE id) are refused: the page signs in again by itself.
+   */
   async member(req) {
     const p = this.read(cookieValue(req.headers.cookie, COOKIE));
-    if (!p) return null;
-    return (await this.team.memberByUserId(p.uid)) || null;
+    if (!p || p.v !== 2 || typeof p.sid !== 'string' || !p.sid) return null;
+    return (await this.team.members()).find((m) => m.line_user_id && this.sidOf(m.line_user_id) === p.sid) || null;
   }
 
   cookieHeader(value, { clear = false } = {}) {

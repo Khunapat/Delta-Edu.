@@ -25,11 +25,15 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   anything that points at Norse; keep that guard and its tests.
 - Team and tutors only: only the team group and linked members can use the bot or
   the board. Phone numbers and emails never appear in the group and are never sent
-  to the AI. LINE user ids never reach the browser.
+  to the AI: masked at the two exits only (`src/privacy.js`: `Ai.extract` for every AI
+  call, `Line.reply` / `Line.push` for every group message), never per call site. 1:1,
+  the Sheet and the board keep what was typed; voice notes and photos can't be masked.
+  LINE user ids never reach the browser (the board cookie holds a keyed hash, not the id).
 - LINE free plan: 300 pushes a month; a group push costs one per member. Prefer
   replies over pushes; keep the push counter and its limits (`src/line.js`).
 - Save AI quota: no AI for commands and buttons; in the group the AI runs only on
-  `@Delta`. When every Gemini model is used up, say when the AI is back; commands and
+  `@Delta` (a real LINE mention or text starting with "@Delta"; a bare "Delta …" is
+  chat). When every Gemini model is used up, say when the AI is back; commands and
   buttons keep working.
 - The bot speaks **English** (casual, short), cards with buttons rather than long
   text. Thai input words and dates are still understood. Never guess people, dates
@@ -66,7 +70,12 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   (`decisions`; saved meeting decisions become agreed), tutor pay (`pay 10 students
   10h 300`, 1:1 only, progressive ladder from the board).
 - Meeting notes: `meeting` then text / voice note / whiteboard photo → decisions and
-  action items to confirm; saved to the board. Tasks column `meeting` and
+  action items to confirm; saved to the board. Needs Meetings *edit* (refused at
+  `meeting`, when notes arrive, at Save / Cancel; the card only works in its own chat).
+  In the group, un-mentioned after `@Delta meeting`: only a photo, a voice note or text
+  starting with "meeting notes:" from the asker; the first notes end the wait.
+  An action line is one task on the board and in LINE (`actionTaskId`, store op
+  `create`). Tasks column `meeting` and
   `decisions/<id>.meeting` link them back to the meeting (tasks point at the meeting;
   a missing meeting is ignored). Board Meetings page shows each meeting's decisions,
   tasks and action items not yet tasks (Record decision / Make task).
@@ -80,14 +89,26 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   24 h) for a planned meeting (`status: planned`), class, decision, milestone or note:
   Save / Date / Time / People / Cancel. People only from the team list, days and times from
   our own parsers (`parseDateRange`, `parseTime`), missing ones asked, role checked with
-  `canWrite` at start and at Save, no push on save. `meetings` command; planned meetings also
-  show in the 08:00 DM (attendees), the Monday post, `today` and the AI knowledge.
+  `canWrite` at start and at Save, no push on save. A meeting with nobody on the list
+  asks "Who is in it?" (People picker + "Whole team" = all members by name); an empty
+  attendee list means nobody picked: in no personal list or 08:00 DM, only team-wide lists.
+  `meetings` command; planned meetings also show in the 08:00 DM (attendees; a reason to
+  push on the meeting's first day only), the Monday post, `today` and the AI knowledge.
 - `update_task` works on any open task (ids in DATA): own task at once; someone else's only
   for its creator or a partner and after a Yes / Cancel card (`upd:<id>`); `assign` hands a
   task over (always confirmed, new owner gets the usual DM).
 - Quoted photo: replying to a photo while asking Delta attaches it (≤ 4 MB) to the same AI
   call; never for un-mentioned group chat.
-- Never-guess guards to keep (tests in `test/assistfix.test.js`): the 1:1 no-AI update
+- Never-guess guards to keep (tests in `test/neverguess.test.js`, `test/history.test.js`):
+  words the AI says it copied (day, last day, time, due, postpone day, people) count only
+  when they are in the message (`saidIn` in `src/dates.js`), else the bot asks; a day that
+  just passed this year is asked ("1 Dec has passed. Do you mean 1 Dec 2027?"), never
+  moved to next year, unless the year was written or the coming day is nearer; a why /
+  who / when / what-happened message with no AI answer (any intent) is answered from the
+  Log and the tasks (`activityAbout`: whole title words and people, never days), and says
+  so when nothing matches; the prompt has one rule for team facts (DATA, KNOWLEDGE,
+  RECENT ACTIVITY).
+- More guards (tests in `test/assistfix.test.js`): the 1:1 no-AI update
   shortcut only fires for a plain update of the sender's own task (`ownUpdate` in
   `src/rules.js`; questions, other people, "note: …", long text go to the AI); a bare
   "at 9" is asked am / pm (`looseTime`), a day in a message counts only where it says when
@@ -124,7 +145,10 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   (default; no finance, decisions, notes, feedback) plus custom roles from the Team
   page. Enforced on the server (filtered snapshot, refused writes, `/api/board/team`),
   in bot commands (pay, decisions, classes) and in what the AI is told (group = least
-  access). Board shows "Nick (LINE name)" + LINE picture (`line_name`, `line_picture`).
+  access). One rule for decision text: without Decisions view a member never gets a
+  meeting's `decisions` field (snapshot, write answer, AI knowledge, LINE meeting card),
+  and their edit keeps the stored field (`forReader` in `src/roles.js`). Board shows
+  "Nick (LINE name)" + LINE picture (`line_name`, `line_picture`).
 
 ## Open items (as of the last session)
 - Not deployed yet: walk Jai through setup step by step (new LINE OA + Messaging

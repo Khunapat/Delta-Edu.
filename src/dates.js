@@ -1,7 +1,8 @@
 // Day-level dates for tasks and classes: keys are 'YYYY-MM-DD' in the team's time zone.
 // parseDate() reads English ("friday", "next fri", "tomorrow", "20/11", "20 Nov",
 // "in 3 days") and Thai ("ศุกร์หน้า", "พรุ่งนี้", "20 พ.ย.") and never guesses:
-// "next week" (Friday or Sunday?) comes back as a question with options.
+// "next week" (Friday or Sunday?) comes back as a question with options, and so does a day
+// that has just passed this year ("1 Dec" typed on 2 Dec): it is asked, never moved to next year.
 // Everything the bot shows is English: "Fri 20 Nov", "in 3 days".
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -101,21 +102,71 @@ const MONTH_WORDS = [
 ].sort((a, b) => b[0].length - a[0].length);
 const MONTH_RE = MONTH_WORDS.map(([w]) => esc(w)).join('|');
 
-/** Next date (on or after today) with day d of month m; year optional. */
+/**
+ * Next date (on or after today) with day d of month m; year optional: { date, passed }.
+ * `passed` = this year's day when it is already behind today (so the date is next year's).
+ */
 function dayMonth(today, d, m, y) {
   if (y) {
     if (y < 100) y += 2000;
     if (y > 2400) y -= 543;
-    return validDate(y, m, d) ? makeKey(y, m, d) : null;
+    return validDate(y, m, d) ? { date: makeKey(y, m, d), passed: '' } : null;
   }
   let yr = Number(today.slice(0, 4));
+  let passed = '';
   for (let i = 0; i < 2; i++, yr++) {
     if (validDate(yr, m, d)) {
       const k = makeKey(yr, m, d);
-      if (k >= today) return k;
+      if (k >= today) return { date: k, passed };
+      passed = k;
     }
   }
   return null;
+}
+/**
+ * A day and month, read. Without a year, when this year's day is behind us and nearer than the
+ * coming one ("1 Dec" typed on 2 Dec), it is asked, never moved to next year:
+ *   { ambiguous: true, passed, word, options: [{ date: next year's, label: 'Yes, 1 Dec 2027' }] }
+ * Every caller already asks on `ambiguous`, so nobody gets a date by accident. A day early next
+ * year typed late this year ("10 Jan" in December) is the coming one: { date, word }. A written
+ * year is always taken as written.
+ */
+function dayOrAsk(r, word, today) {
+  if (!r) return null;
+  if (r.passed && diffDays(r.passed, today) < diffDays(today, r.date)) {
+    return { ambiguous: true, passed: r.passed, word, options: [{ date: r.date, label: `Yes, ${dayMonthYear(r.date)}` }] };
+  }
+  return { date: r.date, word };
+}
+/** "1 Dec 2027" */
+export function dayMonthYear(k) { const [y, m, d] = k.split('-').map(Number); return `${d} ${EN_MON_SHORT[m - 1]} ${y}`; }
+/** The question for a day that is not clear: 'Which day is "next week"?' or '1 Dec has passed. Do you mean 1 Dec 2027?' */
+export function dayQuestion(p) {
+  if (p?.passed && p.options?.[0]?.date) return `${dayMonthYear(p.passed).replace(/ \d{4}$/, '')} has passed. Do you mean ${dayMonthYear(p.options[0].date)}?`;
+  return `Which day is "${p?.word || ''}"?`;
+}
+
+/**
+ * Words the AI says it copied from a message (a day, a time, a name) count only when they really
+ * are in the message: '' when they are not, so the caller asks instead of trusting a guess.
+ * Compared without case, spaces, punctuation and digit style ("9 pm" = "9PM", "10 ธ.ค." = "๑๐ ธค");
+ * Latin words and numbers must stand alone ("fri" is not in "friend", "9 pm" not in "19 pm").
+ * Returns the AI's words plus what the message has right around them, so a shortened copy can't
+ * change the day: "friday" copied from "next friday" -> "next friday", "5 Jan" from "5 Jan 2028"
+ * -> "5 Jan 2028".
+ */
+export function saidIn(words, message) {
+  const norm = (s) => arabic(String(s || '').normalize('NFKC')).toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, '');
+  const own = String(words || '').trim();
+  const tokens = norm(own).match(/[\p{L}\p{M}]+|\p{N}+/gu);
+  if (!tokens) return '';
+  const gap = '[^\\p{L}\\p{M}\\p{N}]*';
+  const re = new RegExp(
+    '(?<pre>(?<![a-z0-9])(?:next|this|coming|last|previous)\\s+)?'
+    + (/^[a-z0-9]/.test(tokens[0]) ? '(?<![a-z0-9])' : '') + tokens.map(esc).join(gap) + (/[a-z0-9]$/.test(tokens.at(-1)) ? '(?![a-z0-9])' : '')
+    + '(?<post>(?:นี้|หน้า|ถัดไป|ที่แล้ว|ที่ผ่านมา)?(?:,?\\s*(?:20|25)\\d{2}(?![\\d:])|/\\d{2,4}(?![\\d:/]))?)', 'u');
+  const m = re.exec(norm(message));
+  return m ? `${m.groups.pre || ''}${own}${m.groups.post || ''}` : '';
 }
 
 function nextWeekday(today, wd) {
@@ -126,7 +177,8 @@ function nextWeekday(today, wd) {
 /**
  * Find the first date phrase in `text`.
  *   { date: 'YYYY-MM-DD', word }
- *   { ambiguous: true, word, options: [{ date, label }] }
+ *   { ambiguous: true, word, options: [{ date, label }] }            "next week"
+ *   { ambiguous: true, passed, word, options: [{ date, label }] }    a day that just passed this year
  *   null
  */
 export function parseThaiDate(text, today) {
@@ -143,20 +195,20 @@ export function parseThaiDate(text, today) {
     return { ambiguous: true, word: m[0], options: [sat, addDays(sat, 1)].filter((d) => d >= today).map((d) => ({ date: d, label: `${weekdayName(d)} · ${formatDay(d, today)}` })) };
   }
   if ((m = /(?:^|[^\d])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d])/.exec(s))) {
-    const k = dayMonth(today, +m[1], +m[2], m[3] ? +m[3] : 0);
-    if (k) return { date: k, word: m[0].trim() };
+    const k = dayOrAsk(dayMonth(today, +m[1], +m[2], m[3] ? +m[3] : 0), m[0].trim(), today);
+    if (k) return k;
   }
   // "10 Dec", "10th December", "10 of December", "20 พ.ย."
   const reDm = new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MONTH_RE})(?![a-z])(?:\\s*(\\d{4}|\\d{2}(?!:)))?`);
   if ((m = reDm.exec(s))) {
     const mon = MONTH_WORDS.find(([w]) => w === m[2])?.[1];
-    const k = mon && dayMonth(today, +m[1], mon, m[3] ? +m[3] : 0);
-    if (k) return { date: k, word: m[0] };
+    const k = mon && dayOrAsk(dayMonth(today, +m[1], mon, m[3] ? +m[3] : 0), m[0], today);
+    if (k) return k;
   }
   const reMd = new RegExp(`\\b(${EN_MON.filter((w) => w !== 'may').join('|')})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*(\\d{4}))?`);
   if ((m = reMd.exec(s))) {
-    const k = dayMonth(today, +m[2], enMonth(m[1]), m[3] ? +m[3] : 0);
-    if (k) return { date: k, word: m[0] };
+    const k = dayOrAsk(dayMonth(today, +m[2], enMonth(m[1]), m[3] ? +m[3] : 0), m[0], today);
+    if (k) return k;
   }
 
   // Past days stay in the past ("yesterday", "3 days ago", "last friday" below): callers ask for another day.
@@ -232,6 +284,8 @@ export function parseDateInMessage(text, today) {
   const before = s.slice(0, at).replace(/\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|—|to|until|till|ถึง)\s*$/, '');
   if (/^\s*$/.test(before) || /(?:\b(?:on|at|by|from|until|till|before|starting|due)\s+(?:the\s+)?|(?:วัน|ภายใน|ก่อน|ถึง|ตั้งแต่)\s*)$/.test(before)) return p;
   if (/^[\s.!,]*$/.test(after)) return p;
+  // "next week at 9": a bare hour right after the day, at the end, still says when (the hour is asked).
+  if (/^\s*(?:,|at|@|ตอน|เวลา)\s*\d{1,2}(?:[:.]\d{2})?[\s.!,]*$/.test(after)) return p;
   if (/^\s*(?:,|at|@|from|ตอน|เวลา)?\s*(?:\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\b|น\.|โมง|ทุ่ม|นาฬิกา)|\d{1,2}:\d{2}|noon\b|midday\b|midnight\b|เที่ยง|บ่าย|ตี\s*\d)/.test(after)) return p;
   return null;
 }

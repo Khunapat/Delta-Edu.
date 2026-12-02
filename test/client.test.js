@@ -4,8 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 
-const SRC = readFileSync(new URL('../board/client.js', import.meta.url), 'utf8');
+// LF whatever the checkout (Windows may hold CRLF).
+const SRC = readFileSync(fileURLToPath(new URL('../board/client.js', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 function browser(server, { liff = null, ...opts2 } = {}) {
   const events = [];
@@ -69,6 +71,61 @@ test('board client: a save the server refuses is undone, so the screen matches t
   const snap = await db.doc('tasks/t1').get();
   assert.equal(snap.data().status, 'todo');
   assert.deepEqual(seen, ['todo', 'done', 'todo'], 'shown at once, then put back');
+});
+
+test('board client: create(data) posts op "create"; a 409 rejects with code "exists" and the screen ends as the server has it', async () => {
+  const server = { 'tasks/t1': { title: 'A', status: 'todo' } };
+  const posted = [];
+  let loads = 0;
+  const b = browser(async (url, opts, json) => {
+    if (url.endsWith('/me')) return json(200, { member: { nickname: 'Best' } });
+    if (url.endsWith('/data')) { loads++; return json(200, { docs: JSON.parse(JSON.stringify(server)), etag: 'e' + loads }); }
+    if (url.endsWith('/write')) {
+      const w = JSON.parse(opts.body);
+      posted.push(w);
+      if (w.op !== 'create') return json(400, { error: 'bad op' });
+      if (server[w.path]) return json(409, { error: 'exists' });
+      server[w.path] = w.data;
+      return json(200, { ok: true });
+    }
+    return json(404, {});
+  });
+  const db = await b.window.claude.use('db');
+  assert.equal(typeof db.doc('tasks/x').create, 'function');
+  assert.equal(typeof db.collection('tasks').doc('x').create, 'function', 'collection(name).doc(id) has it too');
+  // a free id: saved, shown at once
+  const seen = [];
+  db.doc('tasks/ma0000000001').onSnapshot((s) => seen.push(s.exists ? s.data().title : null));
+  await new Promise((r) => setTimeout(r, 5));
+  await db.collection('tasks').doc('ma0000000001').create({ title: 'Make the flyer', meeting: 'g1' });
+  assert.deepEqual(plain(posted.at(-1)), { op: 'create', path: 'tasks/ma0000000001', data: { title: 'Make the flyer', meeting: 'g1' } });
+  assert.deepEqual(seen, [null, 'Make the flyer']);
+  // someone else made it first (this page has not heard yet): 409 -> code "exists", and the page ends with THEIR task
+  server['tasks/ma0000000002'] = { title: 'Book the room', by: 'Jai' };
+  const seen2 = [];
+  db.doc('tasks/ma0000000002').onSnapshot((s) => seen2.push(s.exists ? s.data().title : null));
+  await new Promise((r) => setTimeout(r, 5));
+  const before = loads;
+  const err = await db.doc('tasks/ma0000000002').create({ title: 'Book a room (my wording)' }).then(() => null, (e) => e);
+  assert.ok(err, 'rejected');
+  assert.equal(err.code, 'exists');
+  assert.equal(err.message, 'exists');
+  assert.ok(loads > before, 'the data was read again before the page hears about it');
+  assert.deepEqual(plain((await db.doc('tasks/ma0000000002').get()).data()), { title: 'Book the room', by: 'Jai' }, 'the first task is kept, not my copy');
+  assert.deepEqual(seen2, [null, 'Book a room (my wording)', null, 'Book the room'], 'my copy is taken back, then theirs arrives');
+  assert.equal(Object.keys(server).filter((p) => p.startsWith('tasks/ma')).length, 2, 'no second document');
+  // a document this page already shows is never painted over by a create
+  const seen3 = [];
+  db.doc('tasks/t1').onSnapshot((s) => seen3.push(s.data()?.title));
+  await new Promise((r) => setTimeout(r, 5));
+  await assert.rejects(db.doc('tasks/t1').create({ title: 'B' }), (e) => e.code === 'exists');
+  assert.deepEqual(seen3, ['A'], 'the screen never showed the copy');
+  assert.equal(server['tasks/t1'].title, 'A');
+  // other failures keep their codes
+  const b2 = browser(async (url, opts, json) => (url.endsWith('/me') ? json(200, { member: { nickname: 'Best' } }) : url.endsWith('/data') ? json(200, { docs: {}, etag: 'e' }) : json(url.endsWith('/write') ? 403 : 404, { error: "Your role can't change this" })));
+  const db2 = await b2.window.claude.use('db');
+  await assert.rejects(db2.doc('decisions/x').create({ title: 'x' }), (e) => e.code === 'failed' && /can't change/.test(e.message));
+  assert.equal((await db2.doc('decisions/x').get()).exists, false, 'a refused create is undone');
 });
 
 test('board client: first sign-in shows "Who are you?" name buttons; a tap links and opens the board', async () => {
@@ -324,4 +381,77 @@ test('board client demo mode: &role=tutor gets the tutor view; the API guard blo
     await real.window.claude.use('db');
     assert.deepEqual(asked, ['/api/board/me', '/api/board/data'], q);
   }
+});
+
+test('board client demo mode: create saves once; the second create of the same id is refused with "exists" (no request)', async () => {
+  const b = demoBrowser('?demo=1');
+  const db = await b.window.claude.use('db');
+  const user = await b.window.claude.use('user');
+  const n = (await listOf(db, 'tasks')).length;
+  await db.doc('tasks/ma1234567890').create({ title: 'Draft the quiz for week 3', owner: 'Chai', status: 'todo', meeting: 'g1', action: 'Chai: Draft the quiz for week 3' });
+  const err = await db.doc('tasks/ma1234567890').create({ title: 'Another wording', owner: 'Alex', status: 'todo' }).then(() => null, (e) => e);
+  assert.equal(err && err.code, 'exists');
+  assert.equal(err.message, 'exists');
+  assert.equal((await db.doc('tasks/ma1234567890').get()).data().title, 'Draft the quiz for week 3', 'the first one is kept');
+  assert.equal((await listOf(db, 'tasks')).length, n + 1, 'one task, not two');
+  const act = Array.from(await user.activity(), (x) => x.text).filter((x) => /quiz for week 3|Another wording/.test(x)); // a plain array of this realm
+  assert.deepEqual(act, ['added the task "Draft the quiz for week 3"'], 'the refused create leaves no activity row');
+  // an existing sample document is refused too; after a delete the id is free again
+  await assert.rejects(db.doc('tasks/t1').create({ title: 'x' }), (e) => e.code === 'exists');
+  await db.doc('tasks/ma1234567890').delete();
+  await db.doc('tasks/ma1234567890').create({ title: 'Again', owner: 'Alex', status: 'todo' });
+  assert.equal((await db.doc('tasks/ma1234567890').get()).data().title, 'Again');
+  // set still replaces, update still merges
+  await db.doc('tasks/ma1234567890').set({ title: 'Replaced', status: 'todo' });
+  assert.deepEqual(plain((await db.doc('tasks/ma1234567890').get()).data()), { title: 'Replaced', status: 'todo' });
+  assert.deepEqual(b.calls, [], 'not one fetch');
+  // the tutor demo: create follows the role like set does
+  const t = demoBrowser('?demo=1&role=tutor');
+  const tdb = await t.window.claude.use('db');
+  await assert.rejects(tdb.doc('meetings/new1').create({ title: 'x' }), (e) => e.code === 'forbidden' && /can't change/.test(e.message));
+  await assert.rejects(tdb.doc('decisions/new1').create({ title: 'x' }), (e) => e.code === 'forbidden');
+  await assert.rejects(tdb.doc('members/m-new').create({ nickname: 'x' }), (e) => e.code === 'forbidden');
+  await tdb.doc('tasks/ma1234567890').create({ title: 'Tutor task', owner: 'Dao', status: 'todo' });
+  await assert.rejects(tdb.doc('tasks/ma1234567890').create({ title: 'Tutor task 2' }), (e) => e.code === 'exists');
+  assert.deepEqual(t.calls, []);
+});
+
+test('board client demo mode: a role without Decisions view gets meetings without their decisions, and cannot write them', async () => {
+  // partner: the sample meeting has its decision lines
+  const p = demoBrowser('?demo=1');
+  const pdb = await p.window.claude.use('db');
+  const puser = await p.window.claude.use('user');
+  const lines = (await pdb.doc('meetings/g1').get()).data().decisions;
+  assert.match(lines, /open-house week/);
+  // tutor (Meetings view, Decisions none): the same meeting, no decisions key at all, and none of its text anywhere
+  const t = demoBrowser('?demo=1&role=tutor');
+  const tdb = await t.window.claude.use('db');
+  const meetings = await listOf(tdb, 'meetings');
+  assert.ok(meetings.length >= 3);
+  for (const m of meetings) assert.ok(!('decisions' in m), m.id + ' has no decisions field for a tutor');
+  assert.ok(meetings.find((m) => m.id === 'g1').actions.includes('Poster'), 'action items and notes stay');
+  const everything = JSON.stringify(await Promise.all(['tasks', 'milestones', 'classes', 'decisions', 'meetings', 'notes', 'members'].map((c) => listOf(tdb, c))));
+  for (const line of lines.split('\n')) assert.ok(!everything.includes(line), 'not sent to a tutor: ' + line);
+  // a custom role that keeps the minutes (Meetings edit, Decisions none), set up on the demo Team page
+  const roles = plain((await pdb.doc('settings/roles').get()).data().roles);
+  const pages = { ...roles.find((r) => r.id === 'tutor').pages, meetings: 'edit', decisions: 'none' };
+  await puser.team({ op: 'saveRoles', roles: roles.concat([{ id: 'minutes', name: 'Minutes', color: '#555555', manage: false, pages }]) });
+  await puser.team({ op: 'setAccess', nickname: 'Alex', roleId: 'minutes' });
+  const me = await puser.me();
+  assert.deepEqual([me.roleId, me.pages.meetings, me.pages.decisions], ['minutes', 'edit', 'none']);
+  assert.ok(!('decisions' in (await pdb.doc('meetings/g1').get()).data()), 'stripped as soon as the role changes');
+  assert.equal((await listOf(pdb, 'decisions')).length, 0);
+  // their edits go through, a decisions field never does (update, set, create), and nothing is shown back
+  await pdb.doc('meetings/g1').update({ title: 'Weekly (renamed)', decisions: 'Sneaked in' });
+  let g1 = (await pdb.doc('meetings/g1').get()).data();
+  assert.equal(g1.title, 'Weekly (renamed)');
+  assert.ok(!('decisions' in g1));
+  await pdb.doc('meetings/g1').set({ title: 'Weekly (set)', date: g1.date, decisions: 'Sneaked in', actions: '', notes: '' });
+  g1 = (await pdb.doc('meetings/g1').get()).data();
+  assert.deepEqual([g1.title, 'decisions' in g1], ['Weekly (set)', false]);
+  await pdb.doc('meetings/new1').create({ title: 'Tutor sync', date: g1.date, decisions: 'Sneaked in', actions: 'Dao: Bring the quiz' });
+  const made = (await pdb.doc('meetings/new1').get()).data();
+  assert.deepEqual([made.title, made.actions, 'decisions' in made], ['Tutor sync', 'Dao: Bring the quiz', false]);
+  assert.ok(!JSON.stringify(await listOf(pdb, 'meetings')).includes('Sneaked in'));
+  assert.deepEqual(p.calls.concat(t.calls), [], 'not one fetch');
 });
