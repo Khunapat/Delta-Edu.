@@ -168,8 +168,10 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   "Nick (LINE name)" + LINE picture (`line_name`, `line_picture`).
 
 ## Open items (as of the last session)
-- Not deployed yet: walk Jai through setup step by step (new LINE OA + Messaging
-  API channel, Gemini key, new Sheet, deploy, LINE settings, linking, optional board).
+- Deployed and in use (bot, board, LIFF sign-in). The AI prompt changes have only been
+  tested with a fake AI: ask Jai how "why is … blocked?" and "make a meeting …" went.
+- Jai to confirm two kept exceptions: un-mentioned notes right after `@Delta meeting`
+  (one AI call), and the 08:00 DM for a planned meeting (one push per attendee).
 - Who leads LITE (Kiak?) and which tutors join besides Kiak: ask Jai, then update
   `knowledge/delta-edu.md` and `TEAM_SEED`.
 - After the first deploy, Jai pastes the private facts (roadmap, open decisions,
