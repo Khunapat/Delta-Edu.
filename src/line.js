@@ -161,10 +161,19 @@ export class Line {
     try { await this.client.showLoadingAnimation({ chatId: userId, loadingSeconds: seconds }); } catch { /* 1:1 only */ }
   }
 
-  async content(messageId) {
+  /** A message's file (image, voice note). With maxBytes, a bigger file stops the download and throws. */
+  async content(messageId, { maxBytes = 0 } = {}) {
     const stream = await this.blob.getMessageContent(messageId);
     const chunks = [];
-    for await (const c of stream) chunks.push(c);
+    let size = 0;
+    for await (const c of stream) {
+      size += c.length;
+      if (maxBytes && size > maxBytes) {
+        stream.destroy?.();
+        throw Object.assign(new Error('content too large'), { tooLarge: true });
+      }
+      chunks.push(c);
+    }
     return Buffer.concat(chunks);
   }
 }

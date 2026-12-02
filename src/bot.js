@@ -6,23 +6,42 @@
 
 import { understand } from './ai/brain.js';
 import { AiOff, AiResting } from './ai/index.js';
-import { command, detectUpdate, matchTasks } from './rules.js';
-import { addDays, diffDays, formatDay, isDayKey, normalizeDate, parseThaiDate } from './dates.js';
+import { command, detectUpdate, matchTasks, namesTask, ownUpdate } from './rules.js';
+import { addDays, clock12, clockNow, diffDays, formatDay, formatStamp, formatWhen, isDayKey, isTime, looseTime, normalizeDate, parseDateInMessage, parseDateRange, parseThaiDate, parseTimes, saysClockInWords } from './dates.js';
 import { newId, ownersOf, byDue, normName, normBrand, BRANDS, DEFAULT_BRAND } from './team.js';
 import * as F from './flex.js';
 import { mentionText } from './line.js';
 import { readMeeting } from './ai/meeting.js';
-import { forAi, MAX_AUDIO_BYTES } from './media.js';
+import { forAi, imageMime, MAX_AUDIO_BYTES, MAX_PHOTO_BYTES } from './media.js';
 import { timingSafeEqual } from 'node:crypto';
 import { upcomingClasses, decisionLists, ladderBands, payout, thb } from './classes.js';
-import { can, atLeast } from './roles.js';
+import { can, canWrite, atLeast } from './roles.js';
+import { logDetail, taskChange, visibleActivity, LOGGED } from './activity.js';
+import { plannedMeetings } from './meetings.js';
+import { scrub } from './knowledge.js';
 
 const DRAFT_TTL_MS = 24 * 3600_000;
 const NEW_TASK = /^(?:new task|task|งานใหม่)\s*[:：]/i;
-// "meeting notes: …" / "meeting: …" (or the old Thai "ประชุม: …") with the notes after it
 /** An action item as saved on the board's meeting (one line): "Jai, Kiak: Make the flyer (2026-12-05)"; "?" = nobody yet. */
 export const actionLine = (a) => `${a.owners.join(', ') || '?'}: ${a.title}${a.due ? ` (${a.due})` : ''}`;
+// "meeting notes: …" / "minutes: …" are always notes of a meeting that was held. A bare "meeting: …"
+// (or the old Thai "ประชุม: …") is notes only when it reads like notes or the bot is waiting for
+// notes; a short "meeting: me and Kiak on Friday at 9 pm" is a meeting to plan and goes to the AI.
+const NOTES_INLINE = /^(?:meeting\s+notes?|minutes|บันทึกประชุม|สรุปประชุม)\s*[:：]\s*([\s\S]+)$/i;
 const MEETING_INLINE = /^(?:meeting(?:\s+notes?)?|minutes|บันทึกประชุม|สรุปประชุม|ประชุม)\s*[:：]\s*([\s\S]+)$/i;
+const NOTES_WORDS = /\b(?:discussed|decided|agreed|talked about|action items?|summary|recap|attendees)\b|ตกลง|สรุป|คุยเรื่อง|คุยกัน/i;
+/** More than one line or sentence, long, or words like "agreed" / "discussed". */
+const looksLikeNotes = (body) => /\n/.test(body.trim()) || body.length > 160 || /[.!?。]\s+\S/.test(body) || NOTES_WORDS.test(body);
+/** The notes after "meeting notes:" (or after "meeting:" when they read like notes), else null. */
+export function inlineNotes(text) {
+  const t = String(text || '').trim();
+  const explicit = NOTES_INLINE.exec(t);
+  if (explicit) return explicit[1];
+  const m = MEETING_INLINE.exec(t);
+  return m && looksLikeNotes(m[1]) ? m[1] : null;
+}
+/** How to plan a meeting by typing (said when "meeting" could mean either). */
+const planHint = (c, botName) => `To plan a meeting, type it in one line, e.g. "${c.chat === 'group' ? `@${botName} ` : ''}meeting with Kiak on Friday 7 pm".`;
 const MEETING_TTL_MS = 24 * 3600_000;
 const AWAIT_TTL_MS = 30 * 60_000;
 /** "Your role can't see …": what a role without the page is told (no AI, no guessing). */
@@ -30,6 +49,15 @@ const NO_ACCESS = (what) => `Your role can't see ${what}. Ask a partner if you n
 const NO_TASK_EDIT = "Your role can't add or change tasks. Ask a partner if you need it.";
 const PRIVATE_HERE = (what) => `${what} aren't for everyone in this group. Ask me in our 1:1 chat.`;
 const ADMIN_CODE_TTL_MS = 30 * 60_000;
+// Things added by typing (not tasks): where each kind lives on the board, and what to call it.
+const ITEM_COLL = { meeting: 'meetings', class: 'classes', decision: 'decisions', milestone: 'milestones', note: 'notes' };
+const ITEM_PAGE_NAME = { meeting: 'Meetings', class: 'Classes', decision: 'Decisions', milestone: 'Timeline', note: 'Notes' };
+const UPDATE_ACTIONS = { done: 'done', postpone: 'postpone', blocked: 'blocked', unblock: 'unblock', start: 'start', assign: 'assign' };
+const NOT_YOURS = "This isn't your task. The owner or an admin can update it.";
+/** A question about why / who / when something happened is never the team overview card. */
+const ASKS_WHY = /\b(why|how come|what happened|who (?:did|moved|blocked|marked|changed|made|set)|when did)\b|ทำไม|ใครเป็นคน/i;
+/** Title words too common to tell which task a question is about. */
+const COMMON = new Set(['the', 'and', 'for', 'with', 'from', 'what', 'why', 'who', 'when', 'how', 'got', 'did', 'was', 'are', 'you', 'our', 'one', 'team', 'task', 'tasks', 'done', 'blocked', 'moved', 'this', 'that', 'new', 'plan']);
 const NEED_CODE = 'Setting up? Admin: send the setup code shown at the end of setup.sh in Cloud Shell, like "admin 1a2b3c4d". Teammates: wait until the admin has set up the team group.';
 
 export class Bot {
@@ -147,16 +175,16 @@ export class Bot {
     if (!c.member) return this.reply(c, F.textMsg(`We haven't met yet 🙂 Open a 1:1 chat with ${this.name} and send "I am <nickname>" first.`));
 
     if (cmd) return this.onCommand(c, cmd);
-    const notes = MEETING_INLINE.exec(text);
-    if (notes) return this.processMeeting(c, { text: notes[1] });
     // "@Delta <notes>" right after "@Delta meeting" from the same person = the meeting notes
     if ((await this.peekAwait(c))?.type === 'meeting') {
       await this.db.kvDel('await:' + c.uid);
-      return this.processMeeting(c, { text });
+      return this.processMeeting(c, { text: MEETING_INLINE.exec(text)?.[1] || text });
     }
+    const notes = inlineNotes(text);
+    if (notes) return this.processMeeting(c, { text: notes });
 
     const mentioned = [...new Set(Object.values(nickByUid))];
-    return this.withAi(c, text, { mentioned });
+    return this.withAi(c, text, { mentioned, quotedId: msg.quotedMessageId });
   }
 
   linkHere(c) {
@@ -201,11 +229,11 @@ export class Bot {
     }
     if (cmd) return this.onCommand(c, cmd);
 
+    const notes = inlineNotes(text);
+    if (notes) return this.processMeeting(c, { text: notes });
+
     // "new task: ..." (from the menu bar's New task button) always means a new task,
     // never an update, even if it contains words like done or postpone.
-    const notes = MEETING_INLINE.exec(text.trim());
-    if (notes) return this.processMeeting(c, { text: notes[1] });
-
     const fresh = NEW_TASK.exec(text.trim());
     if (fresh) {
       const rest = text.trim().slice(fresh[0].length).trim();
@@ -214,16 +242,20 @@ export class Bot {
       return this.withAi(c, `Create a new task: ${rest}`, {});
     }
 
-    // "slides done" / "push to monday" / "blocked, waiting for Best" without AI when clear.
-    const action = detectUpdate(text);
-    if (action) {
+    // "slides done" / "push to monday" / "blocked, waiting for Best" without AI, only when it is
+    // plainly an update of the sender's own task. A question ("why is the flyer blocked?"), someone
+    // else's task ("mark Best's plan done"), something to add ("note: …", "plan a meeting …") or
+    // words that match none of their tasks go to the AI: a task is never guessed.
+    const others = (await this.team.members()).filter((m) => m.nickname !== c.member.nickname).flatMap((m) => [m.nickname, ...m.aliases]);
+    const upd = ownUpdate(text, { others });
+    if (upd) {
       const mine = await this.team.openTasksOf(c.member.nickname);
-      let hits = matchTasks(text, mine);
-      if (!hits.length && mine.length === 1) hits = mine;
-      if (hits.length === 1) return this.applyUpdate(c, hits[0], action, { text });
-      if (hits.length > 1) return this.askWhichTask(c, hits, action, text);
+      // No task words at all ("done"): the only open task, or ask which. Else every word must be in the title.
+      const hits = upd.words.length ? matchTasks(text, mine).filter((x) => namesTask(upd.words, x)) : mine;
+      if (hits.length === 1) return this.applyUpdate(c, hits[0], upd.action, { text });
+      if (hits.length > 1) return this.askWhichTask(c, hits, upd.action, text);
     }
-    return this.withAi(c, text, {});
+    return this.withAi(c, text, { quotedId: c.event.message.quotedMessageId });
   }
 
   /**
@@ -334,7 +366,7 @@ export class Bot {
         if (!(await this.groupMay(c, 'tasks'))) return this.reply(c, F.textMsg(PRIVATE_HERE("The team's tasks")));
         return this.reply(c, F.teamMessage({ members: await this.team.members(), tasks: await this.team.tasks(), today }));
       case 'brief':
-        return this.reply(c, await this.brief(c.member));
+        return this.reply(c, await this.brief(c.member, c));
       case 'settings':
         return this.reply(c, await this.settingsCard());
       case 'help':
@@ -357,6 +389,24 @@ export class Bot {
       }
       case 'pay':
         return this.reply(c, await this.payCard(c, cmd));
+      case 'activity': {
+        // Who did what lately, from the Log tab. In the group: only what everyone there may see.
+        const pages = c.chat === 'group' ? await this.groupPages(c.chatId) : c.member.pages;
+        const items = visibleActivity(await this.db.recentLog(400), pages, { max: 10 }).reverse();
+        return this.reply(c, F.activityMessage(items, { timeZone: this.cfg.timeZone, boardUri: this.boardUri() }));
+      }
+      case 'meetings': {
+        if (!can(c.member, 'meetings')) return this.reply(c, F.textMsg(NO_ACCESS('meetings')));
+        if (!(await this.groupMay(c, 'meetings'))) return this.reply(c, F.textMsg(PRIVATE_HERE('Meetings')));
+        const list = plannedMeetings(await this.boardDocs(), today, addDays(today, 13), cmd.mine ? { member: c.member } : {});
+        return this.reply(c, F.meetingsMessage(list, today, {
+          ...(cmd.mine ? { title: `${c.member.nickname}'s meetings · 14 days`, empty: 'You have no meetings in the next 14 days' } : {}),
+          boardUri: this.boardUri(),
+        }));
+      }
+      case 'meeting_new':
+        // "new meeting": plan one, or save notes of one that was held? Ask, never guess (no AI).
+        return this.reply(c, F.textMsg(`${planHint(c, this.name)}\nNotes of a meeting you already had? Tap "Send notes".`, F.quickReply([F.say('Send notes', this.cmd(c, 'meeting notes')), F.say('Meetings', this.cmd(c, 'meetings'))])));
       case 'meeting':
         await this.db.kvSet('await:' + c.uid, { type: 'meeting', chat: c.chatId, at: Date.now() });
         return this.reply(c, F.infoMessage({
@@ -379,7 +429,8 @@ export class Bot {
     return F.usageMessage({ ai, push, members: members.length, linked: members.filter((m) => m.line_user_id).length });
   }
 
-  async brief(member) {
+  /** The "today" card. `c` = the chat it is shown in: in the group, meetings only when everyone there may see them. */
+  async brief(member, c = null) {
     const today = this.today();
     const mine = await this.team.openTasksOf(member.nickname);
     const overdue = mine.filter((x) => x.due && x.due < today && x.status !== 'blocked');
@@ -387,9 +438,13 @@ export class Bot {
     const soon = mine.filter((x) => x.due && x.due > today && diffDays(today, x.due) <= 7);
     const blocked = mine.filter((x) => x.status === 'blocked');
     const rest = mine.filter((x) => !overdue.includes(x) && !dueToday.includes(x) && !soon.includes(x) && !blocked.includes(x));
+    // Today's planned meetings this person is in (or meetings for everyone), when their role may see meetings.
+    const meetings = this.store && can(member, 'meetings') && (!c || await this.groupMay(c, 'meetings'))
+      ? plannedMeetings(await this.boardDocs().catch(() => ({})), today, today, { member }) : [];
     return F.digestMessages({
       greeting: `${member.nickname}'s day`,
       today,
+      meetings,
       sections: [
         { label: '🔴 Overdue', tasks: overdue, color: '#C8462F' },
         { label: '📌 Due today', tasks: dueToday },
@@ -403,7 +458,7 @@ export class Bot {
 
   // ======================================================================
   // AI path (only for free-form text)
-  async withAi(c, text, { mentioned = [] }) {
+  async withAi(c, text, { mentioned = [], quotedId = '' }) {
     c.slow = true; // if the AI is slow and LINE's reply window closes, send the answer as one push
     if (c.chat === 'direct') this.line.showLoading(c.uid).catch(() => {});
     const today = this.today();
@@ -412,10 +467,14 @@ export class Bot {
     // so only what the least privileged linked member may see.
     const pages = c.chat === 'group' ? await this.groupPages(c.chatId, members) : c.member.pages;
     const seeTasks = atLeast(pages.tasks, 'view');
-    const [allTasks, allMilestones, streams, knowledge] = await Promise.all([
+    const [allTasks, allMilestones, streams, knowledge, log, media] = await Promise.all([
       this.team.tasks(), this.team.milestones(), this.team.streams(),
-      this.knowledge({ pages }).catch((err) => { console.warn('knowledge failed', err?.message || err); return ''; }),
+      this.knowledge({ pages, now: clockNow(this.cfg.timeZone, this.team.now()) }).catch((err) => { console.warn('knowledge failed', err?.message || err); return ''; }),
+      this.db.recentLog(400).catch(() => []),
+      this.quotedPhoto(quotedId),
     ]);
+    // Who did what lately (only pages this reader may see), so "why is Pure blocked?" has an answer.
+    const activity = visibleActivity(log, pages, { max: 40 }).map((a) => `${formatStamp(a.at, this.cfg.timeZone)} | ${a.who} | ${a.where} | ${a.text}`);
     // Without the Tasks page: in 1:1 only the sender's own tasks; in the group none.
     const tasks = seeTasks ? allTasks : c.chat === 'direct' ? allTasks.filter((x) => ownersOf(x).includes(c.member.nickname)) : [];
     const milestones = seeTasks ? allMilestones : [];
@@ -423,8 +482,8 @@ export class Bot {
     let out;
     try {
       out = await understand(this.ai, {
-        botName: this.name, chat: c.chat, text,
-        ctx: { today, sender: c.member.nickname, members, mentioned, streams, tasks, milestones, myTasks, knowledge },
+        botName: this.name, chat: c.chat, text, media,
+        ctx: { today, now: clockNow(this.cfg.timeZone, this.team.now()), sender: c.member.nickname, members, mentioned, streams, tasks, milestones, myTasks, knowledge, activity },
       });
     } catch (err) {
       if (err instanceof AiResting || err instanceof AiOff) {
@@ -437,35 +496,465 @@ export class Bot {
       console.error('ai failed', err?.message || err);
       return this.reply(c, F.textMsg("Sorry, I couldn't read that. Try again, or use \"my tasks\" / \"team\"."));
     }
-    await this.db.log(c.member.nickname, c.chat, 'ai:' + out.intent, text);
+    // What was typed, for the admin's eyes only (never shown as activity): phone numbers and emails
+    // masked, and a note's text not at all.
+    await this.db.log(c.member.nickname, c.chat, 'ai:' + out.intent, out.intent === 'add_item' && out.item.kind === 'note' ? '(note)' : scrub(text));
 
     switch (out.intent) {
       case 'create_tasks':
         if (out.tasks.length) return this.startDraft(c, out.tasks, { text, mentioned, members, streams, clarify: out.clarify });
         return this.reply(c, F.textMsg(out.clarify || 'What is the task, who does it, and when is it due?'));
+      case 'add_item':
+        return this.startItem(c, out.item, { text, members, clarify: out.clarify });
       case 'team_status':
+        // Only for "show the whole team". A why / who / what-happened question gets its answer; when
+        // the AI gave none, what the log has on it (no second AI call), never the team card.
+        if (ASKS_WHY.test(text)) return this.reply(c, out.answer ? F.textMsg(out.answer) : this.activityAbout(text, log, pages, { members, tasks }));
         return this.reply(c, F.teamMessage({ members, tasks, today }));
       case 'my_tasks':
         return this.reply(c, F.taskListMessage(myTasks || tasks.filter((x) => x.status !== 'done' && ownersOf(x).includes(c.member.nickname)).sort(byDue), today));
       case 'brief':
-        return this.reply(c, await this.brief(c.member));
+        return this.reply(c, await this.brief(c.member, c));
       case 'update_task':
-        return this.onAiUpdate(c, out, myTasks || tasks.filter((x) => x.status !== 'done' && ownersOf(x).includes(c.member.nickname)));
+        return this.onAiUpdate(c, out, { tasks, members, text });
       default:
         return this.reply(c, F.textMsg(out.answer || out.clarify || "There's nothing about this in the team data yet."));
     }
   }
 
-  async onAiUpdate(c, out, mine) {
-    const u = out.update || {};
-    const task = mine.find((x) => x.id === u.task_id);
-    const action = { done: 'done', postpone: 'postpone', blocked: 'blocked', unblock: 'unblock', start: 'start' }[u.action];
-    if (!action) return this.reply(c, F.textMsg(out.clarify || out.answer || 'Which task, and what should I do with it?'));
-    if (!task) {
-      if (!mine.length) return this.reply(c, F.textMsg("You don't have any open tasks."));
-      return this.askWhichTask(c, mine.slice(0, 12), action, u.date_text || u.reason || '');
+  /**
+   * The activity card for a why / who / what-happened question, from the Log tab: the entries that
+   * name a person or a task word from the question when there are any, else the latest ones.
+   */
+  activityAbout(text, log, pages, { members = [], tasks = [] } = {}) {
+    const all = visibleActivity(log, pages, { max: 200 });
+    const low = ` ${String(text).toLowerCase()} `;
+    const has = (w) => new RegExp(`(?<![\\p{L}\\d])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'iu').test(low);
+    const people = members.filter((m) => [m.nickname, ...m.aliases].some((n) => n && has(n.toLowerCase()))).map((m) => m.nickname.toLowerCase());
+    const words = [...new Set(tasks.flatMap((x) => String(x.title || '').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)).filter((w) => w.length >= 3 && !COMMON.has(w) && has(w)))];
+    const keys = [...people, ...words];
+    const about = keys.length ? all.filter((a) => keys.some((k) => `${a.who} ${a.text}`.toLowerCase().includes(k))) : [];
+    return F.activityMessage((about.length ? about : all).slice(-10).reverse(), {
+      timeZone: this.cfg.timeZone, boardUri: this.boardUri(),
+      title: about.length ? 'What the history says' : 'What happened lately',
+    });
+  }
+
+  /** The photo the sender replied to, ready for the AI: [{ mimeType, data }] or [] (not a photo, too big, or LINE said no). */
+  async quotedPhoto(messageId) {
+    if (!messageId) return [];
+    try {
+      const buf = await this.line.content(messageId, { maxBytes: MAX_PHOTO_BYTES });
+      const mimeType = imageMime(buf);
+      return mimeType && buf.length <= MAX_PHOTO_BYTES ? [{ mimeType, data: buf.toString('base64') }] : [];
+    } catch { return []; } // a text, a sticker, an expired photo: carry on without it
+  }
+
+  /** Names as typed -> team nicknames ("@me" = the sender). Names not on the team list come back in `unknown`. */
+  resolvePeople(raw, members, sender) {
+    const names = []; const unknown = [];
+    for (const r of raw || []) {
+      const v = String(r || '').trim();
+      if (!v) continue;
+      if (/^@?(me|myself|i)$/i.test(v)) { if (!names.includes(sender)) names.push(sender); continue; }
+      const n = normName(v);
+      const m = members.find((x) => normName(x.nickname) === n || x.aliases.some((al) => normName(al) === n));
+      if (m) { if (!names.includes(m.nickname)) names.push(m.nickname); } else if (!unknown.includes(v)) unknown.push(v);
     }
-    return this.applyUpdate(c, task, action, { text: u.date_text || u.reason, aiDate: u.date, reason: u.reason });
+    return { names, unknown };
+  }
+
+  /**
+   * The AI read "change this task". Own task: done at once (as before). Someone else's: only the
+   * creator or an admin, and first a card to confirm. Giving a task to someone always asks first.
+   */
+  async onAiUpdate(c, out, { tasks, members, text = '' }) {
+    const u = out.update || {};
+    const me = c.member.nickname;
+    const open = tasks.filter((x) => x.status !== 'done');
+    const mine = open.filter((x) => ownersOf(x).includes(me)).sort(byDue);
+    const action = UPDATE_ACTIONS[u.action];
+    if (!action) return this.reply(c, F.textMsg(out.clarify || out.answer || 'Which task, and what should I do with it?'));
+    const task = open.find((x) => x.id === u.task_id);
+    let people = [];
+    if (action === 'assign') {
+      const r = this.resolvePeople(u.people, members, me);
+      people = r.names;
+      if (!people.length) {
+        return this.reply(c, F.textMsg(`${r.unknown.length ? `${r.unknown.join(', ')} ${r.unknown.length > 1 ? 'are' : 'is'} not on the team list. ` : ''}Who should take ${task ? `"${task.title}"` : 'it'}? Name someone on the team list.`));
+      }
+    }
+    const opts = { text: u.date_text || u.reason || '', aiDate: u.date, reason: u.reason, people };
+    if (!task) {
+      // "move the pricing sync to Friday" about a planned meeting is not a task update: say where to
+      // change it instead of offering tasks to pick from.
+      const meeting = action === 'postpone' && !open.some((x) => normName(text).includes(normName(x.title))) ? await this.plannedMeetingIn(c, text) : null;
+      if (meeting) {
+        const uri = this.boardUri();
+        return this.reply(c, F.textMsg(`"${meeting.title}" (${formatWhen(meeting, this.today())}) is a planned meeting. I can't move or cancel meetings from chat yet: edit it on the board, Meetings page.`, uri ? F.quickReply([{ type: 'uri', label: 'Open board', uri }]) : undefined));
+      }
+      // Never guess which task. Offer the ones the AI said could be meant; else, when the message
+      // names a teammate ("mark Pure's task done"), that teammate's; else the sender's own; else
+      // the ones they may change. A pick that isn't the sender's own still gets the confirm card.
+      const ids = new Set((u.candidates || []).map(String));
+      let pool = open.filter((x) => ids.has(x.id));
+      let whose = '';
+      if (!pool.length) {
+        const named = this.namedInTask(text, members, { action, skip: [me, ...people] });
+        if (named.length) {
+          whose = named.join(' / ');
+          pool = open.filter((x) => ownersOf(x).some((n) => named.includes(n))).sort(byDue);
+          if (!pool.length) return this.reply(c, F.textMsg(`${whose} ${named.length > 1 ? 'have' : 'has'} no open tasks.`));
+        }
+      }
+      if (!pool.length) pool = mine;
+      if (!pool.length) { for (const x of open) if (await this.canEdit(c, x)) pool.push(x); }
+      if (!pool.length) return this.reply(c, F.textMsg("You don't have any open tasks."));
+      if (pool.length === 1 && (whose || ids.size)) { // one task left that can be meant: still a confirm when it isn't theirs
+        const only = pool[0];
+        if (action !== 'assign' && ownersOf(only).includes(me)) return this.applyUpdate(c, only, action, opts);
+        if (!await this.canEdit(c, only)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
+        return this.confirmUpdate(c, only, action, opts);
+      }
+      return this.askWhichTask(c, pool.slice(0, 12), action, opts.text, { people, aiDate: opts.aiDate, reason: opts.reason, whose });
+    }
+    if (action !== 'assign' && ownersOf(task).includes(me)) return this.applyUpdate(c, task, action, opts);
+    if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
+    return this.confirmUpdate(c, task, action, opts);
+  }
+
+  /** The upcoming planned meeting whose title is in the message, or null (also when this chat may not see meetings). */
+  async plannedMeetingIn(c, text) {
+    const n = normName(text);
+    if (!n || !this.store || !can(c.member, 'meetings') || !(await this.groupMay(c, 'meetings'))) return null;
+    const list = plannedMeetings(await this.boardDocs().catch(() => ({})), this.today(), '9999-12-31');
+    return list.find((m) => normName(m.title).length >= 5 && normName(m.title) !== 'meeting' && n.includes(normName(m.title))) || null;
+  }
+
+  /**
+   * Teammates the message names as the task's people ("mark Pure's task done" -> ['Pure']). Not
+   * counted: `skip` (the sender, the people a task is handed to) and names in a blocker's reason
+   * ("blocked, waiting for Best").
+   */
+  namedInTask(text, members, { action = '', skip = [] } = {}) {
+    let s = String(text || '');
+    if (action === 'blocked') { const cut = /\bblocked\b|\bstuck\b|\bwaiting (?:for|on)\b|ติด/i.exec(s); if (cut) s = s.slice(0, cut.index); }
+    const has = (n) => new RegExp(`(?<![\\p{L}\\d])@?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:['’]s)?(?![\\p{L}\\d])`, 'iu').test(s);
+    return members.filter((m) => !skip.includes(m.nickname) && [m.nickname, ...m.aliases].some((n) => n && has(n))).map((m) => m.nickname);
+  }
+
+  /** 'Mark "X" (Pure) done?' Yes / Cancel, before changing a task that isn't the sender's (or handing one over). */
+  async confirmUpdate(c, task, action, { text = '', aiDate = '', reason = '', people = [] } = {}) {
+    const today = this.today();
+    const owners = ownersOf(task).join(', ');
+    const name = `"${task.title}"${owners ? ` (${owners})` : ''}`;
+    const lines = [];
+    let title;
+    if (action === 'postpone') {
+      // Same rule as applyUpdate: our parser decides; the AI's day only for words ours cannot read at all.
+      const p = parseThaiDate(text, today);
+      const picked = p ? p.date || '' : (text && isDayKey(aiDate) ? aiDate : '');
+      const date = picked >= today ? picked : '';
+      title = date ? `Move ${name} to ${formatDay(date, today)}?` : `Move ${name} to another day?`;
+      if (!date) lines.push("I'll ask for the day next.");
+    } else if (action === 'blocked') {
+      title = `Mark ${name} blocked?`;
+      lines.push(reason ? `Reason: ${reason}` : "I'll ask what is in the way next.");
+    } else if (action === 'assign') title = `Give "${task.title}" to ${people.join(', ')}?${owners ? ` Now: ${owners}.` : ''}`;
+    else title = { done: `Mark ${name} done?`, start: `Mark ${name} as started?`, unblock: `Mark ${name} as unblocked?` }[action];
+    lines.unshift(`${task.stream || DEFAULT_BRAND} · ${task.due ? `due ${formatDay(task.due, today)}` : 'no due date'}${task.status === 'blocked' ? ' · blocked' : ''}`);
+    const id = newId();
+    await this.db.kvSet('upd:' + id, { taskId: task.id, action, text, aiDate, reason, people, by: c.member.nickname, chat: c.chatId, at: Date.now() });
+    return this.reply(c, F.infoMessage({
+      title, sub: `Asked by ${c.member.nickname} · nothing changes until you tap Yes`, alt: title, lines,
+      buttons: [F.postback('Yes', `a=uy&u=${id}`, 'Yes'), F.postback('Cancel', `a=un&u=${id}`, 'Cancel')],
+    }));
+  }
+
+  // ======================================================================
+  // Things added by typing that are not tasks: a planned meeting, a class, a decision, a milestone,
+  // a note. The AI only suggests; people, dates and times are checked here, the role decides, and
+  // nothing is saved until someone taps Save on the card.
+  async startItem(c, it, { text = '', members, clarify = '' }) {
+    const kind = F.ITEM_KINDS[it?.kind] ? it.kind : '';
+    if (!kind) return this.reply(c, F.textMsg(clarify || 'What should I add: a meeting, a class, a decision, a milestone or a note?'));
+    if (!this.store) return this.reply(c, F.textMsg("I can't save that yet (the board isn't ready)."));
+    const k = F.ITEM_KINDS[kind];
+    if (!canWrite(c.member, `${ITEM_COLL[kind]}/x`)) {
+      return this.reply(c, F.textMsg(`Your role can't add ${kind === 'class' ? 'classes' : kind + 's'}. Ask a partner if you need it.`));
+    }
+    const today = this.today();
+    const notes = [];
+    let title = String(it.title || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const detail = String(it.detail || '').trim().slice(0, kind === 'note' ? 3000 : 300);
+    if (!title && kind === 'meeting') title = 'Meeting';
+    // A note without a title is named after its first line (that title is never written to the Log).
+    const autoTitle = !title && kind === 'note' && !!detail;
+    if (autoTitle) title = detail.split('\n')[0].slice(0, 60);
+    if (!title) {
+      return this.reply(c, F.textMsg(clarify || { class: 'Which course is the class for?', decision: 'What is the decision about?', milestone: 'What is the milestone called?', note: 'What should the note say?' }[kind]));
+    }
+
+    // People: only names on the team list; others are listed back and left out.
+    const who = k.people ? this.resolvePeople(it.people, members, c.member.nickname) : { names: [], unknown: [] };
+    let people = who.names;
+    if (kind === 'class' && people.length > 1) { people = []; notes.push('A class has one tutor: tap "Tutor" to pick who teaches.'); }
+    if (who.unknown.length) notes.push(`${who.unknown.join(', ')} ${who.unknown.length > 1 ? 'are' : 'is'} not on the team list, so I left ${who.unknown.length > 1 ? 'them' : 'that name'} out. Tap "${kind === 'class' ? 'Tutor' : 'People'}" to pick from the list.`);
+    // "meeting with Best": people are never added by guessing, so say when the asker is not in it.
+    if (kind === 'meeting' && people.length && !people.includes(c.member.nickname)) notes.push(`${c.member.nickname}, you are not in this meeting yet. Tap "People" to add yourself.`);
+
+    // Day(s): our parser decides; the AI's date only when ours can't read words the AI also saw.
+    let date = ''; let end = ''; let dateOptions = null;
+    const said = String(it.date_text || '').trim();
+    const saidEnd = String(it.end_date_text || '').trim();
+    // The AI missed the date words: a day in the message itself counts only where it clearly says
+    // when ("on Friday", "tomorrow 3 pm"), never as part of the topic ("the Monday post").
+    const inText = !said && k.needsDate ? parseDateInMessage(text, today) : null;
+    const range = kind === 'meeting' ? (parseDateRange([said, saidEnd].filter(Boolean).join(' to '), today) || (inText ? parseDateRange(text, today) : null)) : null;
+    if (range) ({ date, end } = range);
+    else {
+      const p = parseThaiDate(said, today) || inText;
+      if (p?.date) date = p.date;
+      else if (p?.ambiguous) dateOptions = { word: p.word, options: p.options };
+      else if (said && isDayKey(it.date) && it.date >= today) date = it.date;
+      if (date && date >= today && kind === 'meeting') {
+        // A last day: the AI's words, or what follows "to / until" after the first day in the text.
+        const src = said || (inText ? text : '');
+        const at = p?.word ? src.toLowerCase().indexOf(p.word.trim()) : -1;
+        const tail = at >= 0 ? /^\s*(?:to|until|till|through|thru|-|–|—|ถึง)\s*(.{1,40})/i.exec(src.slice(at + p.word.trim().length))?.[1] || '' : '';
+        const tailDay = parseThaiDate(tail, today);
+        const endWords = saidEnd || (tailDay?.date && tail.toLowerCase().indexOf(tailDay.word.trim()) <= 4 ? tail : '');
+        if (endWords) {
+          const e = parseThaiDate(endWords, date);
+          const last = e?.date || (!e && saidEnd && isDayKey(it.end_date) ? it.end_date : '');
+          if (last > date && diffDays(date, last) <= 60) end = last;
+          else if (last && last !== date) {
+            // Never dropped silently: "from 11 Dec to 10 Dec".
+            const back = (parseThaiDate(endWords, today)?.date || last) < date;
+            notes.push(`The last day ("${endWords.trim().slice(0, 30)}") is ${back ? 'before the first day' : 'more than 60 days after the first'}, so I left it out. Type the days again if that is wrong.`);
+          }
+        }
+      }
+    }
+    // Something already agreed has no "decide by" day (a day in the message is when it was decided).
+    if (kind === 'decision' && it.state === 'agreed') { date = ''; dateOptions = null; }
+    if (date && date < today) { date = ''; end = ''; dateOptions = null; notes.push('That day has already passed, so I left the date empty.'); }
+    // A day without a year that has passed this year lands next year: say so.
+    if (date && diffDays(today, date) > 300 && !/\d{4}/.test(said || text)) notes.push(`That day has passed this year, so I took ${formatDay(date, today)}. Tap "Date" if that is wrong.`);
+
+    // Time: our parser first. A bare number ("at 9") is asked: am or pm is never taken from the AI.
+    // The AI's time only for a clock time written in words that says the half of the day ("nine pm").
+    let time = ''; let endTime = ''; let timeOptions = null;
+    if (k.hasTime) {
+      const saidTime = String(it.time_text || '').trim();
+      const ours = parseTimes(saidTime);
+      const found = ours.length ? ours : saidTime ? [] : parseTimes(text);
+      [time = '', endTime = ''] = found;
+      if (!time && saidTime) {
+        const loose = looseTime(saidTime);
+        if (loose?.time) time = loose.time;
+        else if (loose?.options) timeOptions = { word: loose.word.slice(0, 30), options: loose.options };
+        else if (!/[\d๐-๙]/.test(saidTime) && saysClockInWords(saidTime) && isTime(it.time)) { time = it.time; endTime = isTime(it.end_time) ? it.end_time : ''; }
+      }
+      if (endTime && endTime <= time) endTime = '';
+    }
+
+    // A planned meeting with the same name already exists: Save would add a second one, not move it.
+    if (kind === 'meeting' && title !== 'Meeting') {
+      const same = plannedMeetings(await this.boardDocs().catch(() => ({})), today, '9999-12-31').find((m) => normName(m.title) === normName(title));
+      if (same) notes.push(`There is already a planned meeting "${same.title}" on ${formatWhen(same, today)}. To move or cancel it, edit it on the board (Meetings page); Save here adds a second one.`);
+    }
+
+    let brand = '';
+    if (kind === 'class') { brand = normBrand(it.brand) || normBrand(title); if (brand === 'Both') brand = ''; }
+    if (kind === 'milestone') brand = normBrand(it.brand) || DEFAULT_BRAND;
+
+    const draft = {
+      id: newId(), kind, chat: c.chatId, by: c.member.nickname, created: Date.now(),
+      title, people, date, end, time, end_time: endTime, brand, detail,
+      state: kind === 'decision' && it.state === 'agreed' ? 'agreed' : kind === 'decision' ? 'open' : '',
+      ...(dateOptions ? { dateOptions } : {}),
+      ...(timeOptions ? { timeOptions } : {}),
+      ...(autoTitle ? { autoTitle: true } : {}),
+    };
+    // One message for all the remarks, so the card, the remarks and the next question always fit.
+    return this.showItem(c, draft, { members, extra: notes.length ? [F.textMsg(notes.join('\n'))] : [] });
+  }
+
+  async loadItem(id) {
+    const d = id ? await this.db.kvGet('item:' + id, null) : null;
+    if (!d) return null;
+    if (Date.now() - (d.created || 0) > DRAFT_TTL_MS) { await this.db.kvDel('item:' + id); return null; }
+    return d;
+  }
+
+  /** Save the draft, show its card, and ask the next thing that is missing (one question at a time). */
+  async showItem(c, draft, { members = null, extra = [] } = {}) {
+    const q = this.itemQuestion(draft, members || await this.team.members());
+    await this.db.kvSet('item:' + draft.id, draft);
+    return this.reply(c, [F.itemDraftMessage(draft, this.today()), ...extra.slice(0, 2), q]);
+  }
+
+  /**
+   * What is still missing, as a question with buttons (null = nothing): which day ("next week"),
+   * the day, a class's tutor and brand, then once "What time?" for a meeting or class.
+   */
+  itemQuestion(draft, members) {
+    const k = F.ITEM_KINDS[draft.kind];
+    const today = this.today();
+    const id = draft.id;
+    if (draft.dateOptions && !draft.date) {
+      return F.textMsg(`Which day is "${draft.dateOptions.word}"?`, F.quickReply([
+        ...draft.dateOptions.options.map((o) => F.postback(o.label, `a=ids&k=${id}&v=${o.date}`, o.label)),
+        F.datePicker('Pick a date', `a=idt&k=${id}`, { min: today }),
+      ]));
+    }
+    if (k.needsDate && !draft.date) {
+      const what = draft.kind === 'meeting' && draft.title === 'Meeting' ? 'the meeting' : `"${draft.title}"`;
+      return F.textMsg(`Which day is ${what}?`, F.quickReply([F.datePicker('Pick a date', `a=idt&k=${id}`, { initial: today, min: today })]));
+    }
+    if (draft.kind === 'class' && !draft.people.length) return this.itemPeoplePicker(draft, members, `Who teaches "${draft.title}"?`);
+    if (draft.kind === 'class' && !['Uni', 'LITE'].includes(draft.brand)) {
+      return F.textMsg(`Is "${draft.title}" a Uni or a LITE class?`, F.quickReply([
+        F.postback('Uni (δelta Edu.)', `a=ibr&k=${id}&v=Uni`, 'Uni'), F.postback('LITE', `a=ibr&k=${id}&v=LITE`, 'LITE'),
+      ]));
+    }
+    if (k.hasTime && !draft.time && !draft.timeAsked) {
+      draft.timeAsked = true; // asked once: Save after this keeps "no time yet"
+      const two = (draft.timeOptions?.options || []).filter(isTime).slice(0, 2);
+      if (two.length === 2) {
+        // "at 9": morning or evening? Asked, never guessed.
+        return F.textMsg(`"${draft.timeOptions.word}": ${clock12(two[0])} or ${clock12(two[1])}?`, F.quickReply([
+          ...two.map((v) => F.postback(clock12(v), `a=its&k=${id}&v=${v}`, clock12(v))),
+          F.timePicker('Pick time', `a=itm&k=${id}`, { initial: two[1] }),
+          F.postback('No time yet', `a=int&k=${id}`, 'No time yet'),
+        ]));
+      }
+      return F.textMsg('What time?', F.quickReply([
+        F.timePicker('Pick time', `a=itm&k=${id}`, { initial: '19:00' }),
+        F.postback('No time yet', `a=int&k=${id}`, 'No time yet'),
+      ]));
+    }
+    return null;
+  }
+
+  itemPeoplePicker(draft, members, prompt) {
+    const single = draft.kind === 'class';
+    return F.textMsg(prompt || (single ? 'Who teaches? (tap one)' : `${F.ITEM_KINDS[draft.kind].people}? (tap to add / remove)`), F.quickReply(
+      members.slice(0, 13).map((m) => F.postback(`${draft.people.includes(m.nickname) ? '✓ ' : ''}${m.nickname}`, `a=ips&k=${draft.id}&n=${encodeURIComponent(m.nickname)}`)),
+    ));
+  }
+
+  /** Save tapped: check the role again, ask for what is still missing, then write the board document. */
+  async saveItem(c, draft) {
+    const coll = ITEM_COLL[draft.kind];
+    const id = draft.id;
+    const path = `${coll}/${id}`;
+    if (!this.store) return this.reply(c, F.textMsg("I can't save that yet (the board isn't ready)."));
+    if (!canWrite(c.member, path)) return this.reply(c, F.textMsg(`Your role can't add ${draft.kind === 'class' ? 'classes' : draft.kind + 's'}. Ask a partner if you need it.`));
+    const members = await this.team.members();
+    const q = this.itemQuestion(draft, members);
+    if (q) {
+      await this.db.kvSet('item:' + id, draft);
+      return this.reply(c, q);
+    }
+    const stamp = new Date().toISOString();
+    const base = { source: 'line', created: stamp, updated: stamp };
+    let data;
+    if (draft.kind === 'meeting') {
+      data = {
+        title: draft.title, date: draft.date, end: draft.end || '', time: draft.time || '', end_time: draft.end_time || '',
+        attendees: draft.people.join(', '), status: 'planned', notes: draft.detail || '', decisions: '', actions: '', ...base,
+      };
+    } else if (draft.kind === 'class') {
+      const mins = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+      data = {
+        date: draft.date, time: draft.time || '', end: draft.end_time || '', course: draft.title, brand: draft.brand, tutor: draft.people[0],
+        students: '', hours: draft.time && draft.end_time ? Math.round(((mins(draft.end_time) - mins(draft.time)) / 60) * 100) / 100 : '',
+        status: 'planned', note: draft.detail || '', ...base,
+      };
+    } else if (draft.kind === 'decision') {
+      data = { title: draft.title, area: '', status: draft.state === 'agreed' ? 'agreed' : 'open', owner: draft.people.join(', '), due: draft.date || '', outcome: '', ...base };
+    } else if (draft.kind === 'milestone') {
+      data = { title: draft.title, date: draft.date, stream: draft.brand || DEFAULT_BRAND, done: false, updated: stamp };
+    } else data = { title: draft.title, body: draft.detail || '', ...base };
+    // Write first, then drop the draft: the document's id is the draft's id, so a second tap on Save
+    // after a failed write just writes it again, and nothing typed is lost.
+    try {
+      await this.store.write({ op: 'set', path, data }, { by: c.member.nickname });
+    } catch (err) {
+      console.error('item save failed', err?.message || err);
+      return this.reply(c, F.textMsg("I couldn't save that just now. Tap Save again in a minute."));
+    }
+    await this.db.kvDel('item:' + id);
+    const today = this.today();
+    // A note's own words never go to the Log: only a title the person gave.
+    await this.db.log(c.member.nickname, c.chat, 'item_saved', logDetail({ kind: draft.kind, title: draft.autoTitle ? '' : draft.title, when: formatWhen(draft, today) }));
+    const uri = this.boardUri();
+    return this.reply(c, [
+      F.itemDraftMessage(draft, today, { saved: true }),
+      uri ? F.textMsg(`See it on the board: ${ITEM_PAGE_NAME[draft.kind]} page.`, F.quickReply([{ type: 'uri', label: 'Open board', uri }])) : null,
+    ]);
+  }
+
+  /** Buttons on the "to confirm" card of a meeting / class / decision / milestone / note. */
+  async onItemPostback(c, a, p, params) {
+    const draft = await this.loadItem(p.get('k'));
+    // Only in the chat where the card is, and only for roles that may add this kind of thing:
+    // every button (not just Save), so nobody without the page can change or cancel the draft.
+    if (!draft || draft.chat !== c.chatId) return this.reply(c, F.textMsg('This card was already saved or cancelled, or it expired (24 h).'));
+    if (!canWrite(c.member, `${ITEM_COLL[draft.kind]}/${draft.id}`)) return this.reply(c, F.textMsg(`Your role can't add ${draft.kind === 'class' ? 'classes' : draft.kind + 's'}. Ask a partner if you need it.`));
+    const today = this.today();
+    const shift = (from, to, v) => (isDayKey(v) && isDayKey(from) ? addDays(v, diffDays(from, to)) : '');
+    switch (a) {
+      case 'iok': return this.saveItem(c, draft);
+      case 'ix':
+        await this.db.kvDel('item:' + draft.id);
+        return this.reply(c, F.textMsg('Cancelled.'));
+      case 'idt':
+      case 'ids': {
+        const v = a === 'idt' ? params.date : p.get('v');
+        if (!isDayKey(v)) return;
+        if (v < today) return this.reply(c, F.textMsg('That day has passed. Pick another one.'));
+        draft.end = draft.end ? shift(draft.date, v, draft.end) : ''; // a meeting of several days keeps its length
+        draft.date = v;
+        delete draft.dateOptions;
+        return this.showItem(c, draft);
+      }
+      case 'its':
+      case 'itm': {
+        const v = a === 'itm' ? params.time : p.get('v');
+        if (!isTime(v)) return;
+        draft.time = v;
+        delete draft.timeOptions;
+        if (draft.end_time && draft.end_time <= draft.time) draft.end_time = '';
+        return this.showItem(c, draft);
+      }
+      case 'int':
+        delete draft.timeOptions;
+        draft.time = ''; draft.end_time = ''; draft.timeAsked = true;
+        return this.showItem(c, draft);
+      case 'ibr':
+        if (!['Uni', 'LITE'].includes(p.get('v'))) return;
+        draft.brand = p.get('v');
+        return this.showItem(c, draft);
+      case 'ipp':
+        if (!F.ITEM_KINDS[draft.kind].people) return;
+        return this.reply(c, this.itemPeoplePicker(draft, await this.team.members()));
+      case 'ips': {
+        const members = await this.team.members();
+        const m = await this.team.memberByName(p.get('n') || '');
+        if (!m || !F.ITEM_KINDS[draft.kind].people) return;
+        if (draft.kind === 'class') {
+          draft.people = [m.nickname];
+          return this.showItem(c, draft, { members });
+        }
+        draft.people = draft.people.includes(m.nickname) ? draft.people.filter((x) => x !== m.nickname) : [...draft.people, m.nickname];
+        await this.db.kvSet('item:' + draft.id, draft);
+        return this.reply(c, [F.itemDraftMessage(draft, today), this.itemPeoplePicker(draft, members, `Now: ${draft.people.join(', ') || '-'} (tap to add / remove)`)]);
+      }
+      default: return;
+    }
   }
 
   // ======================================================================
@@ -491,8 +980,9 @@ export class Bot {
       let dueOptions = null;
       const said = String(a.due_text || '').trim();
       // If the AI missed the date words, our parser may still find them in a one-task message.
-      const parsed = parseThaiDate(said, today) || (!said && aiTasks.length === 1 ? parseThaiDate(text, today) : null);
-      if (parsed?.date) due = parsed.date;
+      // ("by Friday", not the topic "the Monday post"). A day that has passed is asked again.
+      const parsed = parseThaiDate(said, today) || (!said && aiTasks.length === 1 ? parseDateInMessage(text, today) : null);
+      if (parsed?.date) due = parsed.date >= today ? parsed.date : '';
       else if (parsed?.ambiguous) dueOptions = parsed.options;
       else if (said && isDayKey(a.due_date) && a.due_date >= today) due = a.due_date;
 
@@ -561,7 +1051,7 @@ export class Bot {
     }
     await this.db.kvDel('draft:' + draft.id);
     const created = await this.team.createTasks(draft.tasks, c.member.nickname);
-    await this.db.log(c.member.nickname, c.chat, 'create_tasks', created.map((x) => x.title).join(' | '));
+    await this.db.log(c.member.nickname, c.chat, 'create_tasks', logDetail({ titles: created.map((x) => x.title) }));
     await this.reply(c, F.createdMessage(created, this.today(), c.member.nickname));
     await this.notifyAssigned(created, c.member.nickname).catch((err) => console.warn('assign DM failed', err?.message || err));
   }
@@ -594,20 +1084,40 @@ export class Bot {
     return !!task && (ownersOf(task).includes(c.member.nickname) || c.member.admin || task.created_by === c.member.nickname);
   }
 
-  async applyUpdate(c, task, action, { text = '', aiDate = '', reason = '' } = {}) {
+  async applyUpdate(c, task, action, { text = '', aiDate = '', reason = '', people = [] } = {}) {
     if (!can(c.member, 'tasks', 'edit')) return this.reply(c, F.textMsg(NO_TASK_EDIT));
-    if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg("This isn't your task. The owner or an admin can update it."));
+    if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg(NOT_YOURS));
     const today = this.today();
+    const who = { title: task.title, owner: ownersOf(task).join(', ') };
     switch (action) {
       case 'done': return this.markDone(c, task);
+      case 'assign': {
+        const members = await this.team.members();
+        const to = [...new Set((people || []).filter((n) => members.some((m) => m.nickname === n)))];
+        if (!to.length) return this.reply(c, F.textMsg(`Who should take "${task.title}"? Name someone on the team list.`));
+        const was = ownersOf(task);
+        if (to.length === was.length && to.every((n) => was.includes(n))) return this.reply(c, F.textMsg(`"${task.title}" is already with ${to.join(', ')}.`));
+        await this.team.updateTask(task.id, { owner: to.join(', ') });
+        await this.db.log(c.member.nickname, c.chat, 'assign', logDetail({ title: task.title, from: was.join(', '), to: to.join(', ') }));
+        const next = { ...task, owner: to.join(', ') };
+        await this.reply(c, F.resultMessage({
+          kind: 'assign', task: next, today, headline: `Now with ${to.join(', ')}`,
+          note: was.length ? `was ${was.join(', ')}` : undefined, noteColor: '#5F6B5B',
+        }));
+        // The new people get the usual private "new task" DM (at most one push a day each).
+        await this.notifyAssigned([next], c.member.nickname, { only: to.filter((n) => !was.includes(n)) }).catch((err) => console.warn('assign DM failed', err?.message || err));
+        return;
+      }
       case 'start':
         await this.team.updateTask(task.id, { status: 'doing' });
+        await this.db.log(c.member.nickname, c.chat, 'start', logDetail(who));
         return this.reply(c, F.resultMessage({
           kind: 'start', task: { ...task, status: 'doing' }, today, note: 'You got this 💪',
           buttons: [F.postback('Done ✓', `a=td&t=${task.id}`, `${task.title} done`)],
         }));
       case 'unblock':
         await this.team.updateTask(task.id, { status: 'doing', blocker: '' });
+        await this.db.log(c.member.nickname, c.chat, 'unblock', logDetail(who));
         return this.reply(c, F.resultMessage({
           kind: 'unblock', task: { ...task, status: 'doing', blocker: '' }, today,
           buttons: [F.postback('Done ✓', `a=td&t=${task.id}`, `${task.title} done`)],
@@ -636,10 +1146,10 @@ export class Bot {
     }
   }
 
-  async askWhichTask(c, tasks, action, text) {
-    const label = { done: 'is done', postpone: 'should move', blocked: 'is blocked', unblock: 'is unblocked', start: 'did you start' }[action] || action;
-    await this.db.kvSet('pendingtext:' + c.uid, { text, at: Date.now() });
-    return this.reply(c, F.textMsg(`Which task ${label}?`, F.quickReply(
+  async askWhichTask(c, tasks, action, text, { people = [], aiDate = '', reason = '', whose = '' } = {}) {
+    const label = { done: 'is done', postpone: 'should move', blocked: 'is blocked', unblock: 'is unblocked', start: whose ? 'is started' : 'did you start', assign: `goes to ${people.join(', ') || 'them'}` }[action] || action;
+    await this.db.kvSet('pendingtext:' + c.uid, { text, people, aiDate, reason, at: Date.now() });
+    return this.reply(c, F.textMsg(whose ? `Which of ${whose}'s tasks ${label}?` : `Which task ${label}?`, F.quickReply(
       tasks.slice(0, 12).map((x) => F.postback(x.title.slice(0, 20), `a=pick&t=${x.id}&x=${action}`, x.title)),
     )));
   }
@@ -647,7 +1157,7 @@ export class Bot {
   async markDone(c, task) {
     if (task.status === 'done') return this.reply(c, F.resultMessage({ kind: 'already', task, today: this.today() }));
     await this.team.updateTask(task.id, { status: 'done' });
-    await this.db.log(c.member.nickname, c.chat, 'done', task.title);
+    await this.db.log(c.member.nickname, c.chat, 'done', logDetail({ title: task.title, owner: ownersOf(task).join(', ') }));
     const line = `✓ ${ownersOf(task).join(', ')} · ${task.title}`;
     const doneTask = { ...task, status: 'done' };
     if (c.chat === 'group') {
@@ -664,7 +1174,7 @@ export class Bot {
     const today = this.today();
     if (date < today) return this.reply(c, F.textMsg('That day has passed. Pick another one.'));
     await this.team.updateTask(task.id, { due: date, status: task.status === 'blocked' ? 'blocked' : task.status });
-    await this.db.log(c.member.nickname, c.chat, 'postpone', `${task.title} -> ${date}`);
+    await this.db.log(c.member.nickname, c.chat, 'postpone', logDetail({ title: task.title, owner: ownersOf(task).join(', '), from: task.due, to: date }));
     return this.reply(c, F.resultMessage({
       kind: 'postpone', task: { ...task, due: date }, today,
       note: task.due ? `was ${formatDay(task.due, today)}` : undefined, noteColor: '#5F6B5B',
@@ -686,7 +1196,7 @@ export class Bot {
 
   async markBlocked(c, task, reason) {
     await this.team.updateTask(task.id, { status: 'blocked', blocker: reason.slice(0, 200) });
-    await this.db.log(c.member.nickname, c.chat, 'blocked', `${task.title}: ${reason}`);
+    await this.db.log(c.member.nickname, c.chat, 'blocked', logDetail({ title: task.title, owner: ownersOf(task).join(', '), reason }));
     const today = this.today();
     const blocked = { ...task, status: 'blocked', blocker: reason };
     const groupCard = this.blockedCard(blocked, reason, { by: c.member.nickname });
@@ -734,13 +1244,14 @@ export class Bot {
       console.error('meeting failed', err?.message || err);
       return this.reply(c, F.textMsg(`I couldn't read the meeting notes. Send them again, or type "meeting notes: …" as text.`));
     }
-    if (!out.isMeeting) return this.reply(c, F.textMsg("That doesn't look like meeting notes. If it is, type a short summary: what you discussed, who does what."));
+    if (!out.isMeeting) return this.reply(c, F.textMsg(`That doesn't look like meeting notes. If it is, type a short summary: what you discussed, who does what. ${planHint(c, this.name)}`));
     const nick = (raw) => {
       const n = normName(raw);
       return members.find((x) => normName(x.nickname) === n || x.aliases.some((al) => normName(al) === n))?.nickname || String(raw).trim();
     };
     // The meeting already happened: a weekday means the latest one up to today.
-    const said = out.dateText ? (normalizeDate(out.dateText) || parseThaiDate(out.dateText, addDays(today, -6))?.date || '') : '';
+    const heldOn = (words) => { const d = parseThaiDate(words, today)?.date; return d && d <= today ? d : parseThaiDate(words, addDays(today, -6))?.date || ''; };
+    const said = out.dateText ? (normalizeDate(out.dateText) || heldOn(out.dateText)) : '';
     const m = {
       id: newId(), chat: c.chatId, by: c.member.nickname, created: Date.now(),
       title: out.title || 'Team meeting', date: said && said <= today ? said : today,
@@ -748,12 +1259,12 @@ export class Bot {
       decisions: out.decisions.slice(0, 15), questions: out.questions.slice(0, 10),
       actions: out.actions.slice(0, 10).map((a) => {
         const p = parseThaiDate(String(a.due_text || ''), today);
-        const due = p?.date || (a.due_text && isDayKey(a.due_date) && a.due_date >= today ? a.due_date : '');
+        const due = p ? (p.date >= today ? p.date : '') : (a.due_text && isDayKey(a.due_date) && a.due_date >= today ? a.due_date : '');
         return { title: String(a.title).trim().slice(0, 120), owners: [...new Set((a.owners || []).map(nick))], due };
       }),
     };
     await this.db.kvSet('meeting:' + m.id, m);
-    await this.db.log(c.member.nickname, c.chat, 'meeting_read', `${m.title} (${media || 'text'})`);
+    await this.db.log(c.member.nickname, c.chat, 'meeting_read', scrub(`${m.title} (${media || 'text'})`));
     const card = F.meetingMessage(m, today);
     if (!out.actions.length) return this.reply(c, card);
     // Action items become task cards to confirm, with the usual questions about people and dates.
@@ -787,7 +1298,7 @@ export class Bot {
         data: { title: d.slice(0, 160), area: 'Meeting', status: 'agreed', outcome: `${m.title} · ${m.date}`, owner: '', due: '', meeting: m.id, source: 'line', created: stamp, updated: stamp },
       }, { by: c.member.nickname });
     }
-    await this.db.log(c.member.nickname, c.chat, 'meeting_saved', m.title);
+    await this.db.log(c.member.nickname, c.chat, 'meeting_saved', scrub(m.title));
     const liffId = this.cfg.board?.liffId;
     return this.reply(c, [
       F.meetingMessage(m, this.today(), { saved: true }),
@@ -868,13 +1379,27 @@ export class Bot {
   //   new owner      -> private "new task" DM (same once-a-day rule as chat)
   //   marked done    -> ✓ line for the group (rides on the next free reply / 18:00)
   //   marked blocked -> 🚧 card to the group right away
+  // Every change also goes to the Log tab (who, what changed), so "why is it blocked?" can be answered:
+  // tasks with what changed; meetings, decisions, classes and milestones by title only. Money, pay
+  // and notes are never logged.
   async boardChanged({ path, before, after, member }) {
-    if (!String(path).startsWith('tasks/') || !after) return;
-    const task = await this.team.task(path.split('/')[1]);
+    const [coll, id] = String(path).split('/');
+    if (coll !== 'tasks') {
+      const doc = after || before;
+      const title = doc ? String(doc.title || doc.course || '').trim() : '';
+      if (LOGGED[coll] && title) await this.db.log(member.nickname, 'board', 'board_item', logDetail({ coll, op: !after ? 'delete' : before ? 'update' : 'create', title }));
+      return;
+    }
+    if (!after) {
+      if (before?.title) await this.db.log(member.nickname, 'board', 'board_delete', logDetail({ title: before.title }));
+      return;
+    }
+    const task = await this.team.task(id);
     if (!task) return;
     const was = before ? ownersOf({ owner: /^unassigned$/i.test(before.owner || '') ? '' : before.owner }) : [];
     const added = ownersOf(task).filter((n) => !was.includes(n));
-    await this.db.log(member.nickname, 'board', before ? 'board_update' : 'board_create', task.title);
+    await this.db.log(member.nickname, 'board', before ? 'board_update' : 'board_create',
+      logDetail(before ? taskChange(before, after) : { title: task.title, owner: ownersOf(task).join(', '), due: task.due }));
     if (added.length && task.status !== 'done') {
       if (/^(no|false|0|off)$/i.test(String(task.notify ?? ''))) {
         // "Notify in LINE: Off" on the board: no new-task DM, and the 08:00 digest won't list it as new either.
@@ -937,10 +1462,30 @@ export class Bot {
     // ---- meeting card buttons ----
     if (a === 'mok' || a === 'mx') return this.finishMeeting(c, p.get('m'), a === 'mok');
 
+    // ---- meeting / class / decision / milestone / note to confirm ----
+    if (['iok', 'ix', 'idt', 'ids', 'itm', 'its', 'int', 'ibr', 'ipp', 'ips'].includes(a)) return this.onItemPostback(c, a, p, params);
+
+    // ---- "Mark X (Pure) done?" Yes / Cancel ----
+    if (a === 'uy' || a === 'un') {
+      const u = p.get('u') ? await this.db.kvGet('upd:' + p.get('u'), null) : null;
+      if (!u || u.chat !== c.chatId || Date.now() - (u.at || 0) > DRAFT_TTL_MS) return this.reply(c, F.textMsg('This question was already answered, or it expired (24 h).'));
+      const target = await this.team.task(u.taskId);
+      // Only someone who may change the task (or, to cancel, the person who asked) answers the card;
+      // a tap by anyone else leaves it for them.
+      const allowed = !target || await this.canEdit(c, target) || (a === 'un' && u.by === c.member.nickname);
+      if (!allowed) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? `${NOT_YOURS} The card is still there for ${u.by}.` : NO_TASK_EDIT));
+      await this.db.kvDel('upd:' + p.get('u'));
+      if (a === 'un') return this.reply(c, F.textMsg('OK, nothing changed.'));
+      if (!target) return this.reply(c, F.textMsg("I can't find this task any more (maybe deleted in the Sheet)."));
+      return this.applyUpdate(c, target, u.action, { text: u.text, aiDate: u.aiDate, reason: u.reason, people: u.people });
+    }
+
     // ---- draft buttons ----
     if (a?.startsWith('d') && p.get('d')) {
       const draft = await this.loadDraft(p.get('d'));
-      if (!draft) return this.reply(c, F.textMsg('This card was already confirmed or cancelled, or it expired (24 h).'));
+      if (!draft || draft.chat !== c.chatId) return this.reply(c, F.textMsg('This card was already confirmed or cancelled, or it expired (24 h).'));
+      // Same rule as the meeting / class cards: every button needs the role, not only Confirm.
+      if (!can(c.member, 'tasks', 'edit')) return this.reply(c, F.textMsg(NO_TASK_EDIT));
       const i = Number(p.get('i') || 0);
       const task = draft.tasks[i];
       const today = this.today();
@@ -1016,7 +1561,13 @@ export class Bot {
       case 'pick': {
         const pending = await this.db.kvGet('pendingtext:' + c.uid, null);
         await this.db.kvDel('pendingtext:' + c.uid);
-        return this.applyUpdate(c, task, p.get('x'), { text: pending?.text || '' });
+        const opts = { text: pending?.text || '', people: pending?.people || [], aiDate: pending?.aiDate || '', reason: pending?.reason || '' };
+        const x = UPDATE_ACTIONS[p.get('x')];
+        if (!x) return;
+        // Their own task: the tap is the yes. Someone else's: the confirm card first (as when typed).
+        if (ownersOf(task).includes(c.member.nickname)) return this.applyUpdate(c, task, x, opts);
+        if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
+        return this.confirmUpdate(c, task, x, opts);
       }
       default: return;
     }

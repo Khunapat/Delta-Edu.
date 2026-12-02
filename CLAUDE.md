@@ -70,6 +70,31 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   `decisions/<id>.meeting` link them back to the meeting (tasks point at the meeting;
   a missing meeting is ignored). Board Meetings page shows each meeting's decisions,
   tasks and action items not yet tasks (Record decision / Make task).
+- Activity (`src/activity.js`): every change (LINE and board) goes to the Log tab with what
+  changed (status from → to + blocker reason, due, owner, rename; meetings / decisions /
+  classes / milestones by title; never money, pay, note text or what people typed to the AI).
+  `activity` card (no AI), `GET /api/board/activity`, and RECENT ACTIVITY in the AI context so
+  "why is Pure blocked?" gets who / when / where / reason. `team_status` is only for an
+  explicit whole-team ask.
+- Type it, Delta does it (AI path only): intent `add_item` → a draft card (Kv `item:<id>`,
+  24 h) for a planned meeting (`status: planned`), class, decision, milestone or note:
+  Save / Date / Time / People / Cancel. People only from the team list, days and times from
+  our own parsers (`parseDateRange`, `parseTime`), missing ones asked, role checked with
+  `canWrite` at start and at Save, no push on save. `meetings` command; planned meetings also
+  show in the 08:00 DM (attendees), the Monday post, `today` and the AI knowledge.
+- `update_task` works on any open task (ids in DATA): own task at once; someone else's only
+  for its creator or a partner and after a Yes / Cancel card (`upd:<id>`); `assign` hands a
+  task over (always confirmed, new owner gets the usual DM).
+- Quoted photo: replying to a photo while asking Delta attaches it (≤ 4 MB) to the same AI
+  call; never for un-mentioned group chat.
+- Never-guess guards to keep (tests in `test/assistfix.test.js`): the 1:1 no-AI update
+  shortcut only fires for a plain update of the sender's own task (`ownUpdate` in
+  `src/rules.js`; questions, other people, "note: …", long text go to the AI); a bare
+  "at 9" is asked am / pm (`looseTime`), a day in a message counts only where it says when
+  (`parseDateInMessage`), past days and reversed ranges are said, not moved; every draft-card
+  button is role- and chat-checked; a Yes / Cancel card is used up only by someone who may
+  change the task; `logDetail` masks phones and emails before a Log row is written; the AI
+  context has `NOW`; `/board?demo=1` is served without the LINE SDK and LIFF id.
 - Questions: small talk, team facts only from team data (knowledge file + board
   notes, decisions, meetings, upcoming classes), general knowledge labelled.
 - Feedback: Google Form responses → board Feedback page hourly + Monday line.
@@ -81,6 +106,19 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   Team. Tasks/Timeline share a Board | Calendar | Timeline switch and one filter; page
   switches must feel instant (short transitions). Task owners on the board are mapped
   to nicknames (aliases, @, honorifics) so open-task counts aren't "0 open".
+  Tasks and Timeline stay separate pages (the owner asked: no merging).
+- Board additions: Meetings page has **Upcoming** (planned meetings; the dialog has
+  Time, End date, Status Planned / Held) above past meetings / notes, a passed planned
+  meeting shows "Add the notes"; planned meetings also show on the calendar ("Meeting"
+  legend) and in the Dashboard's Coming up. Dashboard **Recent activity** card
+  (`use('user').activity()`, at most one request a minute, "Nothing yet" when empty).
+  Phone layout (360 to 480 px): no sideways page scroll, compact 7-column month with a
+  day sheet on tap, SVG / CSS arrows with 40 px tap targets, a scrolling menu strip that
+  names the current page, dialogs that fit the screen.
+- Demo mode for outside reviewers: `/board?demo=1` (`&role=tutor` for the tutor view).
+  Made-up data (Alex, Bam, Chai, Dao, Fern; invented money and pay bands) kept in memory
+  by `board/client.js`; no `/api/board/*` or LIFF call is ever made, nothing is saved, a
+  ribbon says "Demo · sample data · nothing is saved". Keep demo and real data apart.
 - Roles like Discord (`src/roles.js`, doc `settings/roles`, Members column `access`):
   Partner (Jai, Best, Kiak, Pure; locked, everything, manages the team) and Tutor
   (default; no finance, decisions, notes, feedback) plus custom roles from the Team

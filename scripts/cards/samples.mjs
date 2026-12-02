@@ -88,6 +88,45 @@ export function samples() {
       students: 7, hours: 10, price: 200, fmt: thb,
       result: payout(ladderBands({ bands: [{ from: 1, to: 2, tutor: 50 }, { from: 3, to: 5, tutor: 55 }, { from: 6, to: null, tutor: 60 }] }), { students: 7, hours: 10, price: 200 }),
     })] },
+    { id: 'help-group', title: '@Delta help', chat: 'group', you: '@Delta help', messages: [F.helpMessage('group', 'Delta')] },
+    { id: 'activity', title: '@Delta activity (who did what)', chat: 'group', you: '@Delta activity', messages: [F.activityMessage([
+      { at: '2026-11-16T10:02:00.000Z', who: 'Best', where: 'board', text: 'moved "SAT 6 Days 7 Tests flyer" (Pure) to Blocked, no reason given' },
+      { at: '2026-11-16T08:40:00.000Z', who: 'Jai', where: 'LINE group', text: 'added the meeting "Partner sync" (Thu 10 Dec to Fri 11 Dec · 21:00)' },
+      { at: '2026-11-16T03:15:00.000Z', who: 'Kiak', where: 'LINE 1:1', text: 'marked "Thermo I lesson 1 slides" done' },
+      { at: '2026-11-15T12:05:00.000Z', who: 'Pure', where: 'board', text: 'moved the due date of "Rename AlDenté social accounts" from Fri 13 Nov to Wed 18 Nov' },
+    ], { boardUri: 'https://liff.line.me/2000000000-xxxxxxxx' })] },
+    { id: 'item-meeting', title: 'Meeting by typing (to confirm)', chat: 'group', you: '@Delta make a meeting for me, Jai and Kiak from 10 Dec to 11 Dec at 9 pm', messages: [
+      F.itemDraftMessage({ id: 'i1', kind: 'meeting', by: 'Best', title: 'Meeting', people: ['Best', 'Jai', 'Kiak'], date: '2026-12-10', end: '2026-12-11', time: '21:00', end_time: '', brand: '', state: '', detail: '' }, today),
+    ] },
+    { id: 'item-class', title: 'Class by typing (something missing)', chat: 'direct', you: 'add a study skills class on friday', messages: [
+      F.itemDraftMessage({ id: 'i2', kind: 'class', by: 'Jai', title: 'Study skills', people: [], date: '2026-11-20', end: '', time: '', end_time: '', brand: '', state: '', detail: '' }, today),
+      F.textMsg('Who teaches "Study skills"?', F.quickReply(members.map((m) => F.postback(m.nickname, `a=ips&k=i2&n=${m.nickname}`)))),
+    ] },
+    { id: 'item-time', title: 'Asking the time once', chat: 'direct', messages: [
+      F.textMsg('What time?', F.quickReply([F.timePicker('Pick time', 'a=itm&k=i2', { initial: '19:00' }), F.postback('No time yet', 'a=int&k=i2', 'No time yet')])),
+    ] },
+    { id: 'item-saved', title: 'Saved (decision, milestone, note look the same)', chat: 'group', messages: [
+      F.itemDraftMessage({ id: 'i1', kind: 'meeting', by: 'Best', title: 'Meeting', people: ['Best', 'Jai', 'Kiak'], date: '2026-12-10', end: '2026-12-11', time: '21:00', end_time: '', brand: '', state: '', detail: '' }, today, { saved: true }),
+      F.itemDraftMessage({ id: 'i3', kind: 'decision', by: 'Jai', title: 'Thermo I price', people: ['Best'], date: '2026-11-25', end: '', time: '', end_time: '', brand: '', state: 'open', detail: '' }, today),
+      F.itemDraftMessage({ id: 'i4', kind: 'milestone', by: 'Jai', title: 'Brand launch', people: [], date: '2026-12-15', end: '', time: '', end_time: '', brand: 'Both', state: '', detail: '' }, today),
+      F.itemDraftMessage({ id: 'i5', kind: 'note', by: 'Jai', title: 'Printer', people: [], date: '', end: '', time: '', end_time: '', brand: '', state: '', detail: 'The printer wants files as PDF' }, today),
+    ] },
+    { id: 'meetings', title: '@Delta meetings', chat: 'group', you: '@Delta meetings', messages: [F.meetingsMessage([
+      { title: 'Partner sync', date: today, end: '', time: '19:00', end_time: '20:00', attendees: 'Best, Jai, Kiak, Pure' },
+      { title: 'Tutor camp', date: '2026-11-21', end: '2026-11-22', time: '', end_time: '', attendees: '' },
+    ], today, { boardUri: 'https://liff.line.me/2000000000-xxxxxxxx' })] },
+    { id: 'morning-meeting', title: 'Morning reminder with a meeting today', chat: 'direct', messages: F.digestMessages({
+      greeting: 'Good morning Jai ☀️', today, sections: [], actionable: [],
+      meetings: [{ title: 'Partner sync', date: today, end: '', time: '19:00', attendees: 'Best, Jai, Kiak, Pure' }],
+    }) },
+    { id: 'confirm-update', title: "Someone else's task: confirm first", chat: 'group', you: "@Delta mark Pure's flyer done", messages: [F.infoMessage({
+      title: 'Mark "SAT 6 Days 7 Tests flyer" (Pure) done?', sub: 'Asked by Jai · nothing changes until you tap Yes',
+      lines: ['LITE · due Sat 14 Nov'],
+      buttons: [F.postback('Yes', 'a=uy&u=u1', 'Yes'), F.postback('Cancel', 'a=un&u=u1', 'Cancel')],
+    })] },
+    { id: 'assigned', title: 'Task handed over', chat: 'group', you: '@Delta give the flyer to Kiak', messages: [
+      F.resultMessage({ kind: 'assign', task: { ...tasks[2], owner: 'Kiak' }, today, headline: 'Now with Kiak', note: 'was Pure', noteColor: '#5F6B5B' }),
+    ] },
     { id: 'resting', title: 'AI quota used up', chat: 'group', messages: [F.infoMessage({
       tone: 'warn', title: 'AI is resting 😴', lines: ["The AI is resting (today's free quota is used up). It's back at 15:00 😴\nButtons and commands (my tasks, team, classes, done) still work."],
       buttons: [F.say('My tasks', '@Delta my tasks'), F.say('Team', '@Delta team')],

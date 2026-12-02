@@ -197,6 +197,12 @@ export class Db {
     });
   }
 
+  /** The last `limit` rows of the Log tab, newest last (through the cached table reader). */
+  async recentLog(limit = 80) {
+    const rows = await this.all('Log');
+    return rows.slice(-Math.max(1, limit));
+  }
+
   async log(who, chat, action, detail = '') {
     try {
       await this.insert('Log', { time: new Date(this.clock()).toISOString(), who, chat, action, detail: String(detail).slice(0, 500) });

@@ -2,22 +2,23 @@
 // tier). Each slot runs at most once a day, so retries and extra calls are safe.
 //
 //   morning  daily private digest (one push per person, only if needed: tasks to
-//            look at, or a class to teach today)
+//            look at, a class to teach today, or a planned meeting they are in today)
 //            + one gentle group tag for tasks overdue >= 2 days
 //            + everyone's LINE name and picture for the board (no pushes)
-//   monday   plan for the week + milestones + this week's classes (group)
+//   monday   plan for the week + milestones + this week's classes and planned meetings (group)
 //   friday   done / late / blocked            (group)
 //   evening  ✓ round-up, if nothing carried it earlier (group). Low priority:
 //            when the push budget is ahead of pace the lines wait for the next
 //            free reply in the group or the next evening.
 
-import { addDays, diffDays, formatDay, relDays, weekStart, zonedClock } from './dates.js';
+import { addDays, diffDays, formatDay, formatWhen, relDays, weekStart, zonedClock } from './dates.js';
 import { ownersOf, byDue } from './team.js';
 import { addToken, hasToken } from './bot.js';
 import { mentionText } from './line.js';
 import * as F from './flex.js';
 import { classesBetween } from './classes.js';
-import { atLeast } from './roles.js';
+import { atLeast, can } from './roles.js';
+import { plannedMeetings } from './meetings.js';
 
 const OVERDUE_DM_DAYS = new Set([1, 2, 3, 5, 7]);
 
@@ -63,7 +64,9 @@ export class Scheduler {
       if (!m.line_user_id) continue;
       const plan = digestFor(m.nickname, tasks, today, this.cfg.reminderDays);
       const teaching = classesBetween(docs, today, today, { tutor: m.nickname });
-      if (!plan.items.length && !teaching.length) continue;
+      // Planned meetings today that this person is in (their role must be allowed to see meetings).
+      const meetings = can(m, 'meetings') ? plannedMeetings(docs, today, today, { member: m }) : [];
+      if (!plan.items.length && !teaching.length && !meetings.length) continue;
       if ((await this.db.kvGet('lastpush:' + m.nickname, '')) === today) continue;
       const msgs = F.digestMessages({
         greeting: `Good morning ${m.nickname} ☀️`,
@@ -71,6 +74,7 @@ export class Scheduler {
         sections: plan.sections,
         actionable: plan.actionable,
         classes: teaching,
+        meetings,
       });
       const ok = await this.line.push(m.line_user_id, msgs, { kind: 'digest' });
       if (!ok) continue;
@@ -141,6 +145,7 @@ export class Scheduler {
     // The group post is read by everyone: each part only if every linked member's role may see it.
     const pages = await this.team.groupPages({ members, groupSize: await this.line.groupSize(group) });
     const classes = atLeast(pages.classes, 'view') ? classesBetween(docs, mon, sun) : [];
+    const meetings = atLeast(pages.meetings, 'view') ? plannedMeetings(docs, today, sun) : [];
     const research = this.research && atLeast(pages.feedback, 'view') ? await this.research.progressLine(today, addDays(today, -6)).catch(() => '') : '';
     const open = tasks.filter((t) => t.status !== 'done');
     const week = open.filter((t) => t.due && t.due >= mon && t.due <= sun).sort(byDue);
@@ -164,6 +169,7 @@ export class Scheduler {
         { label: `📅 Due this week (${week.length})`, lines: byPerson },
         { label: '🏁 Milestone', lines: ms.map((m) => `${m.title} · ${formatDay(m.date, today)}`) },
         ...(classes.length ? [{ label: `📚 Classes this week (${classes.length})`, lines: classes.map((c) => `${formatDay(c.date, today)}${c.time ? ' ' + c.time : ''} · ${c.course}${c.brand ? ` (${c.brand})` : ''}${c.tutor ? ' · ' + c.tutor : ''}`) }] : []),
+        ...(meetings.length ? [{ label: `🗓 Meetings this week (${meetings.length})`, lines: meetings.map((m) => `${formatWhen(m, today)} · ${m.title}${m.attendees ? ' · ' + m.attendees : ''}`) }] : []),
         ...(late.length ? [{ label: `🔴 Carried over (${late.length})`, color: '#C8462F', lines: late.map((t) => `${t.title} (${ownersOf(t).join(', ')})`) }] : []),
         ...(blocked.length ? [{ label: `🚧 Blocked (${blocked.length})`, color: '#C8462F', lines: blocked.map((t) => `${t.title}${t.blocker ? ': ' + t.blocker : ''}`) }] : []),
         ...(research ? [{ label: '📋 Feedback', lines: [research] }] : []),

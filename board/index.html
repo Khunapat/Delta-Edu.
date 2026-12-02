@@ -24,7 +24,7 @@
   --stripe:rgba(31,42,29,.09);
   --s1:#0B5C03; --s2:#8A6A0C; --s3:#2F6A9E; --s4:#2F8F3A; --s5:#A1466F; --s6:#6B52B8;
   --b-uni:#0B5C03; --b-lite:#D4A017; --b-both:#3E7CB1;
-  --fin-inc:#2F8F3A; --fin-exp:#C7861B;
+  --fin-inc:#2F8F3A; --fin-exp:#C7861B; --meet:#6B52B8;
   --font-display:"Nunito",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-body:"Nunito",system-ui,-apple-system,"Segoe UI",sans-serif;
   --r:16px; --shadow:0 1px 2px rgba(31,42,29,.05),0 4px 14px rgba(31,42,29,.04); --glow:rgba(200,232,141,.55);
@@ -39,7 +39,7 @@
   --stripe:rgba(232,242,228,.10);
   --s1:#C8E88D; --s2:#E6BC45; --s3:#7FB0DB; --s4:#7BD08A; --s5:#E58FB6; --s6:#AC97EE;
   --b-uni:#C8E88D; --b-lite:#D4A017; --b-both:#5B95C9;
-  --fin-inc:#7BD08A; --fin-exp:#E8B14A;
+  --fin-inc:#7BD08A; --fin-exp:#E8B14A; --meet:#AC97EE;
   --shadow:none; --glow:rgba(200,232,141,.10); color-scheme:dark;
 }
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
@@ -89,8 +89,9 @@ body::before{content:"";position:fixed;top:-25vh;right:-15vw;width:70vw;height:7
 .search{flex:1;max-width:420px;display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:var(--muted)}
 .search input{border:0;background:transparent;outline:none;width:100%;color:var(--ink)}
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
-.icon-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);display:grid;place-items:center;color:var(--ink)}
+.icon-btn{width:40px;height:40px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);display:grid;place-items:center;color:var(--ink)}
 .icon-btn:hover{border-color:var(--accent)}
+.icon-btn:disabled{opacity:.35;cursor:default;border-color:var(--line)}
 .me{display:flex;align-items:center;gap:10px;padding-left:6px}
 .me .t{display:grid;line-height:1.2}
 .me .t b{font-size:13.5px}
@@ -152,7 +153,7 @@ a.btn,.kpi a.go{text-decoration:none;color:var(--ink)}
 .kpi:hover,.card.proj:hover{transform:translateY(-3px)}
 .tcard:hover{transform:translateY(-2px)}
 .kpi .go{transition:transform .3s cubic-bezier(.2,.7,.2,1)}
-.kpi:hover .go{transform:rotate(45deg)}
+@media (hover:hover){.kpi:hover .go{transform:rotate(45deg)}}
 
 /* reminder */
 .reminder{display:grid;gap:6px}
@@ -261,7 +262,7 @@ a.btn,.kpi a.go{text-decoration:none;color:var(--ink)}
 .field textarea{min-height:64px;resize:vertical}
 .modal-actions{display:flex;gap:8px;flex-wrap:wrap}
 .modal-actions .right{display:flex;gap:8px;margin-left:auto}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13.5px;z-index:70;max-width:90vw}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13.5px;z-index:70;max-width:90vw;pointer-events:none}
 
 .tcard .period{font-size:12px;color:var(--muted);font-weight:600}
 .tcard .period .left{color:var(--accent);font-weight:600}
@@ -471,7 +472,6 @@ h1,h2,h3{font-weight:800}
 .pick button{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600;color:var(--muted);transition:background .2s,color .2s,border-color .2s,transform .2s}
 .pick button:hover{border-color:var(--accent);transform:translateY(-1px)}
 .pick button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.field select{appearance:auto}
 
 /* classes */
 .day-h{font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:4px 2px -4px}
@@ -489,8 +489,9 @@ h1,h2,h3{font-weight:800}
 .cls.cancelled .t{text-decoration:line-through}
 details.past{border-top:1px dashed var(--line);padding-top:10px}
 details.past summary{cursor:pointer;font-weight:700;color:var(--muted);padding:4px 2px;list-style:none;display:flex;align-items:center;gap:8px}
-details.past summary::before{content:"›";display:inline-block;transition:transform .25s;font-size:18px;line-height:1}
-details.past[open] summary::before{transform:rotate(90deg)}
+details.past summary::-webkit-details-marker{display:none}
+details.past summary::before{content:"";width:7px;height:7px;flex:none;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s;margin:0 4px 0 2px}
+details.past[open] summary::before{transform:rotate(45deg)}
 details.past > .cls-list{margin-top:10px}
 .past-date{min-width:48px;font-size:12px;font-weight:700;color:var(--muted)}
 
@@ -642,8 +643,8 @@ button.pchip:hover span{text-decoration:underline}
 .acc-list{border-top:1px solid var(--line);padding-top:12px}
 .acc-list summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
 .acc-list summary::-webkit-details-marker{display:none}
-.acc-list summary::after{content:"›";margin-left:auto;font-size:18px;line-height:1;color:var(--muted);transition:transform .25s}
-.acc-list[open] summary::after{transform:rotate(90deg)}
+.acc-list summary::after{content:"";margin-left:auto;margin-right:4px;width:7px;height:7px;flex:none;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .2s}
+.acc-list[open] summary::after{transform:rotate(45deg)}
 .acc-list h3{font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .acc-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;margin-top:7px}
 .lv{font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;white-space:nowrap}
@@ -706,6 +707,10 @@ button.pchip:hover span{text-decoration:underline}
 @media (max-width:1180px){.team-layout{grid-template-columns:minmax(0,1fr)}.roles-col{position:static}
   .rlist{display:flex;overflow-x:auto;gap:6px;margin:0;padding-bottom:2px;scrollbar-width:none}.rlist::-webkit-scrollbar{display:none}
   .rlist .rrow{width:auto;flex:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px}}
+/* a sideways chip row fades at the edge where more chips hide */
+.rlist.more,.re-list.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+.rlist.more-l,.re-list.more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
+.rlist.more.more-l,.re-list.more.more-l{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
 @media (max-width:700px){
   .mrow,.mrow.mng{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"av name pill" "load load load";padding:10px 6px}
   .mrow.mng{grid-template-areas:"av name name" "load load load" "ctrl ctrl ctrl"}
@@ -714,7 +719,9 @@ button.pchip:hover span{text-decoration:underline}
   .re-side{display:flex;align-items:center;gap:8px}
   .re-side .re-add{flex:none;order:-1}
   .re-list{display:flex;overflow-x:auto;gap:6px;padding-bottom:2px;flex:1;min-width:0}
-  .re-list.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  /* Team page on a phone: the role chips wrap, so no role hides off screen */
+  .rlist{flex-wrap:wrap;overflow-x:visible;padding-bottom:0}
+  .rlist .rrow{max-width:100%;min-height:40px;gap:7px;padding:6px 10px}
   .re-list .rrow{width:auto;flex:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px}
   .lvl button{padding:5px 9px}
 }
@@ -730,7 +737,7 @@ button.pchip:hover span{text-decoration:underline}
   .app{grid-template-columns:minmax(0,1fr)}
   .side{min-width:0}
   .side{position:sticky;top:0;z-index:20;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 16px 8px;gap:6px 12px;border-right:0;border-bottom:1px solid var(--line)}
-  .side > div:nth-child(2){flex:1 1 100%;min-width:0}
+  .side > .nav-wrap{flex:1 1 100%;min-width:0;position:relative}
   .side .nav-label,.side .foot{display:none}
   .nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   .nav::-webkit-scrollbar{display:none}
@@ -745,7 +752,6 @@ button.pchip:hover span{text-decoration:underline}
   /* the bulk bar sits at the bottom of the screen, clear of the sticky header */
   .bulk{position:fixed;top:auto;left:16px;right:16px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:30}
   .board.selmode{padding-bottom:150px}
-  body.bulk-on .toast{bottom:calc(96px + env(safe-area-inset-bottom, 0px))}
 }
 @media (max-width:560px){
   .kpis{grid-template-columns:1fr 1fr;gap:10px}
@@ -773,6 +779,132 @@ button.pchip:hover span{text-decoration:underline}
   .fchart{height:190px;gap:4px}
   .mpick b{min-width:112px}
 }
+/* ---- arrows and chevrons are inline SVG or CSS shapes, never a text glyph (a glyph can show as an empty box on a phone) ---- */
+svg.ic.sm{width:14px;height:14px}
+select{-webkit-appearance:none;appearance:none;text-overflow:ellipsis;padding-right:32px !important;background-repeat:no-repeat !important;background-position:right 10px center !important;background-size:16px 16px !important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235F6B5B' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important}
+:root[data-ui="dark"] select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239DB09A' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important}
+select:disabled{background-image:none !important;padding-right:11px !important}
+.period svg.arr{width:13px;height:13px;display:inline-block;vertical-align:-2px;margin:0 1px}
+.pchip svg.ic,.mchip svg.ic,.tag svg.ic{width:12px;height:12px}
+.tag.subc{display:inline-flex;align-items:center;gap:4px}
+.qbtn svg.ic{width:14px;height:14px;stroke-width:2.2}
+.btn.danger svg.ic{width:15px;height:15px}
+
+/* dialog: a title bar with a close button; on phones the bar and the Save row stay in sight */
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.modal-head h2{flex:1;min-width:0;padding-top:7px}
+.modal-x{flex:none;width:40px;height:40px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);display:grid;place-items:center;color:var(--ink);margin:-2px -4px 0 0}
+.modal-x:hover{border-color:var(--accent)}
+
+/* meetings: planned ones on the calendar, the dashboard and the Meetings page */
+.cal-ev.meet{border-left:0;background:color-mix(in srgb,var(--meet) 20%,var(--panel));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--meet) 70%,transparent)}
+.cal-ev.meet:not(.cl){border-top-left-radius:999px;border-bottom-left-radius:999px;padding-left:10px}
+.cal-ev.meet:not(.cr){border-top-right-radius:999px;border-bottom-right-radius:999px}
+.cal-ev.meet:hover{background:color-mix(in srgb,var(--meet) 34%,var(--panel))}
+.cal-ev.meet.held{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--meet) 40%,transparent);background:color-mix(in srgb,var(--meet) 9%,var(--panel))}
+.cal-ev.meet .tm{font-weight:800;font-size:11px;color:var(--muted);flex:none}
+.tag.meet{background:color-mix(in srgb,var(--meet) 16%,var(--panel));color:var(--ink);border:1px solid color-mix(in srgb,var(--meet) 50%,transparent)}
+.tag.lesson{background:var(--panel-2);color:var(--ink);border:1px dashed var(--b-lite)}
+.li .who-line{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.li .stack .more{font-size:11px;font-weight:700;color:var(--muted);align-self:center;margin-left:4px}
+
+/* recent activity */
+.act-item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+.act-item .t{font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
+.act-item .t b{font-weight:800}
+.act-item .d{font-size:12px;color:var(--muted);display:flex;gap:2px 8px;flex-wrap:wrap;align-items:center;margin-top:3px}
+.where{font-size:11px;font-weight:700;padding:0 7px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);white-space:nowrap}
+.where.line{background:var(--done-soft);color:var(--done);border-color:transparent}
+
+/* demo mode */
+.demo-ribbon{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:45;pointer-events:none;max-width:calc(100vw - 24px);
+  font-size:12px;font-weight:800;padding:5px 12px;border-radius:999px;background:#7A4E00;color:#FFF6DC;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+body.demo-on .toast{bottom:52px}
+
+/* kanban column tabs (phones) and the timeline's scroll buttons */
+.col-tabs{display:none}
+.tl-nav{display:none;align-items:center;gap:8px}
+.tl-nav.on{display:flex}
+.nav-arrow{display:none}
+.cal-nav{display:flex;align-items:center;gap:10px;min-width:0}
+#cal-title{min-width:150px;text-align:center}
+
+/* compact month for phones: 7 columns inside the screen, bars without text, a tap opens the day */
+.cal.compact{min-width:0}
+.cal.compact .cal-head span{padding:7px 0;text-align:center;font-size:10.5px;letter-spacing:.02em}
+.cal.compact .cal-week{min-height:66px;row-gap:2px;padding-bottom:5px}
+.cal.compact .cal-day{padding:3px 0 0;text-align:center;cursor:pointer}
+.cal.compact .cal-day .dn{display:inline-grid;place-items:center;min-width:22px;height:22px;font-size:12.5px}
+.cal.compact .cal-day.today .dn{padding:0 4px}
+.cal.compact .cal-day:focus-visible{outline-offset:-2px}
+.cal.compact .cal-more{font-size:10px;padding:0;justify-self:center;align-self:start;line-height:1;pointer-events:none}
+.cal-bar{z-index:1;display:block;height:6px;margin:0 2px;min-width:0;align-self:center;border-radius:3px;background:var(--c);pointer-events:none}
+.cal-bar.cl{margin-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+.cal-bar.cr{margin-right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+.cal-bar.done{opacity:.4}
+.cal-bar.late{box-shadow:0 0 0 1.5px var(--warn)}
+.cal-bar.st-blocked{box-shadow:0 0 0 1.5px var(--blocked)}
+.cal-bar.lesson{background:transparent;border:1.5px dashed var(--c)}
+.cal-bar.lesson.cancel{opacity:.4}
+.cal-bar.ms{justify-self:center;width:8px;height:8px;margin:0;background:transparent;border:2px solid var(--c);border-radius:2px;transform:rotate(45deg)}
+.cal-bar.ms.done{background:var(--c);opacity:1}
+.cal-bar.meet{background:var(--meet);border-radius:999px}
+.cal-bar.meet.cl{border-top-left-radius:0;border-bottom-left-radius:0}
+.cal-bar.meet.cr{border-top-right-radius:0;border-bottom-right-radius:0}
+.cal-bar.meet.held{opacity:.5}
+
+/* touch: every control is at least 40px */
+@media (max-width:860px),(pointer:coarse){
+  .btn.sm{min-height:40px}
+  .seg button{min-height:40px}
+  .filters select,.mrow .ctrl select,.sub-add select{min-height:40px}
+  .kpi .go{width:40px;height:40px;top:8px;right:8px}
+  .kpi .label{padding-right:38px}
+  .qbtn{width:36px;height:36px}
+  .qbtn.x{width:32px;height:32px}
+  .tcard .tags{padding-right:84px}
+  details.past summary,.acc-list summary{min-height:40px}
+  .lvl button{min-height:36px}
+  .pick button{min-height:36px}
+}
+@media (max-width:860px){
+  .nav a{min-height:40px;min-width:40px;justify-content:center}
+  .nav-arrow{position:absolute;top:0;bottom:2px;z-index:2;width:40px;min-height:40px;padding:0;border:0;display:grid;place-items:center;color:var(--ink)}
+  .nav-arrow[hidden]{display:none}
+  .nav-arrow.l{left:-10px;justify-items:start;background:linear-gradient(to right,var(--panel) 62%,transparent)}
+  .nav-arrow.r{right:-10px;justify-items:end;background:linear-gradient(to left,var(--panel) 62%,transparent)}
+  .nav-arrow svg{width:20px;height:20px;stroke-width:2.4}
+  .overlay{padding:10px 10px calc(10px + env(safe-area-inset-bottom, 0px))}
+  .modal{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overflow-y:auto;overscroll-behavior:contain;padding:0 16px;gap:12px}
+  .modal-head{position:sticky;top:0;z-index:6;background:var(--panel);margin:0 -16px;padding:10px 10px 8px 16px;border-bottom:1px solid var(--line);border-radius:18px 18px 0 0}
+  .modal-x{margin:0}
+  .modal-actions{position:sticky;bottom:0;z-index:6;background:var(--panel);margin:0 -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px));border-top:1px solid var(--line);border-radius:0 0 18px 18px}
+  .modal-actions .btn{min-height:40px}
+  body.demo-on .bulk{bottom:calc(48px + env(safe-area-inset-bottom, 0px))}
+  /* a message never sits on a dialog's Save and Cancel row, or on the Select-tasks bar (one or two rows tall, lifted in demo mode) */
+  body.bulk-on .toast,body:has(#overlay) .toast{bottom:auto;top:calc(10px + env(safe-area-inset-top, 0px))}
+}
+@media (max-width:700px){
+  .col-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .col-tabs button{min-height:44px;min-width:0;padding:4px 2px;border:1px solid var(--line);background:var(--panel);border-radius:12px;display:grid;justify-items:center;align-content:center;gap:0;font-size:11.5px;font-weight:700;color:var(--muted);line-height:1.2}
+  .col-tabs button b{font-size:16px;color:var(--ink);display:flex;align-items:center;gap:5px}
+  .col-tabs button b i{width:8px;height:8px;border-radius:50%;display:block}
+  .col-tabs button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+  .col-tabs button[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
+  #board{grid-template-columns:repeat(4,calc(100% - 40px));gap:10px;scroll-snap-type:x mandatory;overscroll-behavior-x:contain}
+  #board .col{scroll-snap-align:start;min-height:200px}
+  #board .col:last-child{scroll-snap-align:end}
+}
+@media (max-width:560px){
+  .card{padding:16px 14px}
+  #cal-card{padding:14px 10px}
+  #cal-card .card-head,.cal-nav{width:100%}
+  .cal-nav{gap:6px}
+  #cal-title{min-width:0;flex:1;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mpick{width:100%}
+  .mpick b{flex:1}
+}
 @media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}body::before{animation:none}}
 </style>
 </head>
@@ -797,13 +929,23 @@ button.pchip:hover span{text-decoration:underline}
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-sub" viewBox="0 0 24 24"><path d="M6 4v9h13M14 8l5 5-5 5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
 </svg>
 
 <div class="app">
   <aside class="side">
     <div class="logo"><b>DELTA_EDU</b></div>
-    <div>
+    <div class="nav-wrap">
       <div class="nav-label">Menu</div>
+      <button class="nav-arrow l" id="nav-l" type="button" aria-label="Show the menu items before" hidden><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <button class="nav-arrow r" id="nav-r" type="button" aria-label="Show more menu items" hidden><svg class="ic"><use href="#i-chev-r"/></svg></button>
       <nav class="nav" id="nav">
         <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
         <a href="#dashboard" data-view="dashboard"><svg class="ic"><use href="#i-grid"/></svg><span class="lbl">Dashboard</span></a>
@@ -870,7 +1012,7 @@ button.pchip:hover span{text-decoration:underline}
               <ul class="list" id="deadlines"><li class="empty">Loading…</li></ul>
             </section>
             <section class="card span2" id="classes-week">
-              <div class="card-head"><h2>Classes this week</h2><a class="btn sm" href="#classes">Classes</a></div>
+              <div class="card-head"><h2>Coming up</h2><span class="btns"><a class="btn sm go-meet" href="#meetings">Meetings</a><a class="btn sm go-cls" href="#classes">Classes</a></span></div>
               <ul class="list" id="cls-week"><li class="empty">Loading…</li></ul>
             </section>
             <section class="card" id="dec-card">
@@ -888,6 +1030,10 @@ button.pchip:hover span{text-decoration:underline}
             <section class="card span2" id="risks">
               <div class="card-head"><h2>Risks &amp; blockers</h2><span class="meta" id="risk-meta"></span></div>
               <ul class="list" id="risk-list"><li class="empty">Loading…</li></ul>
+            </section>
+            <section class="card span2 rowspan2" id="activity-card">
+              <div class="card-head"><h2>Recent activity</h2><span class="meta">Who did what, on the board and in LINE</span></div>
+              <ul class="list" id="act-list"><li class="empty">Nothing yet</li></ul>
             </section>
             <section class="card span2" id="next-ms">
               <div class="card-head"><h2>Upcoming milestones</h2><a class="btn sm" href="#timeline">Timeline</a></div>
@@ -936,6 +1082,7 @@ button.pchip:hover span{text-decoration:underline}
             <button class="btn sm danger" id="bulk-del" type="button">Delete</button>
             <button class="btn sm" id="bulk-cancel" type="button">Cancel</button>
           </div>
+          <div class="col-tabs" id="col-tabs" role="tablist" aria-label="Jump to a column"></div>
           <div class="board" id="board"></div>
         </div>
       </section>
@@ -978,9 +1125,9 @@ button.pchip:hover span{text-decoration:underline}
           <div class="note"><span>Only the team can see this. It is never sent to the AI or posted in LINE.</span></div>
           <div class="filters">
             <span class="mpick">
-              <button class="icon-btn" id="fin-prev" type="button" aria-label="Previous month">‹</button>
+              <button class="icon-btn" id="fin-prev" type="button" aria-label="Previous month"><svg class="ic"><use href="#i-chev-l"/></svg></button>
               <b id="fin-month" aria-live="polite">Month</b>
-              <button class="icon-btn" id="fin-next" type="button" aria-label="Next month">›</button>
+              <button class="icon-btn" id="fin-next" type="button" aria-label="Next month"><svg class="ic"><use href="#i-chev-r"/></svg></button>
               <button class="btn sm" id="fin-now" type="button">This month</button>
             </span>
             <select id="ff-brand" aria-label="Filter by brand"></select>
@@ -1010,7 +1157,7 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-timeline" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Timeline</h1><p id="timeline-sub">Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.</p></div>
+            <div><h1>Timeline</h1><p id="timeline-sub">Tasks from start to due date, meetings, classes and milestones. Drag across days to add a task (on a phone: tap a day), drag to move, click anything to edit it.</p></div>
             <div class="btns">
               <div class="seg vseg" id="tl-seg" role="tablist" aria-label="Show tasks as">
                 <span class="seg-pill" aria-hidden="true"></span>
@@ -1028,19 +1175,25 @@ button.pchip:hover span{text-decoration:underline}
           </div>
           <section class="card" id="cal-card">
             <div class="card-head">
-              <div style="display:flex;align-items:center;gap:10px">
-                <button class="icon-btn" id="cal-prev" type="button" aria-label="Previous month">‹</button>
-                <h2 id="cal-title" style="min-width:150px;text-align:center">Month</h2>
-                <button class="icon-btn" id="cal-next" type="button" aria-label="Next month">›</button>
+              <div class="cal-nav">
+                <button class="icon-btn" id="cal-prev" type="button" aria-label="Previous month"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+                <h2 id="cal-title" aria-live="polite">Month</h2>
+                <button class="icon-btn" id="cal-next" type="button" aria-label="Next month"><svg class="ic"><use href="#i-chev-r"/></svg></button>
                 <button class="btn sm" id="cal-today" type="button">Today</button>
               </div>
               <span class="meta" id="cal-meta"></span>
             </div>
             <div class="cal-wrap"><div class="cal" id="cal"></div></div>
-            <div class="legend" style="justify-content:flex-start"><span><i class="sw" style="background:var(--b-uni);border-radius:3px"></i>Task, colored by brand</span><span><i class="sw" style="background:transparent;border:1.5px dashed var(--b-lite);border-radius:3px"></i>Class</span><span><i class="sw" style="background:transparent;border:2px solid var(--muted);border-radius:2px;transform:rotate(45deg);width:9px;height:9px"></i>Milestone</span><span><i class="sw" style="background:transparent;border:2px solid var(--warn);border-radius:3px"></i>Late</span><span class="cal-hint">Drag across days to add a task (on a phone: press and hold, then drag)</span></div>
+            <div class="legend" style="justify-content:flex-start"><span><i class="sw" style="background:var(--b-uni);border-radius:3px"></i>Task, colored by brand</span><span><i class="sw" style="background:transparent;border:1.5px dashed var(--b-lite);border-radius:3px"></i>Class</span><span id="lg-meet"><i class="sw" style="background:var(--meet);border-radius:999px;width:16px;height:8px"></i>Meeting</span><span><i class="sw" style="background:transparent;border:2px solid var(--muted);border-radius:2px;transform:rotate(45deg);width:9px;height:9px"></i>Milestone</span><span><i class="sw" style="background:transparent;border:2px solid var(--warn);border-radius:3px"></i>Late</span><span class="cal-hint">Drag across days to add a task (on a phone: press and hold, then drag)</span><span class="cal-hint-ro hidden" id="cal-tap">Tap a day to see what is on</span></div>
           </section>
           <section class="card hidden" id="line-card">
-            <div class="card-head"><h2>Timeline</h2><span class="meta">Darker part of a bar = time already passed</span></div>
+            <div class="card-head"><h2>Timeline</h2>
+              <div class="tl-nav" id="tl-nav" role="group" aria-label="Scroll the timeline">
+                <button class="icon-btn" id="tl-prev" type="button" aria-label="Earlier"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+                <button class="btn sm" id="tl-today" type="button">Today</button>
+                <button class="icon-btn" id="tl-next" type="button" aria-label="Later"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+              </div>
+              <span class="meta">Darker part of a bar = time already passed</span></div>
             <div class="tl-wrap" id="tl"></div>
           </section>
           <section class="card"><div class="card-head"><h2>All milestones</h2></div><ul class="list" id="ms-all"></ul></section>
@@ -1062,10 +1215,11 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-meetings" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Meetings</h1><p>Send "meeting" to the bot in LINE after a meeting (text, voice note or whiteboard photo), or add notes here.</p></div>
+            <div><h1>Meetings</h1><p>Plan a meeting here or by asking Delta in LINE. After it, send "meeting" to the bot (text, voice note or whiteboard photo), or add the notes here.</p></div>
             <div class="btns"><button class="btn primary act-meet" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add meeting</button></div>
           </div>
-          <section class="card"><div class="card-head"><h2>All meetings</h2><span class="meta" id="meet-meta"></span></div><ul class="list" id="meet-list"></ul></section>
+          <section class="card" id="meet-up-card"><div class="card-head"><h2>Upcoming</h2><span class="meta" id="meet-up-meta"></span></div><ul class="list" id="meet-up"></ul></section>
+          <section class="card" id="meet-past-card"><div class="card-head"><h2>Past meetings / notes</h2><span class="meta" id="meet-meta"></span></div><ul class="list" id="meet-list"></ul></section>
         </div>
       </section>
 
@@ -1117,6 +1271,7 @@ button.pchip:hover span{text-decoration:underline}
 </div>
 
 <div class="tip hidden" id="tip" role="tooltip"></div>
+<div class="demo-ribbon hidden" id="demo-ribbon" role="note">Demo · sample data · nothing is saved</div>
 <datalist id="dl-courses"></datalist>
 <datalist id="dl-fin-cats"></datalist>
 
@@ -1140,7 +1295,7 @@ button.pchip:hover span{text-decoration:underline}
     pay:null, rcfg:null, summary:null, meName:"", loaded:false, db:null,
     view:"dashboard", f:{q:"", stream:"", owner:"", quick:""}, cf:{brand:"", tutor:""}, pastOpen:false, fin:{month:"", brand:""},
     calc:{src:"manual", students:"", hours:"", price:""}, ladderDraft:null,
-    me:null, meKnown:false, rolesDoc:null, teamSel:"", teamConfirm:"" };
+    me:null, meKnown:false, rolesDoc:null, teamSel:"", teamConfirm:"", user:null, activity:[], actAll:false };
 
   // ---------- helpers ----------
   const $ = (id) => document.getElementById(id);
@@ -1184,6 +1339,16 @@ button.pchip:hover span{text-decoration:underline}
   const fmtStamp = (s) => { const d = new Date(s); if (!s || isNaN(d)) return ""; try { return d.toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short", timeZone:TZ}); } catch(_){ return d.toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short"}); } };
   const byStr = (f) => (a,b) => String(f(a)||"").localeCompare(String(f(b)||""));
   const safeUrl = (u) => (/^https:\/\//i.test(str(u)) ? str(u) : "");
+  /** Demo mode (/board?demo=1): client.js serves made-up data from memory and this page never calls the server. */
+  const DEMO = !!(window.claude && window.claude.demo);
+  /** The page's own calls to the board server (who am I, team changes). Demo mode has no server: the call fails here, before the network. */
+  function api(path, opts){
+    if (DEMO) return Promise.reject(new Error("Demo mode: nothing is sent to the server"));
+    return fetch("/api/board/"+path, opts);
+  }
+  /** Small inline icons where a text arrow or tick used to be (a glyph can show as an empty box on a phone). */
+  const smallIcon = (id, label) => { const s = icon(id); s.setAttribute("class","ic sm"); if (label){ s.setAttribute("role","img"); s.setAttribute("aria-label",label); } else s.setAttribute("aria-hidden","true"); return s; };
+  const arrowIc = () => { const s = smallIcon("#i-arrow-r","to"); s.setAttribute("class","ic arr"); return s; };
 
   /** Brand tag: Uni, LITE or Both. Old "General" (or general/all/team, or empty) shows as Both. */
   function cleanStream(v){
@@ -1260,9 +1425,30 @@ button.pchip:hover span{text-decoration:underline}
       outcome: str(d.outcome), owner: str(d.owner), due: isDate(str(d.due)) ? str(d.due) : "", source: str(d.source), updated: str(d.updated)||str(d.created),
       meeting: str(d.meeting) };
   }
+  /** "9:05" or "21:00" -> "09:05" / "21:00"; anything else "". */
+  function cleanTime(v){
+    const m = /^(\d\d?):(\d\d)$/.exec(str(v));
+    return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? m[1].padStart(2,"0")+":"+m[2] : "";
+  }
+  /** A meeting. status "planned" = on the calendar, not held yet; anything else (older documents have none) = held, with notes.
+      end = the last day of a meeting over several days (a day after date), else "". time / end_time are "HH:MM" or "". */
   function cleanMeet(id,d){
-    return { id, date: isDate(str(d.date)) ? str(d.date) : "", title: str(d.title)||"Meeting", attendees: str(d.attendees),
+    const date = isDate(str(d.date)) ? str(d.date) : "", end = str(d.end);
+    return { id, date, end: date && isDate(end) && end > date ? end : "", time: cleanTime(d.time), end_time: cleanTime(d.end_time),
+      status: d.status === "planned" ? "planned" : "held", title: str(d.title)||"Meeting", attendees: str(d.attendees),
       notes: str(d.notes), decisions: str(d.decisions), actions: str(d.actions), source: str(d.source), created: str(d.created) };
+  }
+  const meetLast = (m) => m.end || m.date;
+  /** Planned and not over: its last day is today or later. */
+  const meetUpcoming = (m, today) => m.status === "planned" && !!m.date && meetLast(m) >= today;
+  /** Planned, but its day has passed: the notes are still missing. */
+  const meetNeedsNotes = (m, today) => m.status === "planned" && !!m.date && meetLast(m) < today;
+  /** "Thu 10 Dec" (with the year when it isn't this year). */
+  function dowDate(s){ const d = parseISO(s); return d ? DAYS[d.getDay()].slice(0,3)+" "+fmtDate(s) : ""; }
+  /** "Thu 10 Dec to Fri 11 Dec · 21:00 to 22:00" */
+  function meetWhen(m){
+    if (!m.date) return "No date yet";
+    return (m.end ? dowDate(m.date)+" to "+dowDate(m.end) : dowDate(m.date))+(m.time ? " · "+m.time+(m.end_time ? " to "+m.end_time : "") : "");
   }
   const cleanNote = (id,d) => ({ id, title: str(d.title)||"(untitled)", body: str(d.body), updated: str(d.updated) });
   const lines = (s) => String(s||"").split("\n").map(x=>x.replace(/^\s*[-•*]\s*/,"").trim()).filter(Boolean);
@@ -1279,14 +1465,14 @@ button.pchip:hover span{text-decoration:underline}
     return "var("+SV[(i<0?0:i+2)%SV.length]+")";
   }
   const btag = (name) => h("span",{class:"btag",style:"--c:"+streamColor(name)}, name);
-  /** "↳ Parent title" above a subtask's title; a button that opens the parent unless the card is in select mode. */
+  /** The parent's title (with a small "sub" arrow) above a subtask's title; a button that opens the parent unless the card is in select mode. */
   function parentChip(t, clickable){
     const p = parentOf(t); if (!p) return null;
     const label = "Subtask of "+p.title;
     return clickable
       ? h("button",{type:"button",class:"pchip",style:"--c:"+streamColor(p.stream),title:"Open parent: "+p.title,"aria-label":"Open parent task: "+p.title,
-          onclick:(e)=>{ e.stopPropagation(); openTaskDialog(p); }}, h("span",null,"↳ "+p.title))
-      : h("span",{class:"pchip",style:"--c:"+streamColor(p.stream),title:label}, h("span",null,"↳ "+p.title));
+          onclick:(e)=>{ e.stopPropagation(); openTaskDialog(p); }}, smallIcon("#i-sub"), h("span",null,p.title))
+      : h("span",{class:"pchip",style:"--c:"+streamColor(p.stream),title:label}, smallIcon("#i-sub"), h("span",null,p.title));
   }
   // ---- meetings: a task or decision keeps the id of the meeting it came from; a missing meeting counts as none ----
   const meetingById = (id) => id ? state.meetings.find(m=>m.id===id) || null : null;
@@ -1356,11 +1542,11 @@ button.pchip:hover span{text-decoration:underline}
     const sel = selectEl([["","None"]].concat(all.map(m=>[m.id, meetLabel(m)])), shown);
     return { el: sel, shown, get: () => sel.value };
   }
-  /** "☑ 2/3" on a parent: its subtasks done out of all. */
+  /** "2/3" with a tick box on a parent: its subtasks done out of all. */
   function subCountChip(t){
     const kids = childrenOf(t.id); if (!kids.length) return null;
     const d = kids.filter(k=>k.status==="done").length;
-    return h("span",{class:"tag subc num"+(d===kids.length?" all":""),title:d+" of "+kids.length+" "+subWord(kids.length)+" done"}, "☑ "+d+"/"+kids.length);
+    return h("span",{class:"tag subc num"+(d===kids.length?" all":""),title:d+" of "+kids.length+" "+subWord(kids.length)+" done"}, smallIcon("#i-check"), d+"/"+kids.length);
   }
   /** Team names for every people picker: the read-only members/ docs; task owners and tutors only as a fallback. */
   function people(){
@@ -1480,10 +1666,15 @@ button.pchip:hover span{text-decoration:underline}
   }
   async function loadMe(){
     let me = null, asked = false;
+    if (DEMO){ // who I am comes from client.js: there is no server to ask
+      try { me = meFrom(state.user && typeof state.user.me === "function" ? await state.user.me() : null); } catch(_){ me = null; }
+      if (me || !state.me) setMe(me);
+      return;
+    }
     try {
       const ctl = typeof AbortController === "function" ? new AbortController() : null;
       const tm = setTimeout(()=>{ if (ctl) ctl.abort(); }, 8000);
-      const r = await fetch("/api/board/me", { credentials:"same-origin", headers:{ Accept:"application/json" }, signal: ctl ? ctl.signal : undefined });
+      const r = await api("me", { credentials:"same-origin", headers:{ Accept:"application/json" }, signal: ctl ? ctl.signal : undefined });
       clearTimeout(tm);
       const b = r.ok ? await r.json() : null;
       asked = r.ok;
@@ -1503,11 +1694,12 @@ button.pchip:hover span{text-decoration:underline}
     if (pic){ if (av.dataset.pic !== pic){ av.dataset.pic = pic; setPic(av, pic, initials(n)); } }
     else if (!av.querySelector("img")) av.textContent = initials(n);
   }
-  const DASH_CARDS = [["kpis","tasks"],["analytics","tasks"],["reminders","timeline"],["project-list","tasks"],["classes-week","classes"],["dec-card","decisions"],
-    ["team-card","team"],["progress-card","tasks"],["risks","tasks"],["next-ms","timeline"]];
+  // a card shows when the role can open its page (any one of them for "Coming up": classes and planned meetings)
+  const DASH_CARDS = [["kpis","tasks"],["analytics","tasks"],["reminders","timeline"],["project-list","tasks"],["classes-week",["classes","meetings"]],["dec-card","decisions"],
+    ["team-card","team"],["progress-card","tasks"],["risks","tasks"],["next-ms","timeline"],["activity-card","dashboard"]];
   const SUB_TEXT = {
     tasks: ["Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. The people responsible hear about changes in LINE.", "Everyone's tasks. Click a card to see the details."],
-    timeline: ["Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.", "Tasks from start to due date, classes and milestones. Click anything to see the details."],
+    timeline: ["Tasks from start to due date, meetings, classes and milestones. Drag across days to add a task (on a phone: tap a day), drag to move, click anything to edit it.", "Tasks from start to due date, classes and milestones. Click anything to see the details."],
   };
   let permSig = "";
   /** Shows only what this role can use: nav items, add buttons, dashboard cards, "View only" marks. */
@@ -1523,7 +1715,8 @@ button.pchip:hover span{text-decoration:underline}
     tog("#roles-btn, #add-member-btn", canManage());
     tog('.vseg button[data-mode="board"]', canView("tasks")); tog('.vseg button[data-mode="calendar"], .vseg button[data-mode="line"]', canView("timeline"));
     document.querySelectorAll(".vseg").forEach(sg => { sg.classList.toggle("hidden", sg.querySelectorAll("button[data-mode]:not(.hidden)").length < 2); sg._last = null; });
-    DASH_CARDS.forEach(([id, page]) => $(id).classList.toggle("hidden", !canView(page)));
+    DASH_CARDS.forEach(([id, page]) => $(id).classList.toggle("hidden", !(Array.isArray(page) ? page.some(canView) : canView(page))));
+    tog(".go-meet, #lg-meet", canView("meetings")); tog(".go-cls", canView("classes"));
     $("tasks-sub").textContent = SUB_TEXT.tasks[canEdit("tasks") ? 0 : 1];
     $("timeline-sub").textContent = SUB_TEXT.timeline[canEdit("timeline") && canEdit("tasks") ? 0 : 1];
     $("classes-sub").textContent = canView("finance") ? "Teaching sessions for Uni and LITE, plus the tutor pay calculator." : "Teaching sessions for Uni and LITE.";
@@ -1581,13 +1774,24 @@ button.pchip:hover span{text-decoration:underline}
     pill.style.clipPath = clip(to);
     pillRect = to;
     if (box.scrollWidth > box.clientWidth){
-      const l = target.offsetLeft - 16, rr = target.offsetLeft + target.offsetWidth + 16;
+      const l = target.offsetLeft - 44, rr = target.offsetLeft + target.offsetWidth + 44; // clear of the arrows at both ends
       if (l < box.scrollLeft) box.scrollTo({left:l, behavior: instant||REDUCE ? "auto" : "smooth"});
       else if (rr > box.scrollLeft + box.clientWidth) box.scrollTo({left:rr - box.clientWidth, behavior: instant||REDUCE ? "auto" : "smooth"});
     }
+    navArrows();
     if (!from || instant || REDUCE) return;
     anim(pill, [{clipPath:clip(from)},{clipPath:clip(to)}], {duration:MOTION.pill, easing:"cubic-bezier(.2,.8,.3,1)"}); // ease-out: starts moving at once
   }
+  // On phones the menu is one strip that scrolls sideways: an arrow at each end shows there is more, and scrolls to it.
+  function navArrows(){
+    const nav = $("nav"), max = nav.scrollWidth - nav.clientWidth;
+    $("nav-l").hidden = max < 4 || nav.scrollLeft < 4;
+    $("nav-r").hidden = max < 4 || nav.scrollLeft > max - 4;
+  }
+  const slideBy = (el, dx) => { try { el.scrollBy({left:dx, behavior: REDUCE ? "auto" : "smooth"}); } catch(_){ el.scrollLeft += dx; } };
+  $("nav").addEventListener("scroll", navArrows, {passive:true});
+  $("nav-l").addEventListener("click", ()=>slideBy($("nav"), -Math.max(120, $("nav").clientWidth*0.6)));
+  $("nav-r").addEventListener("click", ()=>slideBy($("nav"), Math.max(120, $("nav").clientWidth*0.6)));
 
   // Count numbers up from zero.
   function countUp(el, dur){
@@ -1631,8 +1835,8 @@ button.pchip:hover span{text-decoration:underline}
   function setLive(st){
     const el = $("live"); el.dataset.state = st;
     if (st==="reconnecting") el.dataset.state = "offline";
-    $("live-text").textContent = st==="live" ? "Live" : st==="offline" ? "Offline" : st==="reconnecting" ? "Reconnecting…" : "Connecting…";
-    el.title = st==="live" ? "Changes from the team and the LINE bot show up here within seconds"+(lastSync ? ". Last update "+lastSync.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}) : "") :
+    $("live-text").textContent = st==="live" ? (DEMO ? "Demo" : "Live") : st==="offline" ? "Offline" : st==="reconnecting" ? "Reconnecting…" : "Connecting…";
+    el.title = DEMO ? "Demo: sample data kept in this tab. Nothing is saved or sent." : st==="live" ? "Changes from the team and the LINE bot show up here within seconds"+(lastSync ? ". Last update "+lastSync.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}) : "") :
       st==="offline" ? "Can't reach the board. Changes will show again when the connection returns." :
       st==="reconnecting" ? "Can't reach the board right now. Trying again…" : "Connecting to the team board";
   }
@@ -1644,6 +1848,7 @@ button.pchip:hover span{text-decoration:underline}
     const ok = !!(e && e.detail && e.detail.ok);
     if (ok){ misses = 0; lastSync = new Date(); setLive("live"); }
     else if (++misses >= 2) setLive("reconnecting");
+    if (ok && state.view === "dashboard" && !document.hidden) loadActivity(); // new data may mean new activity (asked at most once a minute)
   });
   const seenFirst = {};
   function onRemote(name, snap){
@@ -1742,13 +1947,61 @@ button.pchip:hover span{text-decoration:underline}
         h("div",{class:"d"}, [dayLabel(c.date), c.tutor, c.students ? c.students+" students" : ""].filter(Boolean).join(" · "))),
       btag(c.brand));
   }
+  function meetLi(m, today){
+    const first = m.date < today ? today : m.date; // a meeting over several days that has started counts from today
+    return h("li",{class:"li wide click","data-meeting":m.id,onclick:()=>openMeetingRead(m)},
+      h("span",{class:"ico time num"}, m.time || "—"),
+      h("div",{style:"min-width:0"}, h("div",{class:"t wrap-any"}, m.title),
+        h("div",{class:"d"}, [m.end ? meetWhen(m).split(" · ")[0] : dayLabel(first), m.attendees].filter(Boolean).join(" · "))),
+      h("span",{class:"tag meet"},"Meeting"));
+  }
+  /** Coming up: classes in the next 7 days and planned meetings in the next 14, soonest first (each only for roles that can open its page). */
   function renderClassesWeek(today){
     const list = $("cls-week"); list.replaceChildren();
-    const wk = addDays(today, 6);
-    const items = state.classes.filter(c=>c.date && c.date>=today && c.date<=wk && c.status!=="cancelled").sort(byStr(c=>c.date+c.time));
-    if (!items.length){ list.append(h("li",{class:"empty"},"No classes in the next 7 days. Add them on the Classes page.")); return; }
-    items.slice(0,6).forEach(c => list.append(clsLi(c)));
-    if (items.length > 6) list.append(h("li",{class:"empty"}, "+"+(items.length-6)+" more this week"));
+    const wk = addDays(today, 6), two = addDays(today, 13);
+    const cls = canView("classes") ? state.classes.filter(c=>c.date && c.date>=today && c.date<=wk && c.status!=="cancelled") : [];
+    const meets = canView("meetings") ? state.meetings.filter(m=>meetUpcoming(m, today) && m.date<=two) : [];
+    const items = cls.map(c=>({k:c.date+" "+(c.time||"99:99"), c})).concat(meets.map(m=>({k:(m.date<today?today:m.date)+" "+(m.time||"99:99"), m}))).sort(byStr(x=>x.k));
+    if (!items.length){ list.append(h("li",{class:"empty"},"Nothing coming up: no classes in the next 7 days and no planned meetings.")); return; }
+    items.slice(0,7).forEach(x => list.append(x.c ? clsLi(x.c) : meetLi(x.m, today)));
+    if (items.length > 7) list.append(h("li",{class:"empty"}, "+"+(items.length-7)+" more coming up"));
+  }
+
+  // ---------- recent activity: who did what, when and where (the board or LINE) ----------
+  const ACT_EVERY = 60000, ACT_SHOWN = 8;
+  let actAt = 0, actBusy = false;
+  /** Asks client.js for the list: at most once a minute and never two at a time. Drawing never waits for it. */
+  function loadActivity(){
+    const u = state.user;
+    if (!u || typeof u.activity !== "function" || actBusy || Date.now() - actAt < ACT_EVERY) return;
+    actAt = Date.now(); actBusy = true;
+    Promise.resolve().then(()=>u.activity()).then((items) => {
+      state.activity = (Array.isArray(items) ? items : []).filter(x=>x && typeof x === "object")
+        .map(x=>({ at:str(x.at), who:str(x.who), where:str(x.where), text:str(x.text), page:str(x.page) })).filter(x=>x.text).slice(0,30);
+    }).catch(()=>{}).then(()=>{ actBusy = false; if (state.view === "dashboard") render(); });
+  }
+  /** "just now", "5 min ago", "3 h ago", then the day and time in Bangkok ("Tue 1 Dec 17:02"). */
+  function relTime(at){
+    const d = new Date(at); if (!at || isNaN(d)) return "";
+    const min = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (min < 1) return "just now";
+    if (min < 60) return min+" min ago";
+    if (min < 24*60) return Math.floor(min/60)+" h ago";
+    let hm = ""; try { hm = d.toLocaleTimeString("en-GB", {timeZone:TZ, hour:"2-digit", minute:"2-digit", hourCycle:"h23"}); } catch(_){ hm = ""; }
+    return (dowDate(tzDay(d))+" "+hm).trim();
+  }
+  function renderActivity(){
+    const list = $("act-list"); list.replaceChildren();
+    const items = state.activity || [];
+    if (!items.length){ list.append(h("li",{class:"empty"},"Nothing yet")); return; }
+    items.slice(0, state.actAll ? items.length : ACT_SHOWN).forEach(x => {
+      const who = x.who || "Someone";
+      list.append(h("li",{class:"act-item","data-page":x.page||null},
+        avatar(who, true),
+        h("div",{style:"min-width:0"}, h("div",{class:"t"}, h("b",null,who), " "+x.text),
+          h("div",{class:"d"}, h("span",{class:"num",title:fmtStamp(x.at)}, relTime(x.at)), x.where ? h("span",{class:"where"+(x.where.toLowerCase().includes("line") ? " line" : "")}, x.where) : null))));
+    });
+    if (items.length > ACT_SHOWN) list.append(h("li",null, h("button",{class:"btn sm",type:"button",onclick:()=>{ state.actAll = !state.actAll; render(); }}, state.actAll ? "Show fewer" : "Show all "+items.length)));
   }
   function renderDecMini(today){
     const box = $("dec-mini"); box.replaceChildren();
@@ -1835,7 +2088,7 @@ button.pchip:hover span{text-decoration:underline}
     const hr = tzHour(new Date());
     $("dash-title").textContent = (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening")+(state.meName ? ", "+state.meName : "");
     renderKpis(today); renderPills(); renderReminder(today); renderDeadlines(today); renderClassesWeek(today); renderDecMini(today);
-    renderTeamMini(); renderDonut(); renderRisks(today);
+    renderTeamMini(); renderDonut(); renderRisks(today); renderActivity(); loadActivity();
     msList($("ms-mini"), state.milestones.filter(m=>!m.done && m.date).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,4), today);
   }
 
@@ -1886,7 +2139,9 @@ button.pchip:hover span{text-decoration:underline}
     const rows = state.f.quick === "overdue" ? rows0.filter(t=>isOverdue(t,today))
       : state.f.quick === "soon" ? rows0.filter(t=>t.status!=="done" && t.due && t.due>=today && daysBetween(today,t.due)<=7) : rows0;
     $("task-count").textContent = rows.length+" of "+state.tasks.length+" tasks";
-    const board = $("board"); board.replaceChildren();
+    const board = $("board"), keepX = board.scrollLeft; // a redraw must not jump back to the first column on a phone
+    board.replaceChildren();
+    const counts = {};
     const ro = !canEdit("tasks"); // view only: no ✓, delete, drag or select
     if (ro){ state.selMode = false; state.confirmDel = null; }
     board.classList.toggle("ro", ro);
@@ -1897,6 +2152,7 @@ button.pchip:hover span{text-decoration:underline}
     COLS.forEach(st => {
       let items = rows.filter(t=>t.status===st).sort((a,b)=>({high:0,med:1,low:2}[a.priority]-{high:0,med:1,low:2}[b.priority]) || (a.due||"9999").localeCompare(b.due||"9999"));
       if (st==="done") items = items.sort(byStr(t=>t.updated)).reverse();
+      counts[st] = items.length;
       const more = st==="done" && items.length > 15 ? items.length - 15 : 0;
       const shown = more ? items.slice(0,15) : items;
       const col = h("div",{class:"col","data-status":st,"aria-label":STATUS[st]+" column"},
@@ -1911,9 +2167,9 @@ button.pchip:hover span{text-decoration:underline}
           draggable:!selMode && !ro ? "true":"false","aria-label":t.title+", "+STATUS[t.status]+(selMode?(isSel?", selected":", not selected"):""), "aria-pressed": selMode ? String(isSel) : null},
           selMode || ro ? null : h("div",{class:"qa"},
             h("button",{type:"button",class:"qbtn check"+(t.status==="done"?" on":""),title:t.status==="done"?"Reopen task":"Mark as done","aria-label":(t.status==="done"?"Reopen ":"Mark done: ")+t.title,
-              onclick:(e)=>{ e.stopPropagation(); toggleDone(t); }}, "✓"),
+              onclick:(e)=>{ e.stopPropagation(); toggleDone(t); }}, icon("#i-tick")),
             h("button",{type:"button",class:"qbtn del",title:"Delete task","aria-label":"Delete "+t.title,
-              onclick:(e)=>{ e.stopPropagation(); state.confirmDel = t.id; render(); }}, "🗑")),
+              onclick:(e)=>{ e.stopPropagation(); state.confirmDel = t.id; render(); }}, icon("#i-trash"))),
           h("div",{class:"tags"}, selMode ? h("span",{class:"sel-dot"}, isSel ? "✓" : "") : null, btag(t.stream), h("span",{class:"tag "+t.priority}, PRIO[t.priority])),
           parentChip(t, !selMode),
           h("div",{class:"tt wrap-any"}, t.title),
@@ -1948,6 +2204,8 @@ button.pchip:hover span{text-decoration:underline}
       });
       board.append(col);
     });
+    board.scrollLeft = keepX;
+    drawColTabs(counts);
     state.visibleIds = visible;
     const vis = new Set(visible);
     [...state.sel].forEach(id => { if (!vis.has(id)) state.sel.delete(id); });
@@ -1957,14 +2215,31 @@ button.pchip:hover span{text-decoration:underline}
     const orph = state.bulkConfirm ? orphanCount([...state.sel]) : 0;
     $("bulk-del").textContent = state.bulkConfirm ? "Confirm delete "+state.sel.size+"?"+(orph ? " ("+orph+" "+subWord(orph)+" "+(orph === 1 ? "stays" : "stay")+")" : "") : "Delete";
   }
+  /** Phones: one column fills the screen and the next one peeks in; these four tabs jump between the columns. */
+  function drawColTabs(counts){
+    const board = $("board");
+    $("col-tabs").replaceChildren(...COLS.map(st => h("button",{type:"button",role:"tab","data-status":st,"aria-label":STATUS[st]+": "+(counts[st]||0)+" tasks",
+        onclick:()=>{ const c = board.querySelector('.col[data-status="'+st+'"]'); if (c) slideBy(board, c.offsetLeft - board.offsetLeft - board.scrollLeft); }},
+      h("b",{class:"num"}, h("i",{style:"background:var(--"+st+")"}), String(counts[st]||0)), h("span",null, st==="doing" ? "Doing" : STATUS[st]))));
+    markColTab();
+  }
+  function markColTab(){
+    const board = $("board"), cols = [...board.querySelectorAll(".col")]; if (!cols.length) return;
+    const at = (c) => Math.abs(c.offsetLeft - board.offsetLeft - board.scrollLeft);
+    let best = 0; cols.forEach((c,i) => { if (at(c) < at(cols[best])) best = i; });
+    const max = board.scrollWidth - board.clientWidth;
+    if (max > 4 && board.scrollLeft >= max - 2) best = cols.length - 1;
+    document.querySelectorAll("#col-tabs button").forEach((b,i) => b.setAttribute("aria-selected", String(i === best)));
+  }
+  $("board").addEventListener("scroll", markColTab, {passive:true});
   /** "Jai, Kiak +1": the responsible people's first names, at most two, then how many more. */
   function ownerNames(t){
     const n = ownersOf(t).map(o=>{ const m = memberByName(o); return (m ? m.nickname : o).split(/\s+/)[0]; });
     return n.length > 2 ? n.slice(0,2).join(", ")+" +"+(n.length-2) : n.join(", ");
   }
-  /** "From 25 Nov → Due 5 Dec" when both dates exist, else "Due 5 Dec" (or "From …", or "No due date"). */
+  /** "From 25 Nov (arrow) Due 5 Dec" when both dates exist, else "Due 5 Dec" (or "From …", or "No due date"). The arrow is an icon. */
   function taskDates(t, today, late){
-    const txt = t.start && t.due ? "From "+fmtDate(t.start)+" → Due "+fmtDate(t.due) : t.due ? "Due "+fmtDate(t.due) : t.start ? "From "+fmtDate(t.start)+" · no due date" : "No due date";
+    const txt = t.start && t.due ? ["From "+fmtDate(t.start)+" ", arrowIc(), " Due "+fmtDate(t.due)] : t.due ? "Due "+fmtDate(t.due) : t.start ? "From "+fmtDate(t.start)+" · no due date" : "No due date";
     const n = t.due ? daysBetween(today, t.due) : null;
     return h("div",{class:"period num"+(late?" late":"")}, txt, late ? " · late" : null,
       !late && t.due && t.status!=="done" && n <= 14 ? h("span",{class:"left"}, " · "+(n===0 ? "due today" : relDays(n))) : null);
@@ -2073,8 +2348,8 @@ button.pchip:hover span{text-decoration:underline}
       d.open = state.pastOpen; d.addEventListener("toggle", ()=>{ state.pastOpen = d.open; });
       const l = h("div",{class:"cls-list"});
       past.slice(0,60).forEach(c => l.append(h("div",{class:"cls-row"}, clsItem(c, true),
-        c.status==="planned" && canEdit("classes") ? [h("button",{class:"qbtn check",type:"button",title:"Mark done","aria-label":"Mark done",onclick:()=>setClassStatus(c,"done")},"✓"),
-          h("button",{class:"qbtn",type:"button",title:"Mark cancelled","aria-label":"Mark cancelled",style:"opacity:1",onclick:()=>setClassStatus(c,"cancelled")},"✕")] : null)));
+        c.status==="planned" && canEdit("classes") ? [h("button",{class:"qbtn check",type:"button",title:"Mark done","aria-label":"Mark done",onclick:()=>setClassStatus(c,"done")}, icon("#i-tick")),
+          h("button",{class:"qbtn",type:"button",title:"Mark cancelled","aria-label":"Mark cancelled",style:"opacity:1",onclick:()=>setClassStatus(c,"cancelled")}, icon("#i-x"))] : null)));
       d.append(l); pb.append(d);
     }
     // tutor pay is money: only roles that can open Finance see the calculator and the ladder (the server sends settings/pay only to them)
@@ -2155,7 +2430,7 @@ button.pchip:hover span{text-decoration:underline}
       D.forEach((b,i) => {
         const f = (key, label, ph) => { const inp = h("input",{type:"number",min:"0",step:key==="tutor"?"0.5":"1",placeholder:ph,inputmode:"decimal","data-keep":"lad-"+i+"-"+key,disabled:ro}); inp.value = b[key]; inp.addEventListener("input", ()=>{ b[key] = inp.value; }); return field(label, inp); };
         rows.append(h("div",{class:"ladder-row"}, f("from","From",""), f("to","To","and up"), f("tutor","Tutor %",""),
-          ro ? h("span") : h("button",{class:"btn danger",type:"button",style:"height:40px;padding:0 12px",title:"Remove band","aria-label":"Remove band",onclick:()=>{ D.splice(i,1); draw(); }},"✕")));
+          ro ? h("span") : h("button",{class:"btn danger",type:"button",style:"height:40px;padding:0 12px",title:"Remove band","aria-label":"Remove band",onclick:()=>{ D.splice(i,1); draw(); }}, icon("#i-x"))));
       });
     };
     draw(); card.append(rows);
@@ -2335,31 +2610,49 @@ button.pchip:hover span{text-decoration:underline}
     // milestones belong to a brand, not a person: only the brand filter applies; classes follow brand and tutor
     state.milestones.forEach(m => { if (m.date && (!fs || m.stream===fs)) items.push({kind:"ms", s:m.date, e:m.date, m, title:m.title, stream:m.stream}); });
     if (withClasses) state.classes.forEach(c => { if (c.date && (!fs || c.brand===fs) && (!fo || (c.tutor && personKey(c.tutor)===personKey(fo)))) items.push({kind:"lesson", s:c.date, e:c.date, c, title:c.course, stream:c.brand}); });
+    // meetings (calendar only, for roles that can open Meetings) have no brand: they show while no brand is picked; the person filter matches attendees
+    if (withClasses && canView("meetings") && !fs) state.meetings.forEach(g => {
+      if (!g.date || (fo && !splitNames(g.attendees).some(n => personKey(n) === personKey(fo)))) return;
+      items.push({kind:"meet", s:g.date, e:meetLast(g), g, title:g.title, stream:"Both"});
+    });
     return items;
   }
   function itemTip(it, today){
-    if (it.kind === "ms") return "◆ "+it.title+" · "+fmtDate(it.s)+" · "+it.stream+(it.m.done ? " · Reached" : it.s < today ? " · Missed" : " · "+relDays(daysBetween(today,it.s)));
+    if (it.kind === "meet") return "Meeting · "+it.title+" · "+meetWhen(it.g)+(it.g.attendees ? " · "+it.g.attendees : "")+(it.g.status === "planned" ? " · Planned" : "");
+    if (it.kind === "ms") return "Milestone · "+it.title+" · "+fmtDate(it.s)+" · "+it.stream+(it.m.done ? " · Reached" : it.s < today ? " · Missed" : " · "+relDays(daysBetween(today,it.s)));
     if (it.kind === "lesson"){ const c = it.c; return "Class · "+c.course+" · "+fmtDate(c.date)+(c.time ? " "+c.time+(c.end?"–"+c.end:"") : "")+(c.tutor ? " · "+c.tutor : "")+(c.students ? " · "+c.students+" students" : "")+" · "+CSTATUS[c.status]; }
     const t = it.t;
-    return t.title+" · "+(t.start ? fmtDate(t.start)+" → " : "Due ")+fmtDate(t.due||t.start)+" · "+t.owner+" · "+STATUS[t.status]+(isOverdue(t,today) ? " · late" : "");
+    return t.title+" · "+(t.start && t.due ? fmtDate(t.start)+" to " : t.due ? "Due " : "From ")+fmtDate(t.due||t.start)+" · "+t.owner+" · "+STATUS[t.status]+(isOverdue(t,today) ? " · late" : "");
   }
-  function openItem(it){ if (it.kind === "ms") openMsDialog(it.m); else if (it.kind === "lesson") openClassDialog(it.c); else openTaskDialog(it.t); }
-  function laneAssign(list){
-    const ends = [];
-    list.sort((x,y)=> x.a-y.a || (y.b-y.a)-(x.b-x.a) || (x.kind==="lesson" ? String(x.c.time) : "").localeCompare(y.kind==="lesson" ? String(y.c.time) : "")).forEach(it => {
-      let l = ends.findIndex(e => e < it.a);
-      if (l < 0){ l = ends.length; ends.push(-1); }
-      ends[l] = it.b; it.lane = l;
+  function openItem(it){ if (it.kind === "ms") openMsDialog(it.m); else if (it.kind === "lesson") openClassDialog(it.c); else if (it.kind === "meet") openMeetingRead(it.g); else openTaskDialog(it.t); }
+  const itemKey = (it) => it.kind+":"+(it.kind==="task" ? it.t.id : it.kind==="ms" ? it.m.id : it.kind==="meet" ? it.g.id : it.c.id);
+  const itemTime = (it) => it.kind==="lesson" ? it.c.time : it.kind==="meet" ? it.g.time : "";
+  /** Rows for bars that must not overlap: each item goes in the first row where it fits (it.lane); returns the number of rows.
+      rank (by kind) says who is placed first, so in a full week the first rows go to them and the rest falls under "+n more". */
+  function laneAssign(list, rank){
+    const lanes = [];
+    list.sort((x,y)=> (rank ? rank[x.kind]-rank[y.kind] : 0) || x.a-y.a || (y.b-y.a)-(x.b-x.a) || String(itemTime(x)).localeCompare(String(itemTime(y)))).forEach(it => {
+      let l = lanes.findIndex(row => row.every(o => o.b < it.a || o.a > it.b));
+      if (l < 0){ l = lanes.length; lanes.push([]); }
+      lanes[l].push(it); it.lane = l;
     });
-    return ends.length;
+    return lanes.length;
   }
+  // month view: a meeting is never hidden behind long tasks; on a phone (few rows, no text) classes and milestones come first too
+  const RANK_FULL = {meet:0, lesson:1, ms:1, task:1}, RANK_COMPACT = {meet:0, lesson:1, ms:2, task:3};
+  /** Phones get a compact month: seven narrow columns inside the screen, coloured bars without text, and a tap on a day opens its list. */
+  const calCompact = () => !!(window.matchMedia && matchMedia("(max-width:700px)").matches); // the same test as the CSS, whatever the page zoom
   function renderCalendar(today){
     const box = $("cal");
     // While a finger is on the calendar, keep its nodes: a touch stays aimed at the node it started on,
     // and a detached node gets no touchmove, so the page would pan and cancel the drag. endDrag redraws.
     if (calG && calG.touch && box.firstChild){ state.calStale = true; return; }
     box.replaceChildren();
-    box.classList.toggle("ro", !(canEdit("timeline") && canEdit("tasks")));
+    const compact = calCompact(), canAdd = canEdit("timeline") && canEdit("tasks");
+    box.classList.toggle("ro", !canAdd);
+    box.classList.toggle("compact", compact);
+    document.querySelectorAll(".cal-hint").forEach(el => { el.textContent = compact ? "Tap a day to see what is on or add a task. Press and hold, then drag, for a task over several days." : "Drag across days to add a task (on a phone: press and hold, then drag)"; });
+    $("cal-tap").classList.toggle("hidden", !compact || canAdd);
     if (!state.calMonth) state.calMonth = today.slice(0,7);
     const [y, mo] = state.calMonth.split("-").map(Number);
     $("cal-title").textContent = ["January","February","March","April","May","June","July","August","September","October","November","December"][mo-1]+" "+y;
@@ -2370,34 +2663,39 @@ button.pchip:hover span{text-decoration:underline}
     const gridStart = new Date(y, mo-1, 1-offset);
     box.append(h("div",{class:"cal-head"}, ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>h("span",null,d))));
     const all = tlItems(true);
-    const MAXL = 3;
+    const MAXL = compact ? 5 : 3;
     for (let w=0; w<weeks; w++){
       const ws = new Date(gridStart); ws.setDate(ws.getDate()+w*7);
       const wsI = iso(ws), we = new Date(ws); we.setDate(we.getDate()+6); const weI = iso(we);
       const list = all.filter(it => it.s <= weI && it.e >= wsI).map(it => ({...it,
         a: Math.max(0, daysBetween(wsI, it.s)), b: Math.min(6, daysBetween(wsI, it.e)), cl: it.s < wsI, cr: it.e > weI }));
-      const lanes = laneAssign(list);
+      const lanes = laneAssign(list, compact ? RANK_COMPACT : RANK_FULL);
       const showL = Math.min(lanes, MAXL);
-      const row = h("div",{class:"cal-week",style:"grid-template-rows:30px "+(showL ? "repeat("+showL+",24px) " : "")+"minmax(20px,1fr)"});
+      const row = h("div",{class:"cal-week",style:"grid-template-rows:"+(compact ? "28px "+(showL ? "repeat("+showL+",8px) " : "")+"minmax(10px,1fr)" : "30px "+(showL ? "repeat("+showL+",24px) " : "")+"minmax(20px,1fr)")});
       const hidden = [0,0,0,0,0,0,0];
       list.forEach(it => { if (it.lane >= MAXL) for (let d=it.a; d<=it.b; d++) hidden[d]++; });
       for (let d=0; d<7; d++){
         const dd = new Date(ws); dd.setDate(dd.getDate()+d); const dI = iso(dd);
         const cls = "cal-day"+(dd.getMonth()!==mo-1?" out":"")+(dI===today?" today":"")+(d>=5?" wkend":"")+(d===6?" last":"");
-        row.append(h("div",{class:cls,style:"grid-column:"+(d+1)+";grid-row:1 / -1","data-date":dI},
-          h("span",{class:"dn num"}, dd.getDate()===1 ? dd.getDate()+" "+MONTHS[dd.getMonth()] : dd.getDate())));
+        const n = compact ? list.filter(it=>it.a<=d && it.b>=d).length : 0;
+        row.append(h("div",{class:cls,style:"grid-column:"+(d+1)+";grid-row:1 / -1","data-date":dI, role:compact ? "button" : null, tabindex:compact ? "0" : null,
+            "aria-label":compact ? dowDate(dI)+", "+(n ? n+(n===1 ? " item" : " items") : "nothing planned") : null},
+          h("span",{class:"dn num"}, !compact && dd.getDate()===1 ? dd.getDate()+" "+MONTHS[dd.getMonth()] : dd.getDate())));
         if (hidden[d]) row.append(h("span",{class:"cal-more",style:"grid-column:"+(d+1)+";grid-row:"+(showL+2),
-          "data-tip": list.filter(it=>it.lane>=MAXL && it.a<=d && it.b>=d).map(it=>itemTip(it,today)).join("\n")}, "+"+hidden[d]+" more"));
+          "data-tip": compact ? null : list.filter(it=>it.lane>=MAXL && it.a<=d && it.b>=d).map(it=>itemTip(it,today)).join("\n")}, "+"+hidden[d]+(compact ? "" : " more")));
       }
       list.filter(it => it.lane < MAXL).forEach(it => {
-        const col = streamColor(it.stream);
+        const col = it.kind==="meet" ? "var(--meet)" : streamColor(it.stream);
         let extra = "";
         if (it.kind==="task") extra = (it.t.status==="done"?" done":"")+(isOverdue(it.t,today)?" late":"")+" st-"+it.t.status;
         else if (it.kind==="ms") extra = (it.m.done?" done":"")+(!it.m.done && it.s < today ? " late" : "");
+        else if (it.kind==="meet") extra = it.g.status==="planned" ? "" : " held";
         else extra = it.c.status==="cancelled" ? " cancel" : "";
-        const ev = h("button",{type:"button",class:"cal-ev "+it.kind+(it.cl?" cl":"")+(it.cr?" cr":"")+extra,"data-key":it.kind+":"+(it.kind==="task" ? it.t.id : it.kind==="ms" ? it.m.id : it.c.id),
-          style:"grid-column:"+(it.a+1)+" / "+(it.b+2)+";grid-row:"+(it.lane+2)+";--c:"+col, "data-tip":itemTip(it,today), "aria-label":itemTip(it,today), onclick:()=>openItem(it)},
-          it.kind==="ms" ? h("i",{class:"dia"}) : null, it.kind==="lesson" && it.c.time ? h("b",{class:"tm num"}, it.c.time) : null, h("span",null, it.title));
+        const place = "grid-column:"+(it.a+1)+" / "+(it.b+2)+";grid-row:"+(it.lane+2)+";--c:"+col;
+        if (compact){ row.append(h("i",{class:"cal-bar "+it.kind+(it.cl?" cl":"")+(it.cr?" cr":"")+extra,"data-key":itemKey(it),style:place,"aria-hidden":"true"})); return; } // the day cell takes the tap
+        const ev = h("button",{type:"button",class:"cal-ev "+it.kind+(it.cl?" cl":"")+(it.cr?" cr":"")+extra,"data-key":itemKey(it),
+          style:place, "data-tip":itemTip(it,today), "aria-label":itemTip(it,today), onclick:()=>openItem(it)},
+          it.kind==="ms" ? h("i",{class:"dia"}) : null, itemTime(it) ? h("b",{class:"tm num"}, itemTime(it)) : null, h("span",null, it.title));
         row.append(ev);
       });
       box.append(row);
@@ -2405,6 +2703,31 @@ button.pchip:hover span{text-decoration:underline}
     const inMonth = all.filter(it => it.s <= state.calMonth+"-31" && it.e >= state.calMonth+"-01").length;
     $("cal-meta").textContent = inMonth ? inMonth+" items this month" : "Nothing scheduled this month";
     paintDrag(); // a redraw during a drag keeps the highlighted days
+  }
+
+  /** Phone calendar: what is on one day. Each row opens its item; "Add task" starts a task on that day. */
+  function openDaySheet(dI){
+    if (!isDate(dI)) return;
+    const today = todayISO(), rank = {meet:0, lesson:1, ms:2, task:3};
+    const items = tlItems(true).filter(it => it.s <= dI && it.e >= dI)
+      .sort((x,y) => rank[x.kind]-rank[y.kind] || String(itemTime(x)||"99").localeCompare(String(itemTime(y)||"99")) || x.title.localeCompare(y.title));
+    const row = (it) => {
+      let tag, sub;
+      if (it.kind === "meet"){ tag = h("span",{class:"tag meet"},"Meeting"); sub = [it.g.time, it.g.status === "planned" ? "" : "held"].filter(Boolean).join(" · "); }
+      else if (it.kind === "lesson"){ tag = h("span",{class:"tag lesson"},"Class"); sub = [it.c.time, it.c.tutor].filter(Boolean).join(" · "); }
+      else if (it.kind === "ms"){ tag = h("span",{class:"tag "+(it.m.done ? "done" : "todo")}, "Milestone"); sub = it.m.done ? "reached" : it.stream; }
+      else { tag = h("span",{class:"tag "+it.t.status}, STATUS[it.t.status]); sub = ownerNames(it.t)+(isOverdue(it.t, today) ? " · late" : ""); }
+      return h("li",{class:"mi click","data-key":itemKey(it),role:"button",tabindex:"0",title:itemTip(it, today),onclick:()=>openItem(it),
+          onkeydown:(e)=>{ if (e.key==="Enter"){ e.preventDefault(); openItem(it); } }},
+        tag, h("span",{class:"mt wrap-any"}, it.title), sub ? h("span",{class:"md"}, sub) : null);
+    };
+    const body = h("section",{class:"msec day-sheet","data-date":dI},
+      h("div",{class:"meta-line"}, items.length ? items.length+(items.length===1 ? " thing" : " things")+" on this day" : "Nothing on this day yet."),
+      items.length ? h("ul",{class:"mlist"}, items.map(row)) : null,
+      h("div",{class:"btns",style:"margin-top:6px"},
+        canEdit("tasks") ? h("button",{class:"btn primary",type:"button","data-add":"task",onclick:()=>openTaskDialog(null, {start:dI, due:dI})}, icon("#i-plus"), "Add task") : null,
+        canEdit("meetings") ? h("button",{class:"btn",type:"button","data-add":"meeting",onclick:()=>openMeetingDialog(null, {date:dI, status:dI >= today ? "planned" : "held"})}, "Add meeting") : null));
+    modal(dayLabel(dI), body, null, {});
   }
 
   // ---------- calendar: drag across days to add a task, drag a task or milestone to move it ----------
@@ -2478,7 +2801,7 @@ button.pchip:hover span{text-decoration:underline}
     if (t.due) body.due = addDays(t.due, n);
     Object.assign(t, body); state.flashId = t.id; render();
     const ok = await write(()=>state.db.doc('tasks/'+t.id).update(Object.assign({}, body, {updated:stamp()})),
-      "Moved to "+(body.start && body.due ? fmtDate(body.start)+" → "+fmtDate(body.due) : fmtDate(body.due || body.start)));
+      "Moved to "+(body.start && body.due ? fmtDate(body.start)+" to "+fmtDate(body.due) : fmtDate(body.due || body.start)));
     if (!ok && state.tasks.find(x=>x.id===t.id) === t){ Object.assign(t, prev); render(); }
   }
   $("cal").addEventListener("pointerdown", (e) => {
@@ -2515,7 +2838,9 @@ button.pchip:hover span{text-decoration:underline}
     if (g.kind === "create"){
       if (g.touch && !was && Math.hypot(e.clientX-g.x0, e.clientY-g.y0) > 10) return;
       const [a, b] = dragRange(g);
-      swallowClicks(); openTaskDialog(null, {start:a, due:b});
+      swallowClicks();
+      if (calCompact() && a === b) openDaySheet(a); // phones: a tap shows the day; "Add task" is in there
+      else openTaskDialog(null, {start:a, due:b});
       return;
     }
     if (!was) return; // a plain click or tap on a bar: its own click opens the edit dialog
@@ -2534,15 +2859,23 @@ button.pchip:hover span{text-decoration:underline}
   // once a long-press drag is on, the finger drags the range instead of scrolling the page
   $("cal").addEventListener("touchmove", (e) => { if (calG && calG.active && e.cancelable) e.preventDefault(); }, {passive:false});
   $("cal").addEventListener("contextmenu", (e) => { if (calG && calG.touch) e.preventDefault(); });
+  // compact month, view only (no press handling above): a tap or Enter on a day still opens its list
+  $("cal").addEventListener("click", (e) => { if (!calCompact()) return; const day = e.target.closest(".cal-day[data-date]"); if (day) openDaySheet(day.dataset.date); });
+  $("cal").addEventListener("keydown", (e) => {
+    if (!calCompact() || (e.key !== "Enter" && e.key !== " ") || !e.target.classList || !e.target.classList.contains("cal-day")) return;
+    e.preventDefault(); openDaySheet(e.target.dataset.date);
+  });
+  let lineFresh = true; // the timeline was just opened: start at today; later redraws keep where it was scrolled
   function renderLine(today){
-    const box = $("tl"); box.replaceChildren();
+    const box = $("tl"), keepX = box.scrollLeft; box.replaceChildren();
     const all = tlItems(false);
-    if (!all.length){ box.append(h("p",{class:"empty"},"Nothing dated yet. Give tasks a start and due date, or add a milestone.")); return; }
+    if (!all.length){ $("tl-nav").classList.remove("on"); box.append(h("p",{class:"empty"},"Nothing dated yet. Give tasks a start and due date, or add a milestone.")); return; }
     const lanesNames = streamList().filter(s=>all.some(i=>i.stream===s));
     const times = all.flatMap(i=>[parseISO(i.s).getTime(), parseISO(i.e).getTime()]);
     const t0d = new Date(Math.min(...times, parseISO(today).getTime())); t0d.setDate(1);
     const t1d = new Date(Math.max(...times, parseISO(today).getTime())); t1d.setMonth(t1d.getMonth()+1, 1);
-    const W = Math.max(box.clientWidth || 640, 640);
+    const months = (t1d.getFullYear()-t0d.getFullYear())*12 + t1d.getMonth()-t0d.getMonth();
+    const W = Math.max(box.clientWidth || 640, 640, (box.clientWidth || 640) < 560 ? 120 + months*190 : 0); // phones: room to read each month, scrolled sideways
     const labelW = Math.min(150, Math.max(100, W*0.15)), R = 16, top = 34, rowH = 26, pad = 12;
     const span = t1d.getTime() - t0d.getTime();
     const x = (s, end) => { const t = parseISO(s).getTime() + (end ? 86400000 : 0); return labelW + (t - t0d.getTime())/span*(W - labelW - R); };
@@ -2617,7 +2950,24 @@ button.pchip:hover span{text-decoration:underline}
     s.append(svg("line",{x1:tx,x2:tx,y1:top-14,y2:H-2,stroke:"var(--accent)","stroke-width":2}));
     const tl = svg("text",{x:Math.min(tx+5,W-44),y:top-16+12,style:"fill:var(--accent);font-weight:700"}); tl.textContent = "Today"; s.append(tl);
     box.append(s);
+    // wider than the card (phones): scroll buttons show, and it opens with today in sight
+    state.tlX = tx;
+    const over = W > box.clientWidth + 4;
+    $("tl-nav").classList.toggle("on", over);
+    if (over) box.scrollLeft = lineFresh ? Math.max(0, tx - box.clientWidth*0.45) : keepX;
+    lineFresh = false;
+    tlArrows();
   }
+  // Earlier / Later go grey at the ends, so a tap that can't move anything never looks like a broken arrow.
+  function tlArrows(){
+    const w = $("tl"), max = w.scrollWidth - w.clientWidth;
+    $("tl-prev").disabled = max < 4 || w.scrollLeft < 4;
+    $("tl-next").disabled = max < 4 || w.scrollLeft > max - 4;
+  }
+  $("tl").addEventListener("scroll", tlArrows, {passive:true});
+  $("tl-prev").addEventListener("click", ()=>slideBy($("tl"), -Math.max(160, $("tl").clientWidth*0.7)));
+  $("tl-next").addEventListener("click", ()=>slideBy($("tl"), Math.max(160, $("tl").clientWidth*0.7)));
+  $("tl-today").addEventListener("click", ()=>{ const w = $("tl"); slideBy(w, Math.max(0, (state.tlX||0) - w.clientWidth*0.45) - w.scrollLeft); });
   function renderTimeline(today){
     msList($("ms-all"), [...state.milestones].sort((a,b)=>(a.date||"9").localeCompare(b.date||"9")), today);
     const mode = state.tlMode || "calendar";
@@ -2627,7 +2977,8 @@ button.pchip:hover span{text-decoration:underline}
     $("tl-count").textContent = filtered ? "Filtered: "+[state.f.stream, state.f.owner, state.f.q ? "“"+state.f.q+"”" : ""].filter(Boolean).join(" · ") : "";
     $("cal-card").classList.toggle("hidden", mode!=="calendar");
     $("line-card").classList.toggle("hidden", mode!=="line");
-    if (mode==="calendar") renderCalendar(today); else renderLine(today);
+    if (mode==="calendar"){ lineFresh = true; renderCalendar(today); }
+    else { if (lastDrawn !== "timeline") lineFresh = true; renderLine(today); }
   }
   /** The [Board | Calendar | Timeline] switch on the Tasks and Timeline pages: marks the current one and slides the pill
       (instantly when the page was just opened, quickly when switching on the same page). */
@@ -2685,11 +3036,27 @@ button.pchip:hover span{text-decoration:underline}
   }
 
   // ---------- MEETINGS ----------
-  function renderMeetings(){
+  /** A planned meeting under Upcoming: its day(s), time and who is coming. */
+  function meetUpLi(m, today){
+    const dt = parseISO(m.date), who = splitNames(m.attendees), n = daysBetween(today, m.date);
+    return h("li",{class:"li wide click","data-meeting":m.id,onclick:()=>openMeetingRead(m)},
+      h("span",{class:"ico date num"}, String(dt.getDate()), h("small",null, MONTHS[dt.getMonth()])),
+      h("div",{style:"min-width:0"}, h("div",{class:"t wrap-any"}, m.title),
+        h("div",{class:"d"}, meetWhen(m)+" · "+(n < 0 ? "started" : relDays(n))),
+        who.length ? h("div",{class:"who-line"}, who.map(x=>{ const mm = memberByName(x); return mm ? mm.nickname : x; }).join(", ")) : null),
+      who.length ? h("span",{class:"stack"}, who.slice(0,4).map(x=>avatar(x,true)), who.length > 4 ? h("span",{class:"more num"}, "+"+(who.length-4)) : null) : null);
+  }
+  /** Upcoming (planned, last day today or later, soonest first) above the past meetings and their notes (newest first). */
+  function renderMeetings(today){
+    const up = state.meetings.filter(m=>meetUpcoming(m, today)).sort(byStr(m=>m.date+" "+(m.time||"99:99")+" "+m.title));
+    const upList = $("meet-up"); upList.replaceChildren();
+    $("meet-up-meta").textContent = up.length ? up.length+" planned" : "";
+    if (!up.length) upList.append(h("li",{class:"empty"}, canEdit("meetings") ? "No meetings planned. Use Add meeting, or ask Delta in LINE (for example “@Delta meeting with Kim on Friday at 9 pm”)." : "No meetings planned."));
+    up.forEach(m => upList.append(meetUpLi(m, today)));
     const list = $("meet-list"); list.replaceChildren();
-    const all = [...state.meetings].sort(byStr(m=>(m.date||"")+m.created)).reverse();
+    const all = state.meetings.filter(m=>!meetUpcoming(m, today)).sort(byStr(m=>(m.date||"")+m.created)).reverse();
     $("meet-meta").textContent = all.length ? all.length+(all.length===1?" meeting":" meetings") : "";
-    if (!all.length){ list.append(h("li",{class:"empty"},"No meetings yet. Send “meeting” to the bot after a meeting, or add one here.")); return; }
+    if (!all.length){ list.append(h("li",{class:"empty"},"No meeting notes yet. Send “meeting” to the bot after a meeting, or add one here.")); return; }
     all.forEach(m => {
       const L = meetingLinks(m), dt = parseISO(m.date);
       const d = canView("decisions") ? L.decs.length + L.decLines.length : lines(m.decisions).length;
@@ -2697,11 +3064,13 @@ button.pchip:hover span{text-decoration:underline}
       const flow = [d+" decision"+(d===1?"":"s"),
         L.tasks.length ? L.tasks.length+" task"+(L.tasks.length===1?"":"s")+" · "+done+" done" : "",
         left ? left+" action item"+(left===1?"":"s")+(canView("tasks") ? " not yet tasks" : "") : ""].filter(Boolean);
+      const needs = meetNeedsNotes(m, today); // planned, and its day has passed
       list.append(h("li",{class:"li wide click","data-meeting":m.id,onclick:()=>openMeetingRead(m)},
         h("span",{class:"ico date num"}, dt ? String(dt.getDate()) : "—", h("small",null, dt ? MONTHS[dt.getMonth()] : "")),
         h("div",{style:"min-width:0"}, h("div",{class:"t wrap-any"}, m.title),
-          h("div",{class:"d"}, [m.attendees].concat(flow).filter(Boolean).join(" · "))),
-        m.source==="line" ? h("span",{class:"tag todo"},"from LINE") : null));
+          h("div",{class:"d"+(needs ? " late" : "")}, needs ? [m.attendees, "planned for "+dowDate(m.date)+", no notes yet"].filter(Boolean).join(" · ") : [m.attendees].concat(flow).filter(Boolean).join(" · "))),
+        needs ? (canEdit("meetings") ? h("button",{class:"btn sm primary",type:"button","data-notes":m.id,onclick:(e)=>{ e.stopPropagation(); openMeetingDialog(m, {status:"held"}); }},"Add the notes") : h("span",{class:"tag overdue"},"Notes missing"))
+          : m.source==="line" ? h("span",{class:"tag todo"},"from LINE") : null));
     });
   }
 
@@ -2723,7 +3092,7 @@ button.pchip:hover span{text-decoration:underline}
     const url = h("input",{type:"url",placeholder:"Paste the response Sheet link","data-keep":"rs-url",disabled:ro}); url.value = str(cfg.sheetUrl);
     const target = h("input",{type:"number",min:"1",step:"1",placeholder:"e.g. 50","data-keep":"rs-target",disabled:ro}); target.value = cfg.target ? String(cfg.target) : "";
     g.append(h("section",{class:"card span2"}, h("div",{class:"card-head"}, h("h2",null,"Form link")),
-      h("div",{class:"note"}, h("span",null,"In the Form: Responses → Link to Sheets. Share that Sheet with the bot (view only), then paste its link here.")),
+      h("div",{class:"note"}, h("span",null,"In the Form: Responses, then Link to Sheets. Share that Sheet with the bot (view only), then paste its link here.")),
       field("Response Sheet", url), field("Target responses", target),
       h("div",{class:"btns"}, ro ? null : h("button",{class:"btn primary",type:"button",onclick:()=>{
         const v = url.value.trim();
@@ -2781,8 +3150,14 @@ button.pchip:hover span{text-decoration:underline}
     renderRolesCol(roles, byRole);
     renderMembers(today, roles, byRole);
   }
+  /** A sideways chip row: fade the edge(s) where chips hide. No class when everything is in sight (or the row wraps). */
+  function edgeFade(el){
+    const max = el.scrollWidth - el.clientWidth;
+    el.classList.toggle("more", max - el.scrollLeft > 2);
+    el.classList.toggle("more-l", max > 2 && el.scrollLeft > 2);
+  }
   function renderRolesCol(roles, byRole){
-    const box = $("roles-col"); box.replaceChildren();
+    const box = $("roles-col"), keepX = (box.querySelector(".rlist") || {}).scrollLeft || 0; box.replaceChildren();
     box.append(h("div",{class:"card-head"}, h("h2",null,"Roles"),
       canManage() ? h("button",{class:"btn sm",type:"button",onclick:()=>openRolesEditor(state.teamSel)}, "Edit roles") : null));
     const pick = (id) => { state.teamSel = state.teamSel === id ? "" : id; state.teamConfirm = ""; render(); };
@@ -2793,6 +3168,9 @@ button.pchip:hover span{text-decoration:underline}
     const list = h("div",{class:"rlist",role:"group","aria-label":"Show members by role"}, row("", "", "Everyone", state.members.length, false));
     roles.forEach(r => list.append(row(r.id, r.color, r.name, (byRole.get(r.id)||[]).length, r.locked)));
     box.append(list);
+    // between phone and desktop width the roles are one sideways row: it stays where it was scrolled and fades where more hide
+    list.scrollLeft = keepX; edgeFade(list);
+    list.addEventListener("scroll", ()=>edgeFade(list), {passive:true});
     // what the picked role can open (with no role picked: what I can open)
     const r = state.teamSel ? roleById(state.teamSel) : (state.me && state.me.pages ? { mine:true, name:state.me.roleName, pages:state.me.pages } : null);
     if (!r) return;
@@ -2885,11 +3263,15 @@ button.pchip:hover span{text-decoration:underline}
     teamBusy = true;
     try {
       let r = null, j = null;
-      try { r = await fetch("/api/board/team", { method:"POST", credentials:"same-origin", headers:{ "Content-Type":"application/json", Accept:"application/json" }, body:JSON.stringify(body) }); }
-      catch(_){ toast("Couldn't reach the board. Check your connection and try again."); render(); return false; }
-      try { j = await r.json(); } catch(_){ j = null; }
+      if (DEMO){ // the sample team lives in client.js: changed in memory, nothing sent
+        try { j = await state.user.team(body); r = { ok:true }; } catch(e){ j = { error: e && e.message }; r = { ok:false }; }
+      } else {
+        try { r = await api("team", { method:"POST", credentials:"same-origin", headers:{ "Content-Type":"application/json", Accept:"application/json" }, body:JSON.stringify(body) }); }
+        catch(_){ toast("Couldn't reach the board. Check your connection and try again."); render(); return false; }
+        try { j = await r.json(); } catch(_){ j = null; }
+      }
       if (!r.ok || !j || j.ok !== true){ toast((j && typeof j.error === "string" && j.error) || "Couldn't save the change. Try again."); render(); return false; }
-      if (local){ try { local(); } catch(_){} }
+      if (local && !DEMO){ try { local(); } catch(_){} } // demo: client.js has already handed over the changed list
       if (okMsg) toast(okMsg);
       await reloadData();
       return true;
@@ -2919,6 +3301,7 @@ button.pchip:hover span{text-decoration:underline}
       if (memberOf(nickname)){ iNick.focus(); toast(memberOf(nickname).nickname+" is already on the team"); return false; }
       const role = roleById(iRole.value) || roleById("tutor");
       return teamOp({op:"addMember", nickname, roleId:role.id, label}, nickname+" added as "+role.name, () => {
+        if (memberOf(nickname)) return; // the fresh list got here first: never the same person twice
         state.members = state.members.concat([{ id:"m-"+(slugName(nickname)||"new"), nickname, role:label, roleId:role.id, admin:role.id==="partner", manage:!!role.manage, linked:false, lineName:"", picture:"" }]); });
     }, { saveLabel:"Add member" });
   }
@@ -2950,7 +3333,7 @@ button.pchip:hover span{text-decoration:underline}
       }
       fadeList();
     }
-    const fadeList = () => list.classList.toggle("more", list.scrollWidth - list.clientWidth - list.scrollLeft > 2);
+    const fadeList = () => edgeFade(list);
     list.addEventListener("scroll", fadeList, { passive:true });
     function addRole(){
       const used = new Set(draft.map(r=>r.color));
@@ -3033,8 +3416,10 @@ button.pchip:hover span{text-decoration:underline}
         const note = delNote ? opts.deleteNote() : ""; if (note){ delNote.textContent = note; delNote.classList.remove("hidden"); } return; }
       if (await opts.onDelete()) close();
     }},"Delete") : null;
+    const head = h("div",{class:"modal-head"}, h("h2",{class:"wrap-any"},title),
+      h("button",{class:"modal-x",type:"button","aria-label":"Close",title:"Close",onclick:close}, icon("#i-x")));
     const form = h("form",{class:"modal"+(opts.wide?" wide":""),role:"dialog","aria-modal":"true","aria-label":title},
-      h("h2",{class:"wrap-any"},title), opts.readOnly ? h("div",{class:"ro-line"},"View only: your role can see this but not change it") : null, fieldsEl, opts.after || null, delNote,
+      head, opts.readOnly ? h("div",{class:"ro-line"},"View only: your role can see this but not change it") : null, fieldsEl, opts.after || null, delNote,
       h("div",{class:"modal-actions"}, delBtn, opts.extra || null,
         h("div",{class:"right"}, h("button",{class:"btn",type:"button",onclick:close}, onSave ? "Cancel" : "Close"), saveBtn)));
     form.addEventListener("submit", async (e)=>{ e.preventDefault(); if (!onSave) return; saveBtn.disabled = true; let ok = false; try { ok = await onSave(); } finally { saveBtn.disabled = false; } if (ok && form.isConnected) close(); });
@@ -3113,8 +3498,8 @@ button.pchip:hover span{text-decoration:underline}
       onPick: (x) => { val = x ? x.id : ""; draw(); if (onChange) onChange(x); } });
     function draw(){
       const p = val ? taskMap().get(val) : null;
-      chip.replaceChildren(...(p ? [h("span",{class:"pchip",style:"--c:"+streamColor(p.stream)}, h("span",{title:p.title},"↳ "+p.title)), h("span",{class:"tag "+p.status}, STATUS[p.status]),
-          h("button",{type:"button",class:"qbtn x",title:"No parent","aria-label":"Remove parent",onclick:()=>{ val = ""; draw(); }}, "×")]
+      chip.replaceChildren(...(p ? [h("span",{class:"pchip",style:"--c:"+streamColor(p.stream)}, smallIcon("#i-sub"), h("span",{title:p.title},p.title)), h("span",{class:"tag "+p.status}, STATUS[p.status]),
+          h("button",{type:"button",class:"qbtn x",title:"No parent","aria-label":"Remove parent",onclick:()=>{ val = ""; draw(); }}, icon("#i-x"))]
         : [h("span",{class:"muted small"},"None · this is a top-level task")]));
     }
     draw();
@@ -3160,12 +3545,12 @@ button.pchip:hover span{text-decoration:underline}
       head.replaceChildren(...[h("h3",null,"Subtasks"), kids.length ? h("span",{class:"num"}, done+"/"+kids.length+" done") : null, h("span",{class:"sp"}), ro ? null : addBtn].filter(Boolean)); // replaceChildren would print null
       bar.classList.toggle("hidden", !kids.length); barI.style.width = pct+"%"; bar.setAttribute("aria-valuenow", String(pct)); bar.setAttribute("aria-valuemin","0"); bar.setAttribute("aria-valuemax","100");
       list.replaceChildren(...kids.map(k => h("li",{class:"subrow"+(k.status==="done"?" done":""),"data-id":k.id},
-        ro ? null : h("button",{type:"button",class:"qbtn check"+(k.status==="done"?" on":""),title:k.status==="done"?"Reopen":"Mark as done","aria-label":(k.status==="done"?"Reopen ":"Mark done: ")+k.title,onclick:()=>toggleDone(k)},"✓"),
+        ro ? null : h("button",{type:"button",class:"qbtn check"+(k.status==="done"?" on":""),title:k.status==="done"?"Reopen":"Mark as done","aria-label":(k.status==="done"?"Reopen ":"Mark done: ")+k.title,onclick:()=>toggleDone(k)}, icon("#i-tick")),
         h("button",{type:"button",class:"subt",title:"Open "+k.title,onclick:()=>openTaskDialog(k)}, k.title),
         h("span",{class:"stack"}, ownersOf(k).map(o=>avatar(o,true))),
         h("span",{class:"tag "+k.status}, STATUS[k.status]),
         ro ? null : h("button",{type:"button",class:"qbtn x",title:"Remove from this task (it stays as a normal task)","aria-label":"Unlink subtask: "+k.title,
-          onclick:()=>write(()=>state.db.doc('tasks/'+k.id).update({parent:"", updated:stamp()}), "Unlinked: "+k.title)},"×"))));
+          onclick:()=>write(()=>state.db.doc('tasks/'+k.id).update({parent:"", updated:stamp()}), "Unlinked: "+k.title)}, icon("#i-x")))));
       if (!kids.length) list.append(h("li",{class:"empty"}, ro ? "No subtasks." : "No subtasks yet. Break this task into smaller steps with Add subtask."));
       link.refresh();
     }
@@ -3343,17 +3728,23 @@ button.pchip:hover span{text-decoration:underline}
         h("span",{class:"mt wrap-any"}, a.line),
         editTasks ? h("button",{class:"btn sm primary",type:"button",onclick:()=>openTaskDialog(null, {title:a.title, owner:a.owner, due:a.due, meeting:m.id, action:a.line, back})},"Make task") : null));
       const done = L.tasks.filter(t=>t.status==="done").length;
+      // a planned meeting has no outcome yet: its empty sections stay away until there is something in them
+      const planned = m.status === "planned", needs = meetNeedsNotes(m, today), who = splitNames(m.attendees);
       body.replaceChildren(...[
-        h("div",{class:"meta-line"}, [fmtDate(m.date), m.attendees, m.source==="line" ? "from LINE" : ""].filter(Boolean).join(" · ")),
-        sec("Decisions", decItems.length ? String(decItems.length) : "", decItems, "No decisions in this meeting."),
-        seeTasks ? sec("Tasks", L.tasks.length ? L.tasks.length+" · "+done+" done" : "", taskItems, "No tasks from this meeting yet.",
+        h("div",{class:"meta-line"}, [meetWhen(m), planned ? "Planned" : "", m.source==="line" ? "from LINE" : ""].filter(Boolean).join(" · ")),
+        who.length ? h("div",{class:"mi","data-sec":"attendees"}, h("span",{class:"stack"}, who.slice(0,6).map(x=>avatar(x,true))), h("span",{class:"mt wrap-any"}, m.attendees)) : null,
+        needs ? h("div",{class:"warnbox","data-sec":"needs-notes"}, "This meeting's day has passed."+(canEdit("meetings") ? " Add the notes: what was decided and who does what." : " Its notes are not in yet.")) : null,
+        planned && !decItems.length ? null : sec("Decisions", decItems.length ? String(decItems.length) : "", decItems, "No decisions in this meeting."),
+        seeTasks && !(planned && !L.tasks.length) ? sec("Tasks", L.tasks.length ? L.tasks.length+" · "+done+" done" : "", taskItems, "No tasks from this meeting yet.",
           editTasks ? h("button",{class:"btn sm",type:"button",style:"justify-self:start",onclick:()=>openTaskDialog(null, {meeting:m.id, back})}, icon("#i-plus"), "Add task from this meeting") : null) : null,
         actItems.length ? sec(seeTasks ? "Action items not yet tasks" : "Action items", String(actItems.length), actItems, "") : null,
         m.notes ? h("div",{class:"msec"}, h("h3",null,"Notes"), h("div",{class:"pre",style:"font-size:13.5px"}, m.notes)) : null].filter(Boolean));
     }
     draw();
     meetPanel = { el: body, draw };
-    modal(m0.title, body, null, { wide:true, extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",onclick:()=>openMeetingDialog(meetingById(id) || m0)},"Edit") : null });
+    const late = meetNeedsNotes(m0, today);
+    modal(m0.title, body, null, { wide:true, extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",
+      onclick:()=>openMeetingDialog(meetingById(id) || m0, late ? {status:"held"} : null)}, late ? "Add the notes" : "Edit") : null });
   }
   /** A decision line from a meeting -> an agreed decision linked to it (the id the bot would have used when free).
       A line that already has its decision (even under a changed title) is never written again, and a click while
@@ -3374,19 +3765,42 @@ button.pchip:hover span{text-decoration:underline}
     if (!ok){ recording.delete(key); if (meetPanel) meetPanel.draw(); }
     return ok;
   }
-  function openMeetingDialog(m){
-    const isNew = !m;
+  /** Status Planned = a meeting to come (date, time, who); Held = it happened: decisions, action items and notes.
+      preset: { date, status } for a new one (the phone calendar's day sheet); { status:"held" } on a planned one whose day has passed ("Add the notes"). */
+  function openMeetingDialog(m, preset){
+    const isNew = !m, today = todayISO();
     if (!canEdit("meetings")) return;
-    m = m || {date:todayISO(),title:"",attendees:state.meName||"",decisions:"",actions:"",notes:""};
+    preset = preset || {};
+    m = m || {date:isDate(preset.date) ? preset.date : today, end:"", time:"", end_time:"", status:"", title:"", attendees:state.meName||"", decisions:"", actions:"", notes:""};
     const iTitle = inputEl("text", m.title, {required:true,maxlength:"120",placeholder:"e.g. Weekly partners meeting"});
-    const iDate = inputEl("date", m.date, {required:true});
+    const iDate = inputEl("date", m.date, {required:true}), iEnd = inputEl("date", m.end || "");
+    const iTime = inputEl("time", m.time || ""), iUntil = inputEl("time", m.end_time || "");
+    const iStatus = selectEl([["planned","Planned"],["held","Held"]], preset.status === "planned" || preset.status === "held" ? preset.status : (m.status || (m.date > today ? "planned" : "held")));
     const iAtt = peoplePick(m.attendees);
-    const iDec = areaEl(m.decisions, 3), iAct = areaEl(m.actions, 3), iNotes = areaEl(m.notes, 5);
-    const fields = h("div",{class:"fields"}, field("Title",iTitle,true), field("Date",iDate,true), pickField("Attendees",iAtt),
-      field("Decisions (one per line)",iDec,true), field("Action items (one per line)",iAct,true), field("Notes",iNotes,true));
+    const iDec = areaEl(m.decisions, 3), iAct = areaEl(m.actions, 3), iNotes = areaEl(m.notes, 5, "Agenda before the meeting, notes after it");
+    const fDec = field("Decisions (one per line)",iDec,true), fAct = field("Action items (one per line)",iAct,true);
+    const hint = h("p",{class:"full muted",style:"margin:0;font-size:12px"});
+    // a new meeting on a later day starts as Planned, until someone picks the status by hand
+    let statusPicked = !isNew || !!preset.status;
+    const sync = () => {
+      const planned = iStatus.value === "planned";
+      fDec.classList.toggle("hidden", planned && !iDec.value.trim()); fAct.classList.toggle("hidden", planned && !iAct.value.trim());
+      hint.textContent = planned ? "Planned: it shows under Upcoming, on the calendar and on the dashboard." : "Held: write what was decided and who does what, one per line.";
+    };
+    iStatus.addEventListener("change", ()=>{ statusPicked = true; sync(); });
+    iDate.addEventListener("change", ()=>{ if (!statusPicked && isDate(iDate.value)) iStatus.value = iDate.value > today ? "planned" : "held"; sync(); });
+    sync();
+    const fields = h("div",{class:"fields"}, field("Title",iTitle,true), field("Date",iDate), field("End date (optional)",iEnd), field("Time",iTime), field("Until (optional)",iUntil),
+      field("Status",iStatus,true), pickField("Attendees",iAtt), fDec, fAct, field("Notes",iNotes,true), hint);
     modal(isNew?"Add meeting":"Edit meeting", fields, async () => {
-      const body = { title:iTitle.value.trim(), date:iDate.value, attendees:iAtt.get(), decisions:iDec.value.trim(), actions:iAct.value.trim(), notes:iNotes.value.trim(), updated:stamp() };
+      const body = { title:iTitle.value.trim(), date:iDate.value, end:iEnd.value||"", time:cleanTime(iTime.value), end_time:cleanTime(iUntil.value), status:iStatus.value,
+        attendees:iAtt.get(), decisions:iDec.value.trim(), actions:iAct.value.trim(), notes:iNotes.value.trim(), updated:stamp() };
       if (!body.title){ toast("Add a title first"); return false; }
+      if (!isDate(body.date)){ iDate.focus(); toast("Pick a date"); return false; }
+      if (body.end && body.end < body.date){ iEnd.focus(); toast("The end date is before the date. Pick a later end date."); return false; }
+      if (body.end === body.date) body.end = "";
+      if (body.end_time && !body.time){ iTime.focus(); toast("Add the start time too"); return false; }
+      if (body.end_time && !body.end && body.end_time <= body.time){ iUntil.focus(); toast("Until is before the start time"); return false; }
       if (isNew){ body.created = stamp(); body.source = "board"; return write(()=>state.db.collection('meetings').add(body), "Meeting added"); }
       return write(()=>state.db.doc('meetings/'+m.id).update(body), "Meeting saved");
     }, { onDelete: isNew ? null : () => write(()=>state.db.doc('meetings/'+m.id).delete(), "Meeting deleted") });
@@ -3517,6 +3931,7 @@ button.pchip:hover span{text-decoration:underline}
   setInterval(()=>render(), 10*60*1000);
 
   // ---------- data ----------
+  if (DEMO){ $("demo-ribbon").classList.remove("hidden"); document.body.classList.add("demo-on"); }
   route();
   (async function start(){
     let confirmed = false;
@@ -3528,6 +3943,7 @@ button.pchip:hover span{text-decoration:underline}
     state.db = db;
     try {
       const user = await use("user");
+      state.user = user || null;
       const me = user && typeof user.me === "function" ? await user.me() : null;
       if (me && me.name){ state.meName = String(me.name); $("me-name").textContent = state.meName; $("me-av").textContent = initials(state.meName); $("me-av").style.setProperty("--c", ownerColor(state.meName)); }
       // Sign-in already said the role and pages: use them now, no second round trip first.

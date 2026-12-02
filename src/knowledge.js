@@ -13,6 +13,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { atLeast } from './roles.js';
+import { plannedMeetings } from './meetings.js';
 
 const FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'knowledge', 'delta-edu.md');
 
@@ -82,21 +83,29 @@ export function baseKnowledge() {
  * Text for the AI from the board's documents (path -> data). `max` caps the size.
  * `pages` ({ page: 'none'|'view'|'edit' }) limits it to what the reader's role may see; omitted = all.
  */
-export function buildKnowledge(docs = {}, { max = 9000, today = '', pages = null } = {}) {
+export function buildKnowledge(docs = {}, { max = 9000, today = '', now = '', pages = null } = {}) {
   const see = (page) => !pages || atLeast(pages[page], 'view');
+  // `now` ('HH:MM'): something today that is already over is marked, so it is not "the next one".
+  const over = (date, last, time) => (now && today && date === today && (!last || last === today) && time && time < now ? ' (earlier today)' : '');
   const parts = [];
   const base = baseKnowledge();
   if (base) parts.push(`δelta Edu. basics:\n${base}`);
   const classes = Object.entries(docs).filter(([p, d]) => p.startsWith('classes/') && d?.date && d.status !== 'cancelled' && (!today || d.date >= today))
     .map(([, d]) => d).sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`));
   if (classes.length && see('classes')) {
-    parts.push(`Upcoming classes (${classes.length}):\n${classes.slice(0, 25).map((c) => `- ${c.date} ${c.time || ''} ${scrub(c.course || '')} (${c.brand || '-'}) tutor ${c.tutor || '?'}${c.students ? `, ${c.students} students` : ''}`.replace(/\s+/g, ' ')).join('\n')}`);
+    parts.push(`Upcoming classes (${classes.length}):\n${classes.slice(0, 25).map((c) => `- ${c.date} ${c.time || ''} ${scrub(c.course || '')} (${c.brand || '-'}) tutor ${c.tutor || '?'}${c.students ? `, ${c.students} students` : ''}${over(c.date, '', c.end || c.time)}`.replace(/\s+/g, ' ')).join('\n')}`);
   }
+  // Meetings still to come (planned in LINE or on the board): when, what, who.
+  const meetings = see('meetings') && today ? plannedMeetings(docs, today, '9999-12-31') : [];
+  if (meetings.length) {
+    parts.push(`Upcoming meetings, planned (${meetings.length}):\n${meetings.slice(0, 15).map((m) => `- ${m.date}${m.end ? ` to ${m.end}` : ''} ${m.time || '(no time yet)'}${m.end_time ? `-${m.end_time}` : ''} ${scrub(m.title)} · attendees: ${scrub(m.attendees) || 'everyone'}${over(m.date, m.end, m.end_time || m.time)}`.replace(/\s+/g, ' ')).join('\n')}`);
+  }
+  const upcoming = new Set(meetings.map((m) => `meetings/${m.id}`));
   const research = docs['research/summary'];
   if (research && see('feedback')) parts.push(researchText(research));
   for (const [coll, label, page] of COLLECTIONS) {
     if (!see(page)) continue;
-    const rows = Object.entries(docs).filter(([p]) => p.split('/')[0] === coll).map(([, d]) => line(d, coll === 'notes' ? 1500 : 320)).filter(Boolean);
+    const rows = Object.entries(docs).filter(([p]) => p.split('/')[0] === coll && !upcoming.has(p)).map(([, d]) => line(d, coll === 'notes' ? 1500 : 320)).filter(Boolean);
     if (rows.length) parts.push(`${label} (${rows.length}):\n${rows.slice(0, 25).map((r) => '- ' + r).join('\n')}`);
   }
   let text = parts.join('\n\n');

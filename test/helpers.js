@@ -34,7 +34,13 @@ export class FakeLineClient {
     if (p instanceof Error) throw p;
     return p || { displayName: 'x' };
   }
-  async getMessageContent(id) { const buf = this.content?.[id] || Buffer.from('fake'); return (async function* () { yield buf; })(); }
+  /** this.content[id] = a Buffer to send, or an Error to throw (LINE has no file for that message). */
+  async getMessageContent(id) {
+    this.contentCalls = (this.contentCalls || 0) + 1;
+    const buf = this.content?.[id] || Buffer.from('fake');
+    if (buf instanceof Error) throw buf;
+    return (async function* () { yield buf; })();
+  }
   async getGroupMemberProfile(groupId, userId) {
     if (this.groupMembers && !this.groupMembers.get(groupId)?.has(userId)) throw Object.assign(new Error('Not found'), { status: 404 });
     return { displayName: 'x' };
@@ -51,7 +57,7 @@ export class FakeProvider {
     if (r instanceof Error) throw r;
     if (!r) throw new Error('no scripted AI answer');
     return {
-      tasks: [], update: { task_id: '', action: 'none', date_text: '', date: '', reason: '' }, answer: '', clarify: '', ...r,
+      tasks: [], update: { task_id: '', action: 'none', date_text: '', date: '', reason: '', people: [] }, answer: '', clarify: '', ...r,
     };
   }
 }

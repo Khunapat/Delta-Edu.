@@ -146,7 +146,8 @@ export function parseThaiDate(text, today) {
     const k = dayMonth(today, +m[1], +m[2], m[3] ? +m[3] : 0);
     if (k) return { date: k, word: m[0].trim() };
   }
-  const reDm = new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s*(${MONTH_RE})(?![a-z])(?:\\s*(\\d{4}|\\d{2}(?!:)))?`);
+  // "10 Dec", "10th December", "10 of December", "20 พ.ย."
+  const reDm = new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MONTH_RE})(?![a-z])(?:\\s*(\\d{4}|\\d{2}(?!:)))?`);
   if ((m = reDm.exec(s))) {
     const mon = MONTH_WORDS.find(([w]) => w === m[2])?.[1];
     const k = mon && dayMonth(today, +m[1], mon, m[3] ? +m[3] : 0);
@@ -158,6 +159,9 @@ export function parseThaiDate(text, today) {
     if (k) return { date: k, word: m[0] };
   }
 
+  // Past days stay in the past ("yesterday", "3 days ago", "last friday" below): callers ask for another day.
+  if ((m = /เมื่อวาน(?:นี้)?|\byesterday\b/.exec(s))) return { date: addDays(today, -1), word: m[0] };
+  if ((m = /(\d+)\s+days?\s+ago\b|(\d+)\s*วัน(?:ที่แล้ว|ก่อน)/.exec(s))) return { date: addDays(today, -Number(m[1] ?? m[2])), word: m[0] };
   if ((m = /มะรืน(?:นี้)?|day after tomorrow/.exec(s))) return { date: addDays(today, 2), word: m[0] };
   if ((m = /พรุ่งนี้|พรุ่งนี|tomorrow/.exec(s))) return { date: addDays(today, 1), word: m[0] };
   if ((m = /วันนี้|คืนนี้|today|tonight/.exec(s))) return { date: today, word: m[0] };
@@ -189,13 +193,15 @@ export function parseThaiDate(text, today) {
   for (const [name, wd] of WEEKDAYS) {
     const isEn = /^[a-z]/.test(name);
     const re = isEn
-      ? new RegExp(`(next\\s+|this\\s+|coming\\s+)?\\b${name}\\b`)
-      : new RegExp(`(?:วัน)?${name}(นี้|หน้า|ถัดไป)?`);
+      ? new RegExp(`(next\\s+|this\\s+|coming\\s+|last\\s+|previous\\s+)?\\b${name}\\b`)
+      : new RegExp(`(?:วัน)?${name}(นี้|หน้า|ถัดไป|ที่แล้ว|ที่ผ่านมา)?`);
     if ((m = re.exec(s))) {
       const mod = m[1]?.trim();
       let k;
       if (mod === 'หน้า' || mod === 'ถัดไป' || mod === 'next') {
         k = addDays(addDays(weekStart(today), 7), (wd + 6) % 7);
+      } else if (mod === 'last' || mod === 'previous' || mod === 'ที่แล้ว' || mod === 'ที่ผ่านมา') {
+        k = addDays(today, -(((dow(today) - wd + 7) % 7) || 7)); // the one before today
       } else {
         k = nextWeekday(today, wd);
       }
@@ -207,3 +213,183 @@ export function parseThaiDate(text, today) {
 
 /** Same parser, English name. */
 export const parseDate = parseThaiDate;
+
+/**
+ * A day found in a whole message (when the AI copied no date words). It counts only when the words
+ * clearly say when: after on / by / from / until, right before a clock time, or at the start or end
+ * of the message. "the Monday post" and "today's feedback" are topics, not days: null, so the bot asks.
+ */
+export function parseDateInMessage(text, today) {
+  const p = parseThaiDate(text, today);
+  if (!p) return null;
+  const s = arabic(String(text)).toLowerCase();
+  const word = p.word.trim();
+  const at = s.indexOf(word);
+  if (at < 0) return null;
+  const after = s.slice(at + word.length);
+  if (/^['’]s?(?![a-z])/.test(after)) return null; // "today's class", "Monday's post"
+  // "10-11 Dec": the words before the first day decide
+  const before = s.slice(0, at).replace(/\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|—|to|until|till|ถึง)\s*$/, '');
+  if (/^\s*$/.test(before) || /(?:\b(?:on|at|by|from|until|till|before|starting|due)\s+(?:the\s+)?|(?:วัน|ภายใน|ก่อน|ถึง|ตั้งแต่)\s*)$/.test(before)) return p;
+  if (/^[\s.!,]*$/.test(after)) return p;
+  if (/^\s*(?:,|at|@|from|ตอน|เวลา)?\s*(?:\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\b|น\.|โมง|ทุ่ม|นาฬิกา)|\d{1,2}:\d{2}|noon\b|midday\b|midnight\b|เที่ยง|บ่าย|ตี\s*\d)/.test(after)) return p;
+  return null;
+}
+
+// ---- times and ranges (meetings and classes typed in chat) ------------------
+
+export function isTime(v) { return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v); }
+const hm = (h, m = 0) => (h >= 0 && h <= 23 && m >= 0 && m <= 59 ? `${pad(h)}:${pad(m)}` : '');
+const to24 = (h, ap) => (h < 1 || h > 12 ? -1 : ap === 'a' ? h % 12 : (h % 12) + 12);
+
+// Each reader: [regex, (match) => 'HH:MM' | ['HH:MM', 'HH:MM'] | '']. Earlier ones win where they overlap.
+const TIME_READERS = [
+  // "10 am-2 pm", "7.30pm-9pm", "7 pm to 9 pm": am/pm on both ends
+  [/(?<![\d:./-])(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\.?\s*(?:-|–|—|to|until|till)\s*(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b\.?/g, (m) => {
+    const start = hm(to24(+m[1], m[3]), +(m[2] || 0));
+    const end = hm(to24(+m[4], m[6]), +(m[5] || 0));
+    return start && end ? [start, end] : '';
+  }],
+  // "9-11 pm", "9.30 to 11 pm": one am/pm for both ends
+  [/(?<![\d:./-])(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|—|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b\.?/g, (m) => {
+    const end = hm(to24(+m[3], m[5]), +(m[4] || 0));
+    let start = hm(to24(+m[1], m[5]), +(m[2] || 0));
+    if (start && end && start > end) start = hm(to24(+m[1], m[5] === 'p' ? 'a' : 'p'), +(m[2] || 0));
+    return start && end && start < end ? [start, end] : '';
+  }],
+  // "9 pm", "9pm", "9.30 pm", "9:30 a.m."
+  [/(?<![\d:./-])(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b\.?/g, (m) => hm(to24(+m[1], m[3]), +(m[2] || 0))],
+  // "21:00", "9:30" (24-hour clock), "9.30 น."
+  [/(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/g, (m) => hm(+m[1], +m[2])],
+  [/(?<![\d:./-])([01]?\d|2[0-3])\.([0-5]\d)\s*น\.?/g, (m) => hm(+m[1], +m[2])],
+  [/\b(noon|midday)\b/g, () => '12:00'],
+  [/\bmidnight\b/g, () => '00:00'],
+  // Thai clock words
+  [/เที่ยงคืน/g, () => '00:00'],
+  [/เที่ยง(ครึ่ง)?/g, (m) => hm(12, m[1] ? 30 : 0)],
+  [/ตี\s*(\d{1,2})\s*(ครึ่ง)?/g, (m) => (+m[1] >= 1 && +m[1] <= 5 ? hm(+m[1], m[2] ? 30 : 0) : '')],
+  [/บ่าย\s*(\d)\s*(?:โมง)?\s*(ครึ่ง)?/g, (m) => (+m[1] >= 1 && +m[1] <= 6 ? hm(12 + +m[1], m[2] ? 30 : 0) : '')],
+  [/บ่ายโมง\s*(ครึ่ง)?/g, (m) => hm(13, m[1] ? 30 : 0)],
+  [/(\d{1,2})\s*ทุ่ม\s*(ครึ่ง)?/g, (m) => (+m[1] >= 1 && +m[1] <= 5 ? hm(18 + +m[1], m[2] ? 30 : 0) : +m[1] === 6 ? '00:00' : '')],
+  [/ทุ่ม(?:นึง|หนึ่ง)?\s*(ครึ่ง)?/g, (m) => hm(19, m[1] ? 30 : 0)],
+  [/(\d{1,2})\s*โมง\s*(เช้า|เย็น)?\s*(ครึ่ง)?/g, (m) => {
+    const n = +m[1]; const min = m[3] ? 30 : 0;
+    if (m[2] === 'เย็น') return n >= 1 && n <= 6 ? hm(12 + n, min) : '';
+    if (m[2] === 'เช้า') return n >= 6 && n <= 11 ? hm(n, min) : n >= 1 && n <= 5 ? hm(n + 6, min) : '';
+    return n >= 6 && n <= 11 ? hm(n, min) : n >= 1 && n <= 5 ? hm(12 + n, min) : '';
+  }],
+  [/(\d{1,2})\s*นาฬิกา/g, (m) => hm(+m[1], 0)],
+];
+
+/**
+ * Every clock time in `text`, in the order written, as 'HH:MM' (24 h). Reads "9 pm", "9pm",
+ * "9.30 pm", "21:00", "noon", "9-11 pm" and Thai "3 ทุ่ม", "บ่าย 2", "9 โมง". A bare number
+ * ("at 9") is not a time: morning or evening is never guessed.
+ */
+export function parseTimes(text) {
+  if (!text) return [];
+  const s = arabic(String(text)).toLowerCase();
+  const found = [];
+  for (const [re, read] of TIME_READERS) {
+    re.lastIndex = 0;
+    for (let m; (m = re.exec(s));) {
+      const from = m.index; const to = m.index + m[0].length;
+      if (found.some((f) => from < f.to && to > f.from)) continue;
+      const v = read(m);
+      if (v && v.length) found.push({ from, to, times: Array.isArray(v) ? v : [v] });
+    }
+  }
+  return found.sort((a, b) => a.from - b.from).flatMap((f) => f.times);
+}
+/** The first clock time in `text` as 'HH:MM', or '' when there is none (or it is unclear). */
+export function parseTime(text) { return parseTimes(text)[0] || ''; }
+
+const MORNING = /\bmorning\b|เช้า/;
+const EVENING = /\b(?:afternoon|evening|tonight|night)\b|บ่าย|เย็น|ค่ำ|คืน/;
+/** Do the words say which half of the day ("pm", "tonight", "in the morning", "ทุ่ม")? */
+export function saysHalfOfDay(text) {
+  const s = String(text || '').toLowerCase();
+  return /\b[ap]\.?m\b|\bnoon\b|\bmidday\b|\bmidnight\b|ทุ่ม|โมง|เที่ยง/.test(s) || MORNING.test(s) || EVENING.test(s);
+}
+/** A clock time written in words that also says the half of the day ("nine pm", "สามทุ่ม"); not "in the evening". */
+export function saysClockInWords(text) {
+  const s = String(text || '').toLowerCase();
+  return saysHalfOfDay(s) && (/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/.test(s) || /หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ/.test(s));
+}
+/**
+ * Short time words parseTimes could not read (the AI's time_text): "at 9", "9 tonight", "8 in the evening".
+ *   { time }            the words carry the half of the day, or it is a 24-hour number ("at 15")
+ *   { word, options }   a bare number: morning or evening is asked, never guessed ("at 9" -> 09:00 / 21:00)
+ *   null                no single number we can read
+ */
+export function looseTime(text) {
+  const s = arabic(String(text || '')).toLowerCase();
+  if (/\b(?:hours?|hrs?|mins?|minutes?)\b|ชั่วโมง|นาที/.test(s)) return null; // a length, not a clock time
+  const nums = [...s.matchAll(/(?<![\d:.])(\d{1,2})(?:[:.]([0-5]\d))?(?![\d:.])/g)];
+  if (nums.length !== 1) return null;
+  const h = Number(nums[0][1]); const min = Number(nums[0][2] || 0);
+  if (h > 23) return null;
+  if (h === 0 || h >= 13) return { time: hm(h, min) };
+  const half = MORNING.test(s) ? 'a' : EVENING.test(s) ? 'p' : '';
+  if (half && h <= 11) return { time: hm(to24(h, half), min) };
+  return { word: String(text).trim(), options: h === 12 ? [hm(12, min), hm(0, min)] : [hm(h, min), hm(h + 12, min)] };
+}
+/** "21:30" -> "9:30 pm", "09:00" -> "9 am" (button labels). */
+export function clock12(v) {
+  if (!isTime(v)) return '';
+  const h = Number(v.slice(0, 2)); const m = v.slice(3);
+  return `${h % 12 || 12}${m === '00' ? '' : ':' + m} ${h < 12 ? 'am' : 'pm'}`;
+}
+/** The clock time now, 'HH:MM' in the team's time zone. */
+export function clockNow(timeZone = 'Asia/Bangkok', now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
+  return `${p.hour}:${p.minute}`;
+}
+
+/**
+ * "from 10 Dec to 11 Dec", "10-11 Dec", "friday until sunday" -> { date, end } (end after date),
+ * or null when the text is not clearly a range of two days.
+ */
+export function parseDateRange(text, today) {
+  if (!text) return null;
+  const s = arabic(String(text));
+  const JOIN = /\s+(?:to|until|till|through|thru)\s+|\s*(?:–|—|ถึง)\s*|\s*-\s*/gi;
+  for (let m; (m = JOIN.exec(s));) {
+    const left = s.slice(0, m.index).trim();
+    const right = s.slice(m.index + m[0].length).trim();
+    if (!left || !right) continue;
+    const b = parseThaiDate(right, today);
+    if (!b?.date || right.toLowerCase().indexOf(b.word.trim()) > 4) continue; // the end date must come right after the joiner
+    const a = parseThaiDate(left, today);
+    let start = '';
+    if (a?.date && left.toLowerCase().lastIndexOf(a.word.trim()) + a.word.trim().length >= left.length - 2) start = a.date;
+    else {
+      // "10-11 Dec": the first day borrows the month of the second
+      const d = /(?:^|[^\d/.:-])(\d{1,2})(?:st|nd|rd|th)?$/.exec(left);
+      const day = d ? Number(d[1]) : 0;
+      if (day >= 1 && day < Number(b.date.slice(8)) && !/^\d{4}-/.test(b.word.trim())) start = b.date.slice(0, 8) + pad(day);
+    }
+    if (!start) continue;
+    // The end is read again from the start day, so "28 Dec to 2 Jan" ends in January after it.
+    const end = parseThaiDate(right, start)?.date || b.date;
+    if (end > start && diffDays(start, end) <= 60) return { date: start, end };
+  }
+  return null;
+}
+
+/** "Wed 2 Dec 17:02" for a timestamp, in the team's time zone. */
+export function formatStamp(iso, timeZone = 'Asia/Bangkok') {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.day} ${p.month} ${p.hour}:${p.minute}`;
+}
+
+/** "Thu 10 Dec to Fri 11 Dec · 21:00–22:00" for a meeting or class (parts that are missing are left out). */
+export function formatWhen({ date = '', end = '', time = '', end_time = '' } = {}, today) {
+  const day = isDayKey(date) ? formatDay(date, today) + (isDayKey(end) && end > date ? ` to ${formatDay(end, today)}` : '') : '';
+  const clock = isTime(time) ? time + (isTime(end_time) && end_time > time ? `–${end_time}` : '') : '';
+  return [day, clock].filter(Boolean).join(' · ');
+}

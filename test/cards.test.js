@@ -77,3 +77,27 @@ test('status chip text has flex 0 so LINE on iPhone shows it (not an empty pill)
   const s = JSON.stringify(m);
   assert.match(s, /"text":"🚧  Blocked","wrap":true,"size":"xs","color":"[^"]+","weight":"bold","wrap":false,"flex":0|"text":"🚧  Blocked"[^}]*"flex":0/);
 });
+
+test('the new cards are in the samples: activity, meetings, things to confirm, handing a task over', () => {
+  const all = samples();
+  const ids = all.map((s) => s.id);
+  for (const id of ['activity', 'item-meeting', 'item-class', 'item-time', 'item-saved', 'meetings', 'morning-meeting', 'confirm-update', 'assigned']) assert.ok(ids.includes(id), id);
+  const draft = all.find((s) => s.id === 'item-meeting').messages[0];
+  const actions = [];
+  walk(draft.contents, (n) => { if (n.action) actions.push(n.action); });
+  assert.deepEqual(actions.map((a) => a.label), ['Save', 'Date', 'Time', 'People', 'Cancel']);
+  assert.deepEqual(actions.filter((a) => a.type === 'datetimepicker').map((a) => [a.mode, a.initial]), [['date', '2026-12-10'], ['time', '21:00']]);
+  assert.match(JSON.stringify(draft), /Thu 10 Dec to Fri 11 Dec · 21:00/);
+  const saved = all.find((s) => s.id === 'item-saved').messages[0];
+  assert.equal(saved.contents.footer, undefined, 'a saved card has no buttons');
+  const missing = all.find((s) => s.id === 'item-class').messages[0];
+  assert.match(JSON.stringify(missing), /Missing info/);
+  assert.match(JSON.stringify(missing), /Who teaches\? Pick the tutor/);
+  // LINE refuses empty text and unknown properties: every text node has text, every box has contents.
+  for (const s of all) for (const m of s.messages.flat()) {
+    walk(m.type === 'flex' ? m.contents : {}, (n) => {
+      if (n.type === 'text') assert.ok(typeof n.text === 'string' && n.text.length > 0, `${s.id}: empty text`);
+      if (n.type === 'box') assert.ok(Array.isArray(n.contents) && n.contents.length > 0, `${s.id}: empty box`);
+    });
+  }
+});

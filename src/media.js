@@ -10,6 +10,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
+/** A photo someone replied to: sent to the AI only when it is an image of at most 4 MB. */
+export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
+/** 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' from the file's first bytes, or '' when it is not an image. */
+export function imageMime(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'image/jpeg';
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))) return 'image/png';
+  if (buf.toString('ascii', 0, 4) === 'GIF8') return 'image/gif';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return '';
+}
 
 /**
  * Run ffmpeg on `buf`, output on stdout. Resolves null if ffmpeg is missing or fails.

@@ -226,3 +226,104 @@ test('board motion: page switches are instant (no exit wait, no blur, no stagger
   assert.equal((enter.match(/countUp\(/g) || []).length, 1);
   assert.match(PAGE, /@media \(prefers-reduced-motion: reduce\)\{\*\{transition:none !important;animation:none !important\}/);
 });
+
+/** One whole line of the page's script (for one-line helpers written as arrows). */
+function lineOf(marker) {
+  const at = PAGE.indexOf(marker);
+  assert.ok(at >= 0, `board page has ${marker}`);
+  return PAGE.slice(at, PAGE.indexOf('\n', at));
+}
+/** The page's meeting helpers, with today fixed. */
+function meetEnv(today = '2026-12-02') {
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const src = [
+    block('function parseISO(s)'), 'const isDate = (s) => !!parseISO(s);',
+    block('function fmtDate(s)'), block('function cleanTime(v)'), block('function cleanMeet(id,d)'),
+    lineOf('const meetLast = (m) =>'), lineOf('const meetUpcoming = (m, today) =>'), lineOf('const meetNeedsNotes = (m, today) =>'),
+    block('function dowDate(s)'), block('function meetWhen(m)'),
+  ].join('\n');
+  return run(src, { str, MONTHS, DAYS, todayISO: () => today }, 'cleanTime, cleanMeet, meetLast, meetUpcoming, meetNeedsNotes, dowDate, meetWhen');
+}
+
+test('board meetings: cleanMeet keeps time, end date, end time and status; old documents are held meetings', () => {
+  const { cleanMeet, cleanTime, meetWhen, meetUpcoming, meetNeedsNotes, meetLast } = meetEnv();
+  // the document the bot saves for "meeting for me, Jai and Kiak from 10 Dec to 11 Dec at 9 pm"
+  const m = cleanMeet('g9', { title: 'Planning', date: '2026-12-10', end: '2026-12-11', time: '21:00', end_time: '', attendees: 'Jai, Kiak', status: 'planned', notes: '', decisions: '', actions: '', source: 'line', created: 'c', updated: 'u' });
+  assert.deepEqual(m, { id: 'g9', date: '2026-12-10', end: '2026-12-11', time: '21:00', end_time: '', status: 'planned', title: 'Planning', attendees: 'Jai, Kiak', notes: '', decisions: '', actions: '', source: 'line', created: 'c' });
+  assert.equal(meetWhen(m), 'Thu 10 Dec to Fri 11 Dec · 21:00');
+  assert.equal(meetLast(m), '2026-12-11');
+  assert.equal(meetUpcoming(m, '2026-12-02'), true);
+  assert.equal(meetUpcoming(m, '2026-12-11'), true, 'still upcoming on its last day');
+  assert.equal(meetUpcoming(m, '2026-12-12'), false);
+  assert.equal(meetNeedsNotes(m, '2026-12-11'), false);
+  assert.equal(meetNeedsNotes(m, '2026-12-12'), true, 'planned and its day has passed: "Add the notes"');
+  // a meeting saved before there was a status: held, with its notes, never under Upcoming
+  const old = cleanMeet('g1', { title: 'Weekly', date: '2026-12-20', notes: 'n', decisions: 'd', actions: 'a' });
+  assert.deepEqual([old.status, old.end, old.time, old.end_time], ['held', '', '', '']);
+  assert.equal(meetUpcoming(old, '2026-12-02'), false);
+  assert.equal(meetNeedsNotes(old, '2026-12-25'), false);
+  assert.equal(cleanMeet('x', { status: 'held' }).status, 'held');
+  assert.equal(cleanMeet('x', { status: 'Planned' }).status, 'held', 'only the exact word "planned" plans a meeting');
+  // bad values are dropped, never guessed
+  const bad = cleanMeet('x', { date: '2026-12-10', end: '2026-12-09', time: '9pm', end_time: '25:00', status: 'planned' });
+  assert.deepEqual([bad.end, bad.time, bad.end_time], ['', '', '']);
+  assert.equal(cleanMeet('x', { date: '2026-12-10', end: '2026-12-10' }).end, '', 'an end on the same day is one day');
+  assert.equal(cleanMeet('x', { date: '', end: '2026-12-10' }).end, '');
+  assert.deepEqual(['9:05', '21:00', '00:00', '23:59', '24:00', '9', '', null, '09:5'].map(cleanTime), ['09:05', '21:00', '00:00', '23:59', '', '', '', '', '']);
+  assert.equal(meetWhen(cleanMeet('x', { date: '2026-12-10', time: '9:00', end_time: '10:30' })), 'Thu 10 Dec · 09:00 to 10:30');
+  assert.equal(meetWhen(cleanMeet('x', { date: '2027-01-04' })), 'Mon 4 Jan 2027');
+  assert.equal(meetWhen(cleanMeet('x', {})), 'No date yet');
+});
+
+test('board calendar: a meeting is never hidden behind long tasks; without a rank the rows are as before', () => {
+  const { laneAssign } = run([lineOf('const itemTime = (it) =>'), block('function laneAssign(list, rank)')].join('\n'), {}, 'laneAssign');
+  const week = () => [
+    { kind: 'task', a: 0, b: 6, id: 'long1' }, { kind: 'task', a: 0, b: 5, id: 'long2' }, { kind: 'task', a: 1, b: 4, id: 'long3' },
+    { kind: 'meet', a: 3, b: 4, g: { time: '21:00' }, id: 'meeting' }, { kind: 'lesson', a: 3, b: 3, c: { time: '10:00' }, id: 'class' },
+  ];
+  const lanes = (list) => Object.fromEntries(list.map((x) => [x.id, x.lane]));
+  let list = week();
+  assert.equal(laneAssign(list), 5);
+  assert.deepEqual(lanes(list), { long1: 0, long2: 1, long3: 2, meeting: 3, class: 4 }, 'no rank: by start day, longest first (a meeting here would fall under "+n more")');
+  list = week();
+  laneAssign(list, { meet: 0, lesson: 1, ms: 1, task: 1 });
+  assert.equal(lanes(list).meeting, 0, 'desktop: the meeting gets the first row');
+  list = week();
+  laneAssign(list, { meet: 0, lesson: 1, ms: 2, task: 3 });
+  assert.deepEqual([lanes(list).meeting, lanes(list).class], [0, 1], 'phone: meetings, then classes, then tasks');
+  // bars in one row never overlap
+  for (const rank of [undefined, { meet: 0, lesson: 1, ms: 2, task: 3 }]) {
+    list = week(); laneAssign(list, rank);
+    for (const x of list) for (const y of list) if (x !== y && x.lane === y.lane) assert.ok(x.b < y.a || y.b < x.a, `${x.id} and ${y.id} share a row`);
+  }
+  const cal = block('function renderCalendar(today)');
+  assert.match(cal, /laneAssign\(list, compact \? RANK_COMPACT : RANK_FULL\)/);
+  assert.match(cal, /if \(compact\)\{ row\.append\(h\("i",\{class:"cal-bar "/, 'phones: bars without text, the day cell takes the tap');
+  assert.match(block('function renderLine(today)'), /const n = laneAssign\(its\);/);
+});
+
+test('board activity: "5 min ago", "3 h ago", then the day and time in Bangkok', () => {
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const tzDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(d);
+  const src = [block('function parseISO(s)'), block('function fmtDate(s)'), block('function dowDate(s)'), block('function relTime(at)')].join('\n');
+  const { relTime } = run(src, { MONTHS, DAYS, TZ: 'Asia/Bangkok', tzDay, todayISO: () => '2026-12-02' }, 'relTime');
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  assert.equal(relTime(ago(0.2)), 'just now');
+  assert.equal(relTime(ago(5.5)), '5 min ago');
+  assert.equal(relTime(ago(59.5)), '59 min ago');
+  assert.equal(relTime(ago(61)), '1 h ago');
+  assert.equal(relTime(ago(23 * 60 + 30)), '23 h ago');
+  assert.equal(relTime('2026-11-30T10:02:00.000Z'), 'Mon 30 Nov 17:02');
+  assert.equal(relTime('2026-11-30T18:30:00.000Z'), 'Tue 1 Dec 01:30', 'the Bangkok day, not UTC');
+  assert.equal(relTime(''), '');
+  assert.equal(relTime('not a date'), '');
+  // the card shows who, what, when and where; a row is text only (no HTML from the server)
+  const card = block('function renderActivity()');
+  assert.match(card, /h\("b",null,who\), " "\+x\.text\)/);
+  assert.match(card, /relTime\(x\.at\)/);
+  assert.match(card, /h\("span",\{class:"where"/);
+  assert.doesNotMatch(card, /innerHTML/);
+  assert.doesNotMatch(PAGE.slice(PAGE.indexOf('\n<script>\n')), /innerHTML|insertAdjacentHTML|document\.write/);
+});

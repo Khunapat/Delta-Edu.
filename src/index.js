@@ -11,6 +11,7 @@ import { BoardAuth } from './board/auth.js';
 import { boardRouter } from './board/routes.js';
 import { buildKnowledge } from './knowledge.js';
 import { Research } from './research.js';
+import { clockNow } from './dates.js';
 
 const cfg = loadConfig();
 const backend = cfg.sheetId ? new GoogleSheetsBackend(cfg.sheetId) : new MemoryBackend();
@@ -23,9 +24,9 @@ const store = new BoardStore({ db, team });
 // What Delta knows for questions: knowledge/delta-edu.md + the web board's documents (cached a minute).
 // `pages`: what the reader's role may see (src/roles.js), so a tutor's answer never uses notes or decisions.
 let known = { at: 0, docs: {} };
-async function knowledge({ pages = null } = {}) {
+async function knowledge({ pages = null, now = clockNow(cfg.timeZone, team.now()) } = {}) {
   if (Date.now() - known.at >= 60_000) known = { at: Date.now(), docs: (await store.snapshot()).docs };
-  return buildKnowledge(known.docs, { today: team.today(), pages });
+  return buildKnowledge(known.docs, { today: team.today(), now, pages });
 }
 const bot = new Bot({ cfg, db, team, line, ai, knowledge, store });
 const research = new Research({ store });

@@ -6,6 +6,8 @@
 //   POST /api/board/link     LIFF ID token + nickname -> link (bot's rules) + session
 //   GET  /api/board/me       who am I (401 when not signed in)
 //   GET  /api/board/data     every document, with an ETag (304 when unchanged)
+//   GET  /api/board/activity who did what lately: { items: [{ at, who, where, text, page }] } newest first,
+//                            at most 30, only for pages the caller's role may see (no LINE ids)
 //   POST /api/board/write    { op: set|update|delete, path, data }   (pages the role may edit)
 //   POST /api/board/team     partners only: { op: setAccess|addMember|removeMember|saveRoles, ... }
 
@@ -13,6 +15,7 @@ import express from 'express';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { visibleActivity } from '../activity.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'board');
 const BRAND = join(ROOT, '..', 'brand');
@@ -29,7 +32,10 @@ const LOGO_CSS = '<link rel="icon" href="/brand/icon.svg" type="image/svg+xml">\
  * The board HTML with our runtime added before its own script, and the δelta Edu.
  * wordmark (brand/delta-logo.svg) in the sidebar.
  */
-export function preparePage(html, { liffId = '', logoSvg = '' } = {}) {
+export function preparePage(html, { liffId = '', logoSvg = '', demo = false } = {}) {
+  // The demo page (/board?demo=1) is for people outside the team: no LIFF id and no LINE SDK, so
+  // it asks LINE for nothing at all and cannot sign in.
+  if (demo) liffId = '';
   const missing = [];
   for (const [from, to] of PAGE_TEXT) {
     if (html.includes(from)) html = html.split(from).join(to);
@@ -50,20 +56,22 @@ export function preparePage(html, { liffId = '', logoSvg = '' } = {}) {
 
 export function boardRouter({ store, auth, init, team = store.team, onChange = async () => {}, liffId = '', pageFile = join(ROOT, 'index.html') }) {
   const r = express.Router();
-  let page = null;
-  const loadPage = () => {
-    if (page) return page;
+  const pages = {}; // 'real' | 'demo' -> prepared HTML
+  const loadPage = (demo = false) => {
+    const key = demo ? 'demo' : 'real';
+    if (pages[key]) return pages[key];
     if (!existsSync(pageFile)) return null;
     const logoSvg = existsSync(join(BRAND, 'delta-logo.svg')) ? readFileSync(join(BRAND, 'delta-logo.svg'), 'utf8') : '';
-    const out = preparePage(readFileSync(pageFile, 'utf8'), { liffId, logoSvg });
-    if (out.missing.length) console.warn('board page: text not found (page changed?):', out.missing.join(' | '));
-    page = out.html;
-    return page;
+    const out = preparePage(readFileSync(pageFile, 'utf8'), { liffId, logoSvg, demo });
+    if (out.missing.length && !demo) console.warn('board page: text not found (page changed?):', out.missing.join(' | '));
+    pages[key] = out.html;
+    return pages[key];
   };
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8');
 
-  r.get('/board', (_req, res) => {
-    const html = loadPage();
+  r.get('/board', (req, res) => {
+    // Same test as board/client.js: demo mode is exactly ?demo=1.
+    const html = loadPage(req.query.demo === '1');
     if (!html) return res.status(404).send('board page missing');
     res.set('Cache-Control', 'no-cache').type('html').send(html);
   });
@@ -112,6 +120,18 @@ export function boardRouter({ store, auth, init, team = store.team, onChange = a
     } catch (err) {
       console.error('board data failed', err?.message || err);
       res.status(500).json({ error: 'Could not read the data' });
+    }
+  });
+
+  // Recent activity from the Log tab, filtered by the caller's role on the server.
+  api.get('/activity', signedIn, async (req, res) => {
+    try {
+      const rows = await store.db.recentLog(500);
+      const items = visibleActivity(rows, req.member.pages || {}, { max: 30 }).reverse();
+      res.set('Cache-Control', 'no-store').json({ items });
+    } catch (err) {
+      console.error('board activity failed', err?.message || err);
+      res.status(500).json({ error: 'Could not read the activity' });
     }
   });
 

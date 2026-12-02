@@ -10,7 +10,7 @@
 // (setAssetBase, set from the first request the server gets). Without it, cards
 // simply have no banner.
 
-import { formatDay, relDays, diffDays } from './dates.js';
+import { formatDay, relDays, diffDays, formatStamp, formatWhen, isDayKey, isTime } from './dates.js';
 import { ownersOf, STATUS_LABEL } from './team.js';
 
 // δelta Edu. tokens: deep green #0B5C03, light green #C8E88D, cream #FDFCF4, gold #D4A017 (LITE).
@@ -60,6 +60,10 @@ export const postback = (label, data, displayText) => ({ type: 'postback', label
 export const datePicker = (label, data, { initial, min } = {}) => ({
   type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'date',
   ...(initial ? { initial } : {}), ...(min ? { min } : {}),
+});
+/** LINE's clock picker (the answer arrives as postback params.time, "HH:mm"). */
+export const timePicker = (label, data, { initial } = {}) => ({
+  type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'time', ...(initial ? { initial } : {}),
 });
 /** Tap = the user "types" this text (free, no AI). In a group it needs @Delta in front. */
 export const say = (label, text) => ({ type: 'message', label: label.slice(0, 20), text });
@@ -465,8 +469,20 @@ function taskLine(x, today) {
   ], { margin: 'md' });
 }
 
-export function digestMessages({ greeting, sections, today, actionable, classes = [] }) {
+export function digestMessages({ greeting, sections, today, actionable, classes = [], meetings = [] }) {
   const lines = [];
+  if (meetings.length) {
+    lines.push(sectionHead('🗓 Meetings today', meetings.length, C.accent));
+    for (const m of meetings.slice(0, 6)) {
+      lines.push(box('horizontal', [
+        box('vertical', [filler()], { width: '4px', backgroundColor: C.brands.Both, cornerRadius: 'xxl', flex: 0 }),
+        box('vertical', [
+          t(`${isTime(m.time) ? m.time + ' · ' : ''}${m.title || 'Meeting'}`, { size: 'sm', weight: 'bold' }),
+          t([m.end && m.end > m.date ? formatWhen({ date: m.date, end: m.end }, today) : '', m.attendees || 'Everyone'].filter(Boolean).join(' · '), { size: 'xxs', color: C.muted }),
+        ], { flex: 1, margin: 'md' }),
+      ], { margin: 'md' }));
+    }
+  }
   if (classes.length) {
     lines.push(sectionHead('📚 Teaching today', classes.length, C.accent));
     for (const c of classes.slice(0, 6)) {
@@ -484,7 +500,7 @@ export function digestMessages({ greeting, sections, today, actionable, classes 
     lines.push(sectionHead(s.label, s.tasks.length, s.color || C.ink));
     for (const x of s.tasks.slice(0, 6)) lines.push(taskLine(x, today));
   }
-  const total = sections.reduce((n, s) => n + s.tasks.length, 0) + classes.length;
+  const total = sections.reduce((n, s) => n + s.tasks.length, 0) + classes.length + meetings.length;
   const pic = banner('morning');
   const out = [flex(greeting, bubble({
     size: 'mega',
@@ -556,6 +572,7 @@ const RESULT = {
   start: { icon: '▶', label: 'Started', color: C.doing, soft: C.accentSoft },
   unblock: { icon: '▶', label: 'Back on track', color: C.doing, soft: C.accentSoft },
   blocked: { icon: '🚧', label: 'Blocked', color: C.blocked, soft: C.blockedSoft },
+  assign: { icon: '👤', label: 'Handed over', color: C.accent, soft: C.accentSoft },
   already: { icon: '✓', label: 'Already done', color: C.muted, soft: C.panel2 },
 };
 
@@ -657,11 +674,17 @@ export function helpMessage(chat, botName) {
         { text: `@${botName} team`, cmd: `@${botName} team` },
         { text: `@${botName} classes`, cmd: `@${botName} classes` },
         { text: `@${botName} decisions`, cmd: `@${botName} decisions` },
-        { text: `@${botName} who is on the SAT launch?` },
+        { text: `@${botName} meeting for me, Jai and Kiak on 10 Dec at 9 pm` },
+        { text: `@${botName} meetings`, cmd: `@${botName} meetings` },
+        { text: `@${botName} why is the flyer blocked?` },
+        { text: `@${botName} activity`, cmd: `@${botName} activity` },
         { text: `@${botName} board`, cmd: `@${botName} board` },
         { text: `@${botName} meeting → notes / voice / whiteboard photo`, cmd: `@${botName} meeting` },
       ],
-      lines: [`Update your own tasks (done / postpone / blocked) in your 1:1 chat with ${botName}.`],
+      lines: [
+        `Just type what you need after @${botName}: a task, a meeting, a class, a decision, a milestone or a note. You confirm on a card before anything is saved.`,
+        `Reply to a photo and tag @${botName} to ask about it.`,
+      ],
     });
   }
   return infoMessage({
@@ -674,8 +697,15 @@ export function helpMessage(chat, botName) {
       { text: 'new task: IGCSE worksheet by Thu' },
       { text: 'classes · my classes', cmd: 'my classes' },
       { text: 'pay 10 students 10h 300 (tutor pay)' },
+      { text: 'meeting for me and Kiak on Friday at 7 pm' },
+      { text: 'meetings · my meetings', cmd: 'meetings' },
       { text: 'meeting → notes / voice / whiteboard photo', cmd: 'meeting' },
+      { text: 'activity (who did what)', cmd: 'activity' },
       { text: 'team', cmd: 'team' },
+    ],
+    lines: [
+      'Type normally to add a meeting, class, decision, milestone or note, or to update a task ("give the flyer to Kiak"). You confirm on a card first.',
+      'Reply to a photo to ask about it.',
     ],
   });
 }
@@ -777,4 +807,114 @@ export function whoAreYouMessage({ names = [], note = '', botName = 'Delta', wel
     lines: names.length ? [] : [note || 'This bot is for the δelta Edu. team.'],
     buttons, maxButtons: 12, firstKind: 'secondary',
   });
+}
+
+// ---- activity: who did what, when ------------------------------------------
+/** items: [{ at, who, where, text }] newest first (src/activity.js). */
+export function activityMessage(items, { timeZone = 'Asia/Bangkok', boardUri = '', title = 'What happened lately' } = {}) {
+  const body = items.slice(0, 10).map((it, i) => box('horizontal', [
+    avatar(it.who, 26),
+    box('vertical', [
+      box('horizontal', [
+        t(it.who, { size: 'xs', weight: 'bold', color: C.accent, flex: 1, wrap: false }),
+        t(formatStamp(it.at, timeZone), { size: 'xxs', color: C.muted, flex: 0, wrap: false, gravity: 'center' }),
+      ]),
+      t(clip(it.text, 220), { size: 'sm' }),
+      t(it.where === 'board' ? 'on the board' : `in the ${it.where}`, { size: 'xxs', color: C.faint }),
+    ], { flex: 1, margin: 'md' }),
+  ], { margin: i ? 'lg' : undefined, alignItems: 'flex-start' }));
+  if (!body.length) body.push(t('Nothing recorded yet.', { size: 'sm', color: C.muted }), t('Changes to tasks, meetings, classes and decisions show up here.', { size: 'xs', color: C.faint, margin: 'sm' }));
+  const n = Math.min(items.length, 10);
+  return flex(`${title}: ${items.slice(0, 3).map((it) => `${it.who} ${it.text}`).join(' / ') || 'nothing recorded yet'}`, bubble({
+    size: 'mega',
+    header: hero({ kicker: 'δELTA EDU. · ACTIVITY', title, sub: n ? `Last ${n === 1 ? 'change' : `${n} changes`} · who, what, when` : undefined }),
+    body,
+    footer: boardUri ? [pill({ type: 'uri', label: 'Open board', uri: boardUri }, 'secondary')] : [],
+  }));
+}
+
+// ---- planned meetings --------------------------------------------------------
+/** Upcoming planned meetings. meetings: [{ title, date, end, time, end_time, attendees }] sorted. */
+export function meetingsMessage(meetings, today, { title = 'Meetings · next 14 days', empty = 'No meetings planned in the next 14 days', boardUri = '' } = {}) {
+  const body = [];
+  for (const m of meetings.slice(0, 12)) {
+    const n = diffDays(today, m.date);
+    const names = String(m.attendees || '').split(',').map((x) => x.trim()).filter(Boolean);
+    body.push(box('vertical', [
+      t(`${n <= 0 && (!m.end || m.end >= today) ? 'TODAY · ' : n === 1 ? 'TOMORROW · ' : ''}${formatWhen(m, today).toUpperCase()}`, { size: 'xxs', weight: 'bold', color: C.accent2 }),
+      t(m.title || 'Meeting', { size: 'sm', weight: 'bold', margin: 'xs' }),
+      box('horizontal', [
+        avatarStack(names, 22, C.panel2),
+        t(names.length ? names.join(', ') : 'Everyone', { size: 'xxs', color: C.muted, margin: names.length ? 'md' : undefined, gravity: 'center', flex: 1 }),
+      ], { margin: 'sm', alignItems: 'center' }),
+    ], { backgroundColor: C.panel2, cornerRadius: 'md', paddingAll: '10px', margin: body.length ? 'sm' : undefined }));
+  }
+  if (meetings.length > 12) body.push(t(`…and ${meetings.length - 12} more on the board`, { size: 'xxs', color: C.muted, margin: 'md' }));
+  if (!body.length) body.push(t(empty, { size: 'sm', color: C.muted }), t('Plan one by typing, e.g. "meeting for me and Kiak on Friday at 7 pm".', { size: 'xs', color: C.faint, margin: 'sm' }));
+  const n = meetings.length;
+  return flex(`${title}: ${n ? meetings.slice(0, 3).map((m) => `${m.title || 'Meeting'} ${formatWhen(m, today)}`.trim()).join(', ') : empty}`, bubble({
+    size: 'mega',
+    header: hero({ kicker: 'δELTA EDU. · MEETINGS', title, sub: n ? `${n} planned` : undefined }),
+    body,
+    footer: boardUri ? [pill({ type: 'uri', label: 'Open Meetings', uri: boardUri }, 'secondary')] : [],
+  }));
+}
+
+// ---- adding a meeting / class / decision / milestone / note by typing ---------
+export const ITEM_KINDS = {
+  meeting: { label: 'Meeting', people: 'Who attends', needsDate: true, hasTime: true },
+  class: { label: 'Class', people: 'Tutor', needsDate: true, hasTime: true },
+  decision: { label: 'Decision', people: 'Who decides', needsDate: false, hasTime: false },
+  milestone: { label: 'Milestone', people: '', needsDate: true, hasTime: false },
+  note: { label: 'Note', people: '', needsDate: false, hasTime: false },
+};
+
+/**
+ * The card to confirm before something is put on the board (or, with saved, the result).
+ * draft: { id, kind, by, title, people[], date, end, time, end_time, brand, state, detail }
+ */
+export function itemDraftMessage(draft, today, { saved = false } = {}) {
+  const k = ITEM_KINDS[draft.kind] || ITEM_KINDS.note;
+  const when = formatWhen(draft, today);
+  const noDate = !isDayKey(draft.date);
+  const noTutor = draft.kind === 'class' && !draft.people.length;
+  const noBrand = draft.kind === 'class' && !['Uni', 'LITE'].includes(draft.brand);
+  const ready = !(k.needsDate && noDate) && !noTutor && !noBrand;
+  const dateLabel = draft.kind === 'decision' ? 'Decide by' : 'Date';
+  const body = [
+    tags(
+      tag(k.label, 'accent'),
+      draft.brand ? streamTag(draft.brand) : null,
+      draft.kind === 'decision' ? tag(draft.state === 'agreed' ? 'Agreed' : 'Open', draft.state === 'agreed' ? 'done' : 'overdue') : null,
+      saved ? null : ready ? tag('Ready ✓', 'done') : tag('Missing info', 'overdue'),
+    ),
+    k.needsDate || !noDate
+      ? row('📅', noDate ? 'No date yet · pick one' : `${draft.kind === 'decision' ? 'Decide by ' : ''}${when}${k.hasTime && !isTime(draft.time) ? ' · no time yet' : ''}`, noDate ? C.blocked : C.ink)
+      : null,
+    k.people
+      ? draft.people.length
+        ? box('horizontal', [avatarStack(draft.people, 26, C.panel), t(`${draft.kind === 'class' ? 'Tutor: ' : ''}${draft.people.join(', ')}`, { size: 'sm', color: C.ink, gravity: 'center', margin: 'md', flex: 1 })], { margin: 'lg', alignItems: 'center' })
+        : row('👤', draft.kind === 'class' ? 'Who teaches? Pick the tutor' : draft.kind === 'meeting' ? 'Nobody listed yet' : 'Nobody named', draft.kind === 'class' ? C.blocked : C.muted)
+      : null,
+    noBrand && !saved ? row('🏷', 'Uni or LITE? Pick the brand', C.blocked) : null,
+    draft.detail ? t(clip(draft.detail, 300), { size: 'sm', color: C.muted, margin: 'lg' }) : null,
+  ];
+  const id = draft.id;
+  const footer = saved ? [] : [
+    pill(postback('Save', `a=iok&k=${id}`, 'Save'), 'primary'),
+    k.hasTime
+      ? pillRow(
+        pill(datePicker(dateLabel, `a=idt&k=${id}`, { initial: !noDate && draft.date >= today ? draft.date : today, min: today })),
+        pill(timePicker('Time', `a=itm&k=${id}`, { initial: isTime(draft.time) ? draft.time : '19:00' })),
+      )
+      : draft.kind !== 'note' ? pill(datePicker(dateLabel, `a=idt&k=${id}`, { initial: !noDate && draft.date >= today ? draft.date : today, min: today })) : null,
+    k.people ? pill(postback(draft.kind === 'class' ? 'Tutor' : 'People', `a=ipp&k=${id}`)) : null,
+    pill(postback('Cancel', `a=ix&k=${id}`, 'Cancel'), 'ghost'),
+  ];
+  const head = { kicker: `NEW ${k.label.toUpperCase()} · ${saved ? 'SAVED ✓' : 'TO CONFIRM'}`, title: draft.title || k.label, sub: saved ? `added by ${draft.by}` : `from ${draft.by}` };
+  return flex(`${saved ? `${k.label} saved` : `New ${k.label.toLowerCase()} to confirm`}: ${draft.title || k.label}${when ? ' · ' + when : ''}`, bubble({
+    header: saved ? hero({ ...head, kicker: `δELTA EDU. · ${head.kicker}` }) : plainHeader({ ...head, color: ready ? C.accent : C.warn }),
+    body,
+    footer,
+  }));
 }
