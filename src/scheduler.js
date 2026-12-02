@@ -4,6 +4,7 @@
 //   morning  daily private digest (one push per person, only if needed: tasks to
 //            look at, or a class to teach today)
 //            + one gentle group tag for tasks overdue >= 2 days
+//            + everyone's LINE name and picture for the board (no pushes)
 //   monday   plan for the week + milestones + this week's classes (group)
 //   friday   done / late / blocked            (group)
 //   evening  ✓ round-up, if nothing carried it earlier (group). Low priority:
@@ -16,6 +17,7 @@ import { addToken, hasToken } from './bot.js';
 import { mentionText } from './line.js';
 import * as F from './flex.js';
 import { classesBetween } from './classes.js';
+import { atLeast } from './roles.js';
 
 const OVERDUE_DM_DAYS = new Set([1, 2, 3, 5, 7]);
 
@@ -79,7 +81,24 @@ export class Scheduler {
       }
     }
     const tagged = await this.overdueTag(members, tasks, today);
-    return { sent, tagged };
+    const profiles = await this.refreshProfiles(members);
+    return { sent, tagged, profiles };
+  }
+
+  /**
+   * Once a day: each linked member's LINE name and picture for the board (getProfile is
+   * free, not a push). A failure just keeps yesterday's.
+   */
+  async refreshProfiles(members) {
+    let n = 0;
+    for (const m of members) {
+      if (!m.line_user_id) continue;
+      try {
+        const p = await this.line.profile(m.line_user_id);
+        if (p && await this.team.saveProfile(m.nickname, p)) n++;
+      } catch { /* next morning */ }
+    }
+    return n;
   }
 
   async boardDocs() {
@@ -119,8 +138,10 @@ export class Scheduler {
     const mon = weekStart(today);
     const sun = addDays(mon, 6);
     const [tasks, milestones, members, docs] = await Promise.all([this.team.tasks(), this.team.milestones(), this.team.members(), this.boardDocs()]);
-    const classes = classesBetween(docs, mon, sun);
-    const research = this.research ? await this.research.progressLine(today, addDays(today, -6)).catch(() => '') : '';
+    // The group post is read by everyone: each part only if every linked member's role may see it.
+    const pages = await this.team.groupPages({ members, groupSize: await this.line.groupSize(group) });
+    const classes = atLeast(pages.classes, 'view') ? classesBetween(docs, mon, sun) : [];
+    const research = this.research && atLeast(pages.feedback, 'view') ? await this.research.progressLine(today, addDays(today, -6)).catch(() => '') : '';
     const open = tasks.filter((t) => t.status !== 'done');
     const week = open.filter((t) => t.due && t.due >= mon && t.due <= sun).sort(byDue);
     const late = open.filter((t) => t.due && t.due < mon);

@@ -49,30 +49,50 @@ export class BoardAuth {
    * Not linked yet: 403 with code 'not_linked' and `choices` (names this person may tap).
    */
   async login(idToken) {
-    const uid = await this.uidFrom(idToken);
-    const member = await this.team.memberByUserId(uid);
+    const claims = await this.claimsFrom(idToken);
+    const uid = claims.sub;
+    let member = await this.team.memberByUserId(uid);
     if (!member) {
       const { names = [], text = '' } = this.linker ? await this.linker.linkChoices(uid) : {};
       throw Object.assign(err(403, names.length ? 'Tap your name to link this LINE account (once).' : (text || 'This board is for the δelta Edu. team only.')), { code: 'not_linked', choices: names });
     }
+    member = await this.saveProfile(member, claims);
     return this.session(member);
+  }
+
+  /**
+   * The LINE name and picture from the verified ID token (claims "name", "picture"), so the
+   * board shows "Nick (LINE name)" with their photo. Never blocks sign-in.
+   */
+  async saveProfile(member, claims) {
+    try {
+      const changed = await this.team.saveProfile(member.nickname, {
+        lineName: typeof claims.name === 'string' ? claims.name : undefined,
+        picture: typeof claims.picture === 'string' ? claims.picture : undefined,
+      });
+      if (changed) return (await this.team.memberByUserId(member.line_user_id)) || member;
+    } catch (e) { console.warn('saving the LINE profile failed', e?.message || e); }
+    return member;
   }
 
   /** "That's me": link this LINE account to a team name (same rules as the bot), then sign in. */
   async linkAndLogin(idToken, nickname) {
     if (!this.linker) throw err(403, 'Linking from the board is not available');
-    const uid = await this.uidFrom(idToken);
-    const r = await this.linker.tryLink(uid, String(nickname || '').slice(0, 60));
+    const claims = await this.claimsFrom(idToken);
+    const r = await this.linker.tryLink(claims.sub, String(nickname || '').slice(0, 60));
     if (!r.ok) throw err(403, r.text);
-    return this.session(r.member);
+    return this.session(await this.saveProfile(r.member, claims));
   }
 
-  async uidFrom(idToken) {
+  async uidFrom(idToken) { return (await this.claimsFrom(idToken)).sub; }
+
+  /** Verified ID token claims (sub = LINE user id; name and picture when shared). */
+  async claimsFrom(idToken) {
     if (!this.ready) throw err(503, "The board's LINE Login is not set up yet");
     if (!idToken) throw err(400, 'No token from LINE');
     const claims = await this.verifyToken(idToken);
     if (!claims?.sub) throw err(401, 'LINE sign-in failed. Open the board again.');
-    return claims.sub;
+    return claims;
   }
 
   session(member) {

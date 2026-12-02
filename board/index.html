@@ -590,6 +590,117 @@ button.pchip:hover span{text-decoration:underline}
 @media (max-width:560px){.subrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"chk tt tt x" ". st tag .";row-gap:4px}
   .subrow .check{grid-area:chk}.subrow .subt{grid-area:tt}.subrow .stack{grid-area:st;justify-self:start}.subrow > .tag{grid-area:tag;justify-self:end}.subrow .x{grid-area:x}}
 
+/* LINE pictures in avatars (initials when there is none or it fails to load) */
+.avatar{overflow:hidden;position:relative}
+.avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+.avatar.has-pic{background:var(--panel-2) !important}
+.avatar.lg{width:42px;height:42px;font-size:14px}
+
+/* access: read-only pages */
+.ro-badge{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);color:var(--muted)}
+.ro-badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--b-both)}
+.board.ro .tcard{cursor:pointer}
+.board.ro .tcard .tags{padding-right:0}
+.cal.ro .cal-day{cursor:default}
+.cal.ro .cal-ev.task,.cal.ro .cal-ev.ms{cursor:pointer}
+.modal .ro-line{font-size:12.5px;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:6px}
+.modal .ro-line::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--b-both)}
+.modal input:disabled,.modal select:disabled,.modal textarea:disabled,.ladder-row input:disabled,#fb-grid input:disabled{opacity:1;color:var(--ink);background:var(--panel);cursor:default;-webkit-text-fill-color:var(--ink)}
+.modal .pick button:disabled{cursor:default;transform:none}
+.modal .pick button:disabled:not(.on){opacity:.55}
+
+/* team: roles on the left, members grouped by role on the right (like a chat server's member list) */
+.team-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+.roles-col{position:sticky;top:16px}
+.rlist{display:grid;gap:2px;margin:0 -6px}
+.rrow{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:10px;font:inherit;color:var(--ink);font-weight:600;font-size:14px;min-width:0;transition:background .2s}
+.rrow:hover{background:var(--panel-2)}
+.rrow[aria-pressed="true"]{background:var(--accent-soft)}
+.rrow .rdot{width:12px;height:12px;border-radius:50%;background:var(--rc);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--rc) 22%,transparent)}
+.rrow .rn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .rc{font-size:12px;color:var(--muted);font-weight:700;border:1px solid var(--line);border-radius:999px;padding:0 8px;background:var(--panel)}
+.rrow svg.ic{width:14px;height:14px;color:var(--muted)}
+.rrow .rdot.all{background:conic-gradient(var(--b-uni) 0 33%,var(--b-lite) 0 66%,var(--b-both) 0);box-shadow:none}
+.acc-list{border-top:1px solid var(--line);padding-top:12px}
+.acc-list summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.acc-list summary::-webkit-details-marker{display:none}
+.acc-list summary::after{content:"›";margin-left:auto;font-size:18px;line-height:1;color:var(--muted);transition:transform .25s}
+.acc-list[open] summary::after{transform:rotate(90deg)}
+.acc-list h3{font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.acc-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;margin-top:7px}
+.lv{font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.lv.edit{background:var(--done-soft);color:var(--done)}
+.lv.view{background:color-mix(in srgb,var(--b-both) 16%,var(--panel));color:var(--ink)}
+.lv.none{background:var(--panel-2);color:var(--muted);border:1px solid var(--line)}
+.mgroup{display:grid;gap:4px}
+.mgroup + .mgroup{margin-top:10px}
+.mg-head{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:4px 2px}
+.mg-head i{width:9px;height:9px;border-radius:50%;background:var(--rc);flex:none}
+.mrow{display:grid;grid-template-columns:auto minmax(0,1fr) 116px 170px;grid-template-areas:"av name pill load";gap:8px 14px;align-items:center;padding:10px;border-radius:14px;border:1px solid transparent;transition:background .2s,border-color .2s}
+.mrow.mng{grid-template-columns:auto minmax(0,1fr) 150px 216px;grid-template-areas:"av name load ctrl"}
+.mrow.mng .rpill{display:none} /* managers see the role in its menu */
+.mrow:hover{background:var(--panel-2);border-color:var(--line)}
+.mrow .av{grid-area:av;position:relative;display:inline-grid}
+.mrow .pres{position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;border-radius:50%;border:2.5px solid var(--panel);background:var(--todo)}
+.mrow .pres.on{background:var(--done)}
+.mrow:hover .pres{border-color:var(--panel-2)}
+.mrow .nm{grid-area:name;min-width:0;display:grid;gap:1px}
+.mrow .nm b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow .nm b .ln{color:var(--muted);font-weight:600}
+.mrow .nm .sub{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.mrow .you{font-size:10.5px;font-weight:800;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--on-accent);margin-left:6px;vertical-align:2px}
+.rpill{grid-area:pill;justify-self:start;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap;max-width:100%;
+  background:color-mix(in srgb,var(--rc) 16%,var(--panel));border:1px solid color-mix(in srgb,var(--rc) 50%,transparent);color:var(--ink)}
+.rpill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--rc);flex:none}
+.rpill span{overflow:hidden;text-overflow:ellipsis}
+.mrow .load{grid-area:load;display:grid;gap:4px;min-width:0}
+.mrow .load .s{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
+.mrow .ctrl{grid-area:ctrl;display:flex;gap:6px;align-items:center;justify-content:flex-start;flex-wrap:wrap}
+:root[data-ui="dark"] .rdot:not(.all),:root[data-ui="dark"] .mg-head i,:root[data-ui="dark"] .rpill::before,:root[data-ui="dark"] .swatch{box-shadow:0 0 0 1.5px rgba(232,242,228,.4)}
+:root[data-ui="dark"] .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--ink)}
+.mrow .ctrl select{border:1.5px solid color-mix(in srgb,var(--rc) 60%,var(--line));background:color-mix(in srgb,var(--rc) 10%,var(--panel));border-radius:999px;padding:6px 10px;font-size:13px;font-weight:700;width:130px}
+.mrow .confirm{grid-column:1/-1}
+/* roles editor */
+.modal.wide{width:min(860px,100%)}
+.re-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:start}
+.re-side{display:grid;gap:6px;align-content:start;min-width:0}
+.re-side .re-add{justify-self:start}
+.re-list{display:grid;gap:2px;align-content:start}
+.re-list .rrow{font-size:13.5px}
+.re-edit{display:grid;gap:12px;min-width:0}
+.palette{display:flex;flex-wrap:wrap;gap:8px}
+.swatch{width:28px;height:28px;border-radius:50%;border:2px solid var(--panel);box-shadow:0 0 0 1px var(--line);background:var(--rc);padding:0}
+.swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--ink)}
+.swatch:disabled{cursor:default;opacity:.6}
+.matrix{display:grid;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.mx-row:last-child{border-bottom:0}
+.mx-row:nth-child(even){background:var(--panel-2)}
+.mx-row b{font-size:13.5px;display:block}
+.mx-row small{font-size:11.5px;color:var(--muted);display:block;line-height:1.3}
+.lvl{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:var(--panel)}
+.lvl button{border:0;background:transparent;border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:700;color:var(--muted);transition:background .2s,color .2s}
+.lvl button[aria-pressed="true"][data-l="none"]{background:var(--todo);color:#fff}
+.lvl button[aria-pressed="true"][data-l="view"]{background:var(--b-both);color:#fff}
+.lvl button[aria-pressed="true"][data-l="edit"]{background:var(--accent);color:var(--on-accent)}
+.lvl button:disabled{cursor:default}
+.re-note{font-size:12.5px;color:var(--muted);margin:0}
+@media (max-width:1180px){.team-layout{grid-template-columns:minmax(0,1fr)}.roles-col{position:static}
+  .rlist{display:flex;overflow-x:auto;gap:6px;margin:0;padding-bottom:2px;scrollbar-width:none}.rlist::-webkit-scrollbar{display:none}
+  .rlist .rrow{width:auto;flex:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px}}
+@media (max-width:700px){
+  .mrow,.mrow.mng{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"av name pill" "load load load";padding:10px 6px}
+  .mrow.mng{grid-template-areas:"av name name" "load load load" "ctrl ctrl ctrl"}
+  .mrow .load{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
+  .re-grid{grid-template-columns:minmax(0,1fr)}
+  .re-side{display:flex;align-items:center;gap:8px}
+  .re-side .re-add{flex:none;order:-1}
+  .re-list{display:flex;overflow-x:auto;gap:6px;padding-bottom:2px;flex:1;min-width:0}
+  .re-list.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  .re-list .rrow{width:auto;flex:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+  .lvl button{padding:5px 9px}
+}
+
 @media (max-width:1180px){
   .span3{grid-column:1/-1}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -666,6 +777,8 @@ button.pchip:hover span{text-decoration:underline}
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
   <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M16 7V5a2 2 0 0 0-2.5-1.9L5 5.4A2.6 2.6 0 0 0 3 8"/><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M21 11h-4a2.5 2.5 0 0 0 0 5h4"/><circle cx="17" cy="13.5" r=".6"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
 </svg>
 
 <div class="app">
@@ -781,7 +894,7 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-tasks" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Tasks</h1><p>Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. The people responsible hear about changes in LINE.</p></div>
+            <div><h1>Tasks</h1><p id="tasks-sub">Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. The people responsible hear about changes in LINE.</p></div>
             <div class="btns"><button class="btn" id="sel-toggle" type="button">Select tasks</button><button class="btn primary act-task" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add task</button></div>
           </div>
           <div class="tstats" id="tstats" aria-label="Task summary"></div>
@@ -806,7 +919,7 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-classes" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Classes</h1><p>Teaching sessions for Uni and LITE, plus the tutor pay calculator.</p></div>
+            <div><h1>Classes</h1><p id="classes-sub">Teaching sessions for Uni and LITE, plus the tutor pay calculator.</p></div>
             <div class="btns"><button class="btn primary act-class" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add class</button></div>
           </div>
           <div class="filters">
@@ -819,7 +932,7 @@ button.pchip:hover span{text-decoration:underline}
             <div class="cls-list" id="cls-up"></div>
             <div id="cls-past"></div>
           </section>
-          <div class="dash-grid">
+          <div class="dash-grid" id="pay-grid">
             <section class="card span2" id="pay-calc"></section>
             <section class="card span2" id="pay-ladder"></section>
           </div>
@@ -872,7 +985,7 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-timeline" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Timeline</h1><p>Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.</p></div>
+            <div><h1>Timeline</h1><p id="timeline-sub">Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.</p></div>
             <div class="btns">
               <div class="seg" id="tl-seg" role="tablist" aria-label="Timeline view">
                 <span class="seg-pill" aria-hidden="true"></span>
@@ -951,14 +1064,21 @@ button.pchip:hover span{text-decoration:underline}
       <section id="v-team" class="view hidden">
         <div class="content" style="padding:0">
           <div class="page-head">
-            <div><h1>Team</h1><p>Everyone linked to the Delta bot, and how much open work each person has.</p></div>
-          </div>
-          <section class="card">
-            <div class="card-head"><h2>Workload</h2>
-              <div class="legend"><span><i class="sw" style="background:var(--doing)"></i>In progress</span><span><i class="sw" style="background:var(--blocked)"></i>Blocked</span><span><i class="sw" style="background:var(--todo)"></i>To do</span></div>
+            <div><h1>Team</h1><p id="team-sub">Everyone on the δelta Edu. team: their role, what each role can open, and how much open work each person has.</p></div>
+            <div class="btns">
+              <button class="btn hidden" id="roles-btn" type="button"><svg class="ic"><use href="#i-shield"/></svg>Roles &amp; access</button>
+              <button class="btn primary hidden" id="add-member-btn" type="button"><svg class="ic"><use href="#i-plus"/></svg>Add member</button>
             </div>
-            <div class="people" id="people"></div>
-          </section>
+          </div>
+          <div class="team-layout">
+            <aside class="card roles-col" id="roles-col" aria-label="Roles"></aside>
+            <section class="card">
+              <div class="card-head"><h2 id="members-title">Members</h2>
+                <div class="legend"><span><i class="sw" style="background:var(--doing)"></i>In progress</span><span><i class="sw" style="background:var(--blocked)"></i>Blocked</span><span><i class="sw" style="background:var(--todo)"></i>To do</span></div>
+              </div>
+              <div class="people" id="people"></div>
+            </section>
+          </div>
         </div>
       </section>
     </main>
@@ -988,7 +1108,8 @@ button.pchip:hover span{text-decoration:underline}
     tasks:[], milestones:[], classes:[], decisions:[], meetings:[], notes:[], members:[], finance:[], budget:null,
     pay:null, rcfg:null, summary:null, meName:"", loaded:false, db:null,
     view:"dashboard", f:{q:"", stream:"", owner:"", quick:""}, cf:{brand:"", tutor:""}, pastOpen:false, fin:{month:"", brand:""},
-    calc:{src:"manual", students:"", hours:"", price:""}, ladderDraft:null };
+    calc:{src:"manual", students:"", hours:"", price:""}, ladderDraft:null,
+    me:null, meKnown:false, rolesDoc:null, teamSel:"", teamConfirm:"" };
 
   // ---------- helpers ----------
   const $ = (id) => document.getElementById(id);
@@ -1128,7 +1249,23 @@ button.pchip:hover span{text-decoration:underline}
   function ownerList(){ const s = new Set(people()); state.tasks.forEach(t=>ownersOf(t).forEach(o=>s.add(o))); return [...s].sort((a,b)=>a.localeCompare(b)); }
   function ownerColor(name){ let x=0; for (const c of name) x = (x*31 + c.charCodeAt(0)) >>> 0; return "var("+SV[x%SV.length]+")"; }
   function initials(name){ const p = name.split(/\s+/).filter(Boolean); return ((p[0]||"?")[0] + (p[1]?p[1][0]:"")).toUpperCase(); }
-  const avatar = (name, sm) => h("span",{class:"avatar"+(sm?" sm":""),style:"--c:"+ownerColor(name),title:name}, initials(name));
+  /** The team member with this nickname (any case), or null. */
+  function memberOf(name){ const k = String(name||"").toLowerCase(); return k ? state.members.find(m=>m.nickname.toLowerCase()===k) || null : null; }
+  /** "Nickname (LINE name)" when the member has a LINE name, else the name as given. */
+  function dispName(name){ const m = memberOf(name); return m && m.lineName ? m.nickname+" ("+m.lineName+")" : String(name||""); }
+  /** Puts a LINE picture (https only, set through .src) in an avatar; if it fails to load, the initials come back. */
+  function setPic(el, url, fallback){
+    const img = h("img",{alt:"",referrerpolicy:"no-referrer",loading:"lazy",decoding:"async"});
+    img.addEventListener("error", ()=>{ img.remove(); el.classList.remove("has-pic"); el.textContent = fallback; }, {once:true});
+    el.textContent = ""; el.classList.add("has-pic"); el.append(img);
+    img.src = url;
+  }
+  function avatar(name, sm, lg){
+    const el = h("span",{class:"avatar"+(sm?" sm":"")+(lg?" lg":""),style:"--c:"+ownerColor(name),title:dispName(name)}, initials(name));
+    const m = memberOf(name);
+    if (m && m.picture) setPic(el, m.picture, initials(name));
+    return el;
+  }
   const courses = () => [...new Set(state.classes.map(c=>c.course).filter(c=>c && c!=="(no course)"))].sort((a,b)=>a.localeCompare(b));
   let toastTimer;
   function toast(msg){ let el = $("toast"); if (!el){ el = h("div",{id:"toast",class:"toast",role:"status"}); document.body.append(el); } el.textContent = msg; el.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(()=>el.classList.add("hidden"), 3200); }
@@ -1145,6 +1282,138 @@ button.pchip:hover span{text-decoration:underline}
     return (!state.f.stream || t.stream===state.f.stream) && (!state.f.owner || hasOwner(t, state.f.owner)) &&
       (!q || (t.title+" "+t.blocker+" "+t.owner+" "+t.stream).toLowerCase().includes(q));
   }
+
+  // ---------- access: roles and what each one can open ----------
+  // The server sends only what the signed-in role may see and refuses writes it may not make;
+  // this side hides what can't be used, so nobody meets a button that only answers "no".
+  const LEVELS = ["none","view","edit"];
+  const PAGE_LABEL = { dashboard:"Dashboard", brands:"Brands", tasks:"Tasks", classes:"Classes", finance:"Finance", timeline:"Timeline",
+    decisions:"Decisions", meetings:"Meetings", notes:"Notes", feedback:"Feedback", team:"Team" };
+  const PAGE_HINT = { dashboard:"Home page; shows only what the role can open", brands:"Progress per brand", tasks:"Kanban, ✓ and task details",
+    classes:"Class schedule", finance:"Income, expenses, budget, pay ladder and pay calculator", timeline:"Calendar and milestones",
+    decisions:"What the partners decide", meetings:"Meeting notes", notes:"Private notes the AI reads", feedback:"Google Form answers",
+    team:"Member list (only Partners change roles)" };
+  const allPages = (lv) => { const o = {}; VIEWS.forEach(p=>{ o[p] = lv; }); return o; };
+  const BUILTIN_ROLES = {
+    partner: { id:"partner", name:"Partner", color:"#0B5C03", locked:true, manage:true, pages: allPages("edit") },
+    tutor: { id:"tutor", name:"Tutor", color:"#3E7CB1", manage:false, pages: { dashboard:"view", brands:"view", tasks:"edit", classes:"edit", timeline:"edit",
+      meetings:"view", team:"view", finance:"none", decisions:"none", notes:"none", feedback:"none" } },
+  };
+  const ROLE_COLORS = ["#0B5C03","#2F8F3A","#3E7CB1","#2F6A9E","#6B52B8","#A1466F","#C8462F","#B7791F","#D4A017","#5F6B5B"];
+  const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(str(c)) ? str(c) : "");
+  const cleanPages = (p) => { const o = {}; VIEWS.forEach(k=>{ o[k] = p && LEVELS.includes(p[k]) ? p[k] : "none"; }); return o; };
+  const copyRole = (r) => ({ id:r.id, name:r.name, color:r.color, locked:!!r.locked, manage:!!r.manage, pages:Object.assign({}, r.pages) });
+  /** Partner (fixed), Tutor (from the doc when it has one) and the custom roles, in the saved order. */
+  function roleList(){
+    const doc = state.rolesDoc && Array.isArray(state.rolesDoc.roles) ? state.rolesDoc.roles : [];
+    const out = [copyRole(BUILTIN_ROLES.partner)], seen = new Set(["partner"]);
+    const tutorDoc = doc.find(r=>r && r.id==="tutor");
+    out.push(tutorDoc ? { id:"tutor", name:str(tutorDoc.name).slice(0,30)||"Tutor", color:okColor(tutorDoc.color)||BUILTIN_ROLES.tutor.color, locked:false, manage:false, pages:cleanPages(tutorDoc.pages) } : copyRole(BUILTIN_ROLES.tutor));
+    seen.add("tutor");
+    doc.forEach(r => {
+      const id = r ? str(r.id) : "";
+      if (!/^[a-z0-9-]{1,30}$/.test(id) || seen.has(id)) return;
+      seen.add(id);
+      out.push({ id, name:str(r.name).slice(0,30)||id, color:okColor(r.color)||"#5F6B5B", locked:false, manage:false, pages:cleanPages(r.pages) });
+    });
+    return out;
+  }
+  const roleById = (id) => roleList().find(r=>r.id===id) || null;
+  /** A member's role: the one the server named; one that no longer exists is Tutor. Old documents without a role id: admins are partners. */
+  function roleOf(m){
+    if (m && m.roleId) return roleById(m.roleId) || roleById("tutor");
+    return roleById(m && m.admin ? "partner" : "tutor");
+  }
+  /** The signed-in person's access level on a page: "none" | "view" | "edit". */
+  function level(page){
+    const me = state.me, P = me && me.pages;
+    if (P && typeof P === "object") return LEVELS.includes(P[page]) ? P[page] : "none";
+    if (!state.meKnown) return "none"; // not known yet (a moment at start): show nothing, offer no buttons
+    // couldn't ask the server who I am: show the pages that have data, read-only (the server still decides)
+    const has = { dashboard:true, brands:true, tasks:true, classes:true, timeline:true,
+      finance: state.finance.length > 0 || !!state.budget || !!state.pay, decisions: state.decisions.length > 0, meetings: state.meetings.length > 0,
+      notes: state.notes.length > 0, feedback: !!(state.rcfg || state.summary), team: state.members.length > 0 };
+    return has[page] ? "view" : "none";
+  }
+  const canView = (page) => level(page) !== "none";
+  const canEdit = (page) => level(page) === "edit";
+  const canManage = () => !!(state.me && state.me.manage);
+  /** Where a hidden page sends you: the Dashboard, or the first page the role can open. */
+  const homeView = () => canView("dashboard") ? "dashboard" : (VIEWS.find(canView) || "dashboard");
+  /** Asks the server who is signed in and what their role may open (GET /api/board/me). */
+  /** The server's member answer -> state.me (null when it isn't one). */
+  function meFrom(m){
+    if (!m || typeof m !== "object" || !str(m.nickname || m.name)) return null;
+    return { nickname:str(m.nickname || m.name), admin:m.admin===true, manage:m.manage===true, roleId:str(m.roleId), roleName:str(m.roleName),
+      pages: m.pages && typeof m.pages === "object" && Object.keys(m.pages).length ? cleanPages(m.pages) : null, lineName:str(m.lineName).slice(0,60), picture:safeUrl(m.picture) };
+  }
+  /** Sets who is signed in; the first time, opens the page in the address now that the role is known. */
+  function setMe(me){
+    const first = !state.meKnown;
+    state.me = me; state.meKnown = true;
+    if (me){ state.meName = me.nickname; showMe(); }
+    permSig = "";
+    if (first) route();
+  }
+  async function loadMe(){
+    let me = null, asked = false;
+    try {
+      const ctl = typeof AbortController === "function" ? new AbortController() : null;
+      const tm = setTimeout(()=>{ if (ctl) ctl.abort(); }, 8000);
+      const r = await fetch("/api/board/me", { credentials:"same-origin", headers:{ Accept:"application/json" }, signal: ctl ? ctl.signal : undefined });
+      clearTimeout(tm);
+      const b = r.ok ? await r.json() : null;
+      asked = r.ok;
+      me = meFrom(b && b.member);
+    } catch(_){ me = null; }
+    if (!me && !asked && state.me) return; // a failed refresh keeps what sign-in said
+    setMe(me);
+  }
+  /** Top bar: "Nickname (LINE name)" and the LINE picture. */
+  function showMe(){
+    const n = state.meName; if (!n) return;
+    const mine = state.me && state.me.nickname === n ? state.me : null, m = memberOf(n) || {};
+    const ln = (mine && mine.lineName) || m.lineName || "";
+    $("me-name").textContent = ln ? n+" ("+ln+")" : n;
+    const av = $("me-av"); av.style.setProperty("--c", ownerColor(n)); av.title = ln ? n+" ("+ln+")" : n;
+    const pic = (mine && mine.picture) || m.picture || "";
+    if (pic){ if (av.dataset.pic !== pic){ av.dataset.pic = pic; setPic(av, pic, initials(n)); } }
+    else if (!av.querySelector("img")) av.textContent = initials(n);
+  }
+  const DASH_CARDS = [["kpis","tasks"],["analytics","tasks"],["reminders","timeline"],["project-list","tasks"],["classes-week","classes"],["dec-card","decisions"],
+    ["team-card","team"],["progress-card","tasks"],["risks","tasks"],["next-ms","timeline"]];
+  const SUB_TEXT = {
+    tasks: ["Tick ✓ to mark a task done. Drag a card to change its status, or click it to edit. The people responsible hear about changes in LINE.", "Everyone's tasks. Click a card to see the details."],
+    timeline: ["Tasks from start to due date, classes and milestones. Drag across days to add a task, drag a task or milestone to move it, click anything to edit it.", "Tasks from start to due date, classes and milestones. Click anything to see the details."],
+  };
+  let permSig = "";
+  /** Shows only what this role can use: nav items, add buttons, dashboard cards, "View only" marks. */
+  function applyPerms(){
+    const sig = VIEWS.map(level).join(",")+"|"+canManage();
+    if (sig === permSig) return;
+    permSig = sig;
+    document.querySelectorAll("#nav a[data-view]").forEach(a => a.classList.toggle("hidden", !canView(a.dataset.view)));
+    const tog = (sel, on) => document.querySelectorAll(sel).forEach(el=>el.classList.toggle("hidden", !on));
+    tog(".act-task", canEdit("tasks")); tog(".act-class", canEdit("classes")); tog(".act-ms", canEdit("timeline"));
+    tog(".act-dec", canEdit("decisions")); tog(".act-meet", canEdit("meetings")); tog(".act-note", canEdit("notes"));
+    tog("#sel-toggle", canEdit("tasks")); tog("#fin-budget-btn, #fin-add-inc, #fin-add-exp", canEdit("finance"));
+    tog("#roles-btn, #add-member-btn", canManage());
+    DASH_CARDS.forEach(([id, page]) => $(id).classList.toggle("hidden", !canView(page)));
+    $("tasks-sub").textContent = SUB_TEXT.tasks[canEdit("tasks") ? 0 : 1];
+    $("timeline-sub").textContent = SUB_TEXT.timeline[canEdit("timeline") && canEdit("tasks") ? 0 : 1];
+    $("classes-sub").textContent = canView("finance") ? "Teaching sessions for Uni and LITE, plus the tutor pay calculator." : "Teaching sessions for Uni and LITE.";
+    document.querySelectorAll(".cal-hint").forEach(el=>el.classList.toggle("hidden", !(canEdit("timeline") && canEdit("tasks"))));
+    VIEWS.filter(v => v !== "dashboard" && v !== "brands").forEach(v => {
+      const head = document.querySelector("#v-"+v+" .page-head > div"); if (!head) return;
+      let b = head.querySelector(".ro-badge");
+      if (!b){ b = h("span",{class:"ro-badge",title:"Your role can see this page but not change it"},"View only"); head.append(b); }
+      b.classList.toggle("hidden", level(v) !== "view");
+    });
+    if (state.meKnown && curView && !canView(curView)){ try { history.replaceState(null, "", "#"+homeView()); } catch(_){} route(); }
+    else requestAnimationFrame(()=>slidePill(document.querySelector("#nav a.on"), true));
+  }
+  /** Dialog options for a page this role can only view: no Save, no Delete, fields read-only. */
+  const roOpts = (page, opts) => canEdit(page) ? (opts || {}) : Object.assign({}, opts || {}, { readOnly:true, onDelete:null, extra:null });
 
   // ---------- theme toggle with circular reveal ----------
   function currentUi(){ return document.documentElement.getAttribute("data-ui") || "light"; }
@@ -1234,7 +1503,7 @@ button.pchip:hover span{text-decoration:underline}
       const fin = el.getAttribute("stroke-dasharray"); const C = fin.split(" ")[1];
       anim(el, [{strokeDasharray:"0 "+C},{strokeDasharray:fin}], {duration:800, delay:400+k*220, easing:EASE, fill:"backwards"});
     });
-    root.querySelectorAll(".proj .bar, .person .bar .bar").forEach((el, k) => {
+    root.querySelectorAll(".proj .bar, .person .bar .bar, .mrow .load .bar .bar").forEach((el, k) => {
       anim(el, [{clipPath:"inset(0 100% 0 0 round 999px)"},{clipPath:"inset(0 0 0 0 round 999px)"}], {duration:800, delay:300+k*70, easing:EASE, fill:"backwards"});
     });
     root.querySelectorAll(".qbar .fill, .li .pbar i").forEach((el, k) => {
@@ -1245,7 +1514,7 @@ button.pchip:hover span{text-decoration:underline}
     });
     root.querySelectorAll(".cal-ev").forEach((el, k) => anim(el, [{opacity:0, transform:"translateX(-8px)"},{opacity:1, transform:"none"}], {duration:420, delay:Math.min(250+k*30, 900), easing:EASE, fill:"backwards"}));
     root.querySelectorAll(".tl-item").forEach((el, k) => anim(el, [{opacity:0, clipPath:"inset(0 100% 0 0)"},{opacity:1, clipPath:"inset(0 0 0 0)"}], {duration:700, delay:Math.min(250+k*60, 1000), easing:EASE, fill:"backwards"}));
-    root.querySelectorAll(".list > li, .tcard, .person, .cls, .day-h, .ms-mark").forEach((el, k) => {
+    root.querySelectorAll(".list > li, .tcard, .person, .mrow, .rrow, .cls, .day-h, .ms-mark").forEach((el, k) => {
       anim(el, [{opacity:0, transform:"translateY(8px)"},{opacity:1, transform:"none"}], {duration:460, delay:Math.min(260+k*40, 1100), easing:EASE, fill:"backwards"});
     });
   }
@@ -1286,7 +1555,8 @@ button.pchip:hover span{text-decoration:underline}
   let curView = null, routing = 0;
   async function route(){
     const v = (location.hash||"").replace("#","");
-    const next = VIEWS.includes(v) ? v : "dashboard";
+    const next = VIEWS.includes(v) && canView(v) ? v : homeView(); // a page this role can't open lands on the Dashboard
+    if (v && v !== next && state.meKnown){ try { history.replaceState(null, "", "#"+next); } catch(_){} }
     const link = document.querySelector('#nav a[data-view="'+next+'"]');
     document.querySelectorAll("#nav a").forEach(a => { a.classList.toggle("on", a === link); if (a === link) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
     slidePill(link, curView === null);
@@ -1345,12 +1615,12 @@ button.pchip:hover span{text-decoration:underline}
   function renderReminder(today){
     const box = $("reminder"); box.replaceChildren();
     const next = state.milestones.filter(m=>!m.done && m.date).sort((a,b)=>a.date.localeCompare(b.date))[0];
-    if (!next){ box.append(h("p",{class:"empty"},"No upcoming milestones."), h("button",{class:"btn sm",type:"button",onclick:()=>openMsDialog(null)},"Add milestone")); return; }
+    if (!next){ box.append(...[h("p",{class:"empty"},"No upcoming milestones."), canEdit("timeline") ? h("button",{class:"btn sm",type:"button",onclick:()=>openMsDialog(null)},"Add milestone") : null].filter(Boolean)); return; }
     const n = daysBetween(today, next.date);
     box.append(
       h("div",{class:"big wrap-any"}, next.title),
       h("div",{class:"when"}, fmtDate(next.date)+" · "+(n<0 ? "missed by "+Math.abs(n)+" days" : relDays(n))+" · "+next.stream),
-      h("div",{style:"margin-top:10px"}, h("button",{class:"btn primary",type:"button",onclick:()=>write(()=>state.db.doc('milestones/'+next.id).update({done:true, updated:stamp()}),"Milestone marked reached")}, icon("#i-flag"), "Mark as reached")));
+      canEdit("timeline") ? h("div",{style:"margin-top:10px"}, h("button",{class:"btn primary",type:"button",onclick:()=>write(()=>state.db.doc('milestones/'+next.id).update({done:true, updated:stamp()}),"Milestone marked reached")}, icon("#i-flag"), "Mark as reached")) : null);
   }
   function renderDeadlines(today){
     const list = $("deadlines"); list.replaceChildren();
@@ -1401,7 +1671,7 @@ button.pchip:hover span{text-decoration:underline}
       const cur = open.find(t=>t.status==="blocked") || open.find(t=>t.status==="doing") || open.sort((a,b)=>(a.due||"9").localeCompare(b.due||"9"))[0];
       list.append(h("li",{class:"member"},
         avatar(o),
-        h("div",{style:"min-width:0"}, h("div",{class:"t"}, o), h("div",{class:"d wrap-any"}, cur ? ["Working on ", h("b",{style:"color:var(--ink);font-weight:600"}, cur.title)] : "No open tasks")),
+        h("div",{style:"min-width:0"}, h("div",{class:"t wrap-any"}, dispName(o)), h("div",{class:"d wrap-any"}, cur ? ["Working on ", h("b",{style:"color:var(--ink);font-weight:600"}, cur.title)] : "No open tasks")),
         cur ? h("span",{class:"tag "+cur.status}, STATUS[cur.status]) : h("span",{class:"tag done"},"Clear")));
     });
   }
@@ -1491,7 +1761,7 @@ button.pchip:hover span{text-decoration:underline}
         h("div",{class:"row"}, h("span",{class:"num"}, ts.length ? c.done+"/"+ts.length+" done" : "No tasks yet · 0%"), h("span",null, c.blocked ? h("span",{class:"tag blocked"}, c.blocked+" blocked") : null, " ", late ? h("span",{class:"tag overdue"}, late+" late") : null)),
         s!=="Both" && BRANDS.includes(s) ? h("div",{class:"row"}, h("span",null, cls.length ? cls.length+" upcoming "+(cls.length===1?"class":"classes")+" · "+cls.filter(x=>x.date<=wk).length+" this week" : "No upcoming classes")) : null,
         h("div",{class:"row"}, h("span",{class:"wrap-any"}, next ? "Next: "+next.title+" · "+fmtDate(next.date) : "No upcoming milestone"), h("div",{class:"stack"}, owners.slice(0,4).map(o=>avatar(o,true)))),
-        h("a",{class:"btn sm",href:"#tasks",style:"justify-self:start",onclick:()=>{ state.f.stream = s; state.f.quick = ""; clearSel(); }}, "View tasks")));
+        canView("tasks") ? h("a",{class:"btn sm",href:"#tasks",style:"justify-self:start",onclick:()=>{ state.f.stream = s; state.f.quick = ""; clearSel(); }}, "View tasks") : null));
     });
   }
 
@@ -1511,6 +1781,9 @@ button.pchip:hover span{text-decoration:underline}
       : state.f.quick === "soon" ? rows0.filter(t=>t.status!=="done" && t.due && t.due>=today && daysBetween(today,t.due)<=7) : rows0;
     $("task-count").textContent = rows.length+" of "+state.tasks.length+" tasks";
     const board = $("board"); board.replaceChildren();
+    const ro = !canEdit("tasks"); // view only: no ✓, delete, drag or select
+    if (ro){ state.selMode = false; state.confirmDel = null; }
+    board.classList.toggle("ro", ro);
     board.classList.toggle("selmode", !!state.selMode);
     $("sel-toggle").classList.toggle("on", !!state.selMode); $("sel-toggle").textContent = state.selMode ? "Done selecting" : "Select tasks";
     $("bulk").classList.toggle("hidden", !state.selMode);
@@ -1522,15 +1795,15 @@ button.pchip:hover span{text-decoration:underline}
       const shown = more ? items.slice(0,15) : items;
       const col = h("div",{class:"col","data-status":st,"aria-label":STATUS[st]+" column"},
         h("div",{class:"col-head"}, h("i",{class:"sw",style:"background:var(--"+st+")"}), h("b",null,STATUS[st]), h("span",{class:"count num"}, items.length)));
-      if (!items.length) col.append(h("p",{class:"empty",style:"padding:4px"}, "Drop tasks here"));
+      if (!items.length) col.append(h("p",{class:"empty",style:"padding:4px"}, ro ? "Nothing here" : "Drop tasks here"));
       shown.forEach(t => {
         visible.push(t.id);
         const late = isOverdue(t,today);
         const selMode = state.selMode;
         const isSel = state.sel.has(t.id);
         const card = h("div",{class:"tcard"+(t.status==="done"?" done-card":"")+(isSel?" selected":""),"data-id":t.id,role:"button",tabindex:"0",
-          draggable:!selMode ? "true":"false","aria-label":t.title+", "+STATUS[t.status]+(selMode?(isSel?", selected":", not selected"):""), "aria-pressed": selMode ? String(isSel) : null},
-          selMode ? null : h("div",{class:"qa"},
+          draggable:!selMode && !ro ? "true":"false","aria-label":t.title+", "+STATUS[t.status]+(selMode?(isSel?", selected":", not selected"):""), "aria-pressed": selMode ? String(isSel) : null},
+          selMode || ro ? null : h("div",{class:"qa"},
             h("button",{type:"button",class:"qbtn check"+(t.status==="done"?" on":""),title:t.status==="done"?"Reopen task":"Mark as done","aria-label":(t.status==="done"?"Reopen ":"Mark done: ")+t.title,
               onclick:(e)=>{ e.stopPropagation(); toggleDone(t); }}, "✓"),
             h("button",{type:"button",class:"qbtn del",title:"Delete task","aria-label":"Delete "+t.title,
@@ -1548,7 +1821,7 @@ button.pchip:hover span{text-decoration:underline}
         const activate = () => { if (selMode){ isSel ? state.sel.delete(t.id) : state.sel.add(t.id); render(); } else openTaskDialog(t); };
         card.addEventListener("click", activate);
         card.addEventListener("keydown", (e)=>{ if ((e.key==="Enter"||e.key===" ") && e.target===card){ e.preventDefault(); activate(); } });
-        if (!selMode){
+        if (!selMode && !ro){
           card.addEventListener("dragstart", (e)=>{ dragId = t.id; card.classList.add("dragging"); try { e.dataTransfer.setData("text/plain", t.id); e.dataTransfer.effectAllowed = "move"; } catch(_){} });
           card.addEventListener("dragend", ()=>{ dragId = null; card.classList.remove("dragging"); document.querySelectorAll(".col.over").forEach(c=>c.classList.remove("over")); });
         }
@@ -1560,7 +1833,7 @@ button.pchip:hover span{text-decoration:underline}
       col.addEventListener("drop", async (e)=>{
         e.preventDefault(); col.classList.remove("over");
         const id = dragId; dragId = null; const t = state.tasks.find(x=>x.id===id);
-        if (!t || t.status===st || !writable()) { if (t && t.status!==st) toast("The board isn't connected yet."); return; }
+        if (!t || t.status===st || ro || !writable()) { if (t && t.status!==st && !ro) toast("The board isn't connected yet."); return; }
         const prev = t.status; t.status = st; state.flashId = id; render(); // optimistic; client.js puts the document back if the save fails
         const ok = await write(()=>state.db.doc('tasks/'+id).update({status:st, updated:stamp()}), "Moved to "+STATUS[st]);
         if (!ok) undoIfStale(t, prev);
@@ -1622,6 +1895,7 @@ button.pchip:hover span{text-decoration:underline}
     tile("Due in 7 days", soon, state.f.quick==="soon" ? "Showing only these · click to clear" : (soon ? "Click to show only these" : "Nothing due soon"), "", null, "soon");
   }
   async function toggleDone(t){
+    if (!canEdit("tasks")) return;
     if (!writable()){ toast("The board isn't connected yet."); return; }
     const next = t.status === "done" ? "todo" : "done";
     const prev = t.status; t.status = next; state.flashId = t.id; render(); // optimistic; client.js puts the document back if the save fails
@@ -1683,7 +1957,7 @@ button.pchip:hover span{text-decoration:underline}
     let day = "";
     up.forEach(c => {
       if (c.date !== day){ day = c.date; box.append(h("div",{class:"day-h"}, dayLabel(day))); }
-      box.append(h("div",{class:"cls-row"}, clsItem(c), c.status==="planned" && c.date===today ? h("button",{class:"btn sm",type:"button",onclick:()=>setClassStatus(c,"done")},"✓ Done") : null));
+      box.append(h("div",{class:"cls-row"}, clsItem(c), c.status==="planned" && c.date===today && canEdit("classes") ? h("button",{class:"btn sm",type:"button",onclick:()=>setClassStatus(c,"done")},"✓ Done") : null));
     });
     const pb = $("cls-past"); pb.replaceChildren();
     if (past.length){
@@ -1691,11 +1965,14 @@ button.pchip:hover span{text-decoration:underline}
       d.open = state.pastOpen; d.addEventListener("toggle", ()=>{ state.pastOpen = d.open; });
       const l = h("div",{class:"cls-list"});
       past.slice(0,60).forEach(c => l.append(h("div",{class:"cls-row"}, clsItem(c, true),
-        c.status==="planned" ? [h("button",{class:"qbtn check",type:"button",title:"Mark done","aria-label":"Mark done",onclick:()=>setClassStatus(c,"done")},"✓"),
+        c.status==="planned" && canEdit("classes") ? [h("button",{class:"qbtn check",type:"button",title:"Mark done","aria-label":"Mark done",onclick:()=>setClassStatus(c,"done")},"✓"),
           h("button",{class:"qbtn",type:"button",title:"Mark cancelled","aria-label":"Mark cancelled",style:"opacity:1",onclick:()=>setClassStatus(c,"cancelled")},"✕")] : null)));
       d.append(l); pb.append(d);
     }
-    renderPayCalc(); renderLadder();
+    // tutor pay is money: only roles that can open Finance see the calculator and the ladder (the server sends settings/pay only to them)
+    const pay = canView("finance");
+    $("pay-grid").classList.toggle("hidden", !pay);
+    if (pay){ renderPayCalc(); renderLadder(); }
   }
 
   // ---------- Tutor pay ----------
@@ -1760,20 +2037,21 @@ button.pchip:hover span{text-decoration:underline}
   function renderLadder(){
     if (!state.ladderDraft){ state.ladderFresh = true; state.ladderDraft = bands().map(b=>({from:String(b.from), to: b.to==null ? "" : String(b.to), tutor:String(b.tutor)})); }
     const D = state.ladderDraft, card = $("pay-ladder"); card.replaceChildren();
-    card.append(h("div",{class:"card-head"}, h("h2",null,"Pay ladder"), h("span",{class:"meta"},"Shared setting")));
+    const ro = !canEdit("finance");
+    card.append(h("div",{class:"card-head"}, h("h2",null,"Pay ladder"), h("span",{class:"meta"}, ro ? "View only" : "Shared setting")));
     card.append(h("div",{class:"note"}, h("span",null,"Tutor % of fees for the students inside each band, like tax brackets. Leave “To” empty for “and up”.")));
     const rows = h("div",{style:"display:grid;gap:8px"});
     const draw = () => {
       rows.replaceChildren();
       if (!D.length) rows.append(h("p",{class:"empty"},"No bands yet. Add the bands your partners agreed."));
       D.forEach((b,i) => {
-        const f = (key, label, ph) => { const inp = h("input",{type:"number",min:"0",step:key==="tutor"?"0.5":"1",placeholder:ph,inputmode:"decimal","data-keep":"lad-"+i+"-"+key}); inp.value = b[key]; inp.addEventListener("input", ()=>{ b[key] = inp.value; }); return field(label, inp); };
+        const f = (key, label, ph) => { const inp = h("input",{type:"number",min:"0",step:key==="tutor"?"0.5":"1",placeholder:ph,inputmode:"decimal","data-keep":"lad-"+i+"-"+key,disabled:ro}); inp.value = b[key]; inp.addEventListener("input", ()=>{ b[key] = inp.value; }); return field(label, inp); };
         rows.append(h("div",{class:"ladder-row"}, f("from","From",""), f("to","To","and up"), f("tutor","Tutor %",""),
-          h("button",{class:"btn danger",type:"button",style:"height:40px;padding:0 12px",title:"Remove band","aria-label":"Remove band",onclick:()=>{ D.splice(i,1); draw(); }},"✕")));
+          ro ? h("span") : h("button",{class:"btn danger",type:"button",style:"height:40px;padding:0 12px",title:"Remove band","aria-label":"Remove band",onclick:()=>{ D.splice(i,1); draw(); }},"✕")));
       });
     };
     draw(); card.append(rows);
-    card.append(h("div",{class:"btns"},
+    if (!ro) card.append(h("div",{class:"btns"},
       h("button",{class:"btn",type:"button",onclick:()=>{ const last = D[D.length-1]; D.push({from: last ? (last.to!=="" ? String(num(last.to)+1) : "") : "1", to:"", tutor:""}); draw(); }}, icon("#i-plus"), "Band"),
       h("span",{class:"sp"}),
       h("button",{class:"btn",type:"button",onclick:()=>{ state.ladderDraft = null; renderLadder(); }},"Reset"),
@@ -1782,6 +2060,7 @@ button.pchip:hover span{text-decoration:underline}
   }
   async function saveLadder(){
     const out = [];
+    if (!canEdit("finance")) return;
     for (const b of state.ladderDraft){
       if (b.from === "" && b.to === "" && b.tutor === "") continue;
       const from = Math.round(num(b.from)), to = b.to === "" ? null : Math.round(num(b.to)), tutor = num(b.tutor);
@@ -1898,6 +2177,7 @@ button.pchip:hover span{text-decoration:underline}
       h("tfoot",null, h("tr",null, h("td",{colspan:"5"}, "Income "+fmtTHB(S.inc)+" · Expenses "+fmtTHB(S.exp)), h("td",{class:"amt num"}, "Net "+fmtTHB(S.net)), h("td",null)))));
   }
   function openFinDialog(e, type){
+    if (!e && !canEdit("finance")) return;
     const isNew = !e, ym = finMonth(), today = todayISO();
     e = e || {date: ym === today.slice(0,7) ? today : ym+"-01", type: type==="income" ? "income" : "expense", amount:"", brand: state.fin.brand || "Both", category:"", note:""};
     $("dl-fin-cats").replaceChildren(...[...new Set(FIN_CATS.concat(state.finance.map(x=>x.category)))].filter(Boolean).map(x=>h("option",{value:x})));
@@ -1909,7 +2189,7 @@ button.pchip:hover span{text-decoration:underline}
     const iNote = inputEl("text", e.note, {maxlength:"200",placeholder:"What was it for?"});
     const fields = h("div",{class:"fields"}, field("Type",iType), field("Date",iDate), field("Amount (THB)",iAmt), field("Brand",iBrand), field("Category",iCat,true), field("Note",iNote,true),
       h("p",{class:"full muted",style:"margin:0;font-size:12px"},"Only the team can see this. It is never sent to the AI or posted in LINE."));
-    modal(isNew ? (e.type==="income" ? "Add income" : "Add expense") : "Edit entry", fields, async () => {
+    modal(isNew ? (e.type==="income" ? "Add income" : "Add expense") : (canEdit("finance") ? "Edit entry" : "Entry"), fields, async () => {
       const amount = finAmount(iAmt.value);
       const body = { date:iDate.value, type:iType.value, amount, brand:iBrand.value, category:iCat.value.trim()||"Other", note:iNote.value.trim(), updated:stamp() };
       if (!FTYPE[body.type]){ iType.focus(); toast("Pick Income or Expense"); return false; }
@@ -1918,9 +2198,10 @@ button.pchip:hover span{text-decoration:underline}
       if (amount > FIN_MAX){ iAmt.focus(); toast("That amount is too large (max "+fmtTHB(FIN_MAX)+")"); return false; }
       if (isNew){ body.by = state.meName || ""; body.created = stamp(); return write(()=>state.db.collection('finance').add(body), body.type==="income" ? "Income added" : "Expense added"); }
       return write(()=>state.db.doc('finance/'+e.id).update(body), "Entry saved");
-    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('finance/'+e.id).delete(), "Entry deleted") });
+    }, roOpts("finance", { onDelete: isNew ? null : () => write(()=>state.db.doc('finance/'+e.id).delete(), "Entry deleted") }));
   }
   function openBudgetDialog(){
+    if (!canEdit("finance")) return;
     const cur = monthlyBudget();
     const i = inputEl("number", cur == null ? "" : cur, {min:"0",step:"any",inputmode:"decimal",placeholder:"Empty = no budget"});
     modal("Monthly budget", h("div",{class:"fields"}, field("Expense budget per month (THB)", i, true),
@@ -1966,6 +2247,7 @@ button.pchip:hover span{text-decoration:underline}
     // and a detached node gets no touchmove, so the page would pan and cancel the drag. endDrag redraws.
     if (calG && calG.touch && box.firstChild){ state.calStale = true; return; }
     box.replaceChildren();
+    box.classList.toggle("ro", !(canEdit("timeline") && canEdit("tasks")));
     if (!state.calMonth) state.calMonth = today.slice(0,7);
     const [y, mo] = state.calMonth.split("-").map(Number);
     $("cal-title").textContent = ["January","February","March","April","May","June","July","August","September","October","November","December"][mo-1]+" "+y;
@@ -2070,6 +2352,7 @@ button.pchip:hover span{text-decoration:underline}
   }
   let calEscPid = null; // the pointer whose drag Esc cancelled: its release must not open anything
   async function moveItem(it, n){
+    if (!canEdit("timeline") || (it.kind === "task" && !canEdit("tasks"))) return;
     if (!writable()){ toast("The board isn't connected yet."); return; }
     if (it.kind === "ms"){
       const m = it.m, prev = m.date, date = addDays(m.date, n);
@@ -2093,8 +2376,9 @@ button.pchip:hover span{text-decoration:underline}
     const day = dayAt(e.clientX, e.clientY); if (!day) return;
     const evEl = e.target.closest(".cal-ev");
     let g;
-    if (evEl){ const it = calItem(evEl); if (!it) return; g = {kind:"move", it}; } // a press on a class does nothing here: its click opens it
-    else g = {kind:"create"};
+    // view only: no drag-to-add and no moving (a click still opens the item read-only)
+    if (evEl){ const it = calItem(evEl); if (!it || !canEdit("timeline") || (it.kind === "task" && !canEdit("tasks"))) return; g = {kind:"move", it}; } // a press on a class does nothing here: its click opens it
+    else { if (!canEdit("timeline") || !canEdit("tasks")) return; g = {kind:"create"}; }
     Object.assign(g, {pid:e.pointerId, touch:e.pointerType !== "mouse", x0:e.clientX, y0:e.clientY, lx:e.clientX, ly:e.clientY, start:day, cur:day, active:false, timer:0, raf:0});
     calG = g;
     if (g.touch) g.timer = setTimeout(()=>{ if (calG === g){ g.active = true; paintDrag(); edgeScroll(); } }, LONG_PRESS);
@@ -2261,7 +2545,7 @@ button.pchip:hover span{text-decoration:underline}
           h("div",{class:"tt wrap-any"}, d.title),
           d.outcome ? h("div",{class:"out pre clamp"}, d.outcome) : null,
           h("div",{class:"meta"}, h("span",{class:late?"late":""}, st==="open" && d.due ? (late ? "Was due "+fmtDate(d.due) : "Decide by "+fmtDate(d.due)) : (stampDay(d.updated) ? fmtDate(stampDay(d.updated)) : "")), d.owner ? avatar(d.owner, true) : null),
-          st==="open" ? h("div",{class:"acts"}, h("button",{class:"btn sm primary",type:"button",onclick:(e)=>{ e.stopPropagation(); openAgreeDialog(d); }},"✓ Mark agreed")) : null));
+          st==="open" && canEdit("decisions") ? h("div",{class:"acts"}, h("button",{class:"btn sm primary",type:"button",onclick:(e)=>{ e.stopPropagation(); openAgreeDialog(d); }},"✓ Mark agreed")) : null));
       });
       board.append(c);
     });
@@ -2297,13 +2581,13 @@ button.pchip:hover span{text-decoration:underline}
   // ---------- FEEDBACK ----------
   function renderFeedback(){
     const g = $("fb-grid"); g.replaceChildren();
-    const cfg = state.rcfg || {}, sum = state.summary;
-    const url = h("input",{type:"url",placeholder:"Paste the response Sheet link","data-keep":"rs-url"}); url.value = str(cfg.sheetUrl);
-    const target = h("input",{type:"number",min:"1",step:"1",placeholder:"e.g. 50","data-keep":"rs-target"}); target.value = cfg.target ? String(cfg.target) : "";
+    const cfg = state.rcfg || {}, sum = state.summary, ro = !canEdit("feedback");
+    const url = h("input",{type:"url",placeholder:"Paste the response Sheet link","data-keep":"rs-url",disabled:ro}); url.value = str(cfg.sheetUrl);
+    const target = h("input",{type:"number",min:"1",step:"1",placeholder:"e.g. 50","data-keep":"rs-target",disabled:ro}); target.value = cfg.target ? String(cfg.target) : "";
     g.append(h("section",{class:"card span2"}, h("div",{class:"card-head"}, h("h2",null,"Form link")),
       h("div",{class:"note"}, h("span",null,"In the Form: Responses → Link to Sheets. Share that Sheet with the bot (view only), then paste its link here.")),
       field("Response Sheet", url), field("Target responses", target),
-      h("div",{class:"btns"}, h("button",{class:"btn primary",type:"button",onclick:()=>{
+      h("div",{class:"btns"}, ro ? null : h("button",{class:"btn primary",type:"button",onclick:()=>{
         const v = url.value.trim();
         if (v && !/docs\.google\.com\/spreadsheets\/d\/|^[A-Za-z0-9_-]{25,}$/.test(v)){ toast("That does not look like a Google Sheet link"); return; }
         const data = { sheetUrl: v };
@@ -2336,37 +2620,270 @@ button.pchip:hover span{text-decoration:underline}
     });
   }
 
-  // ---------- TEAM ----------
-  function renderWorkload(today){
+  // ---------- TEAM: roles on the left, members grouped by role (Partners manage both) ----------
+  /** Role id from a name: a-z, 0-9 and "-", at most 30. */
+  const slugName = (s) => String(s||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,30).replace(/-+$/,"");
+  function workload(name, open, today){
+    const ts = open.filter(t=>hasOwner(t,name)); const c = {doing:0,blocked:0,todo:0}; ts.forEach(t=>c[t.status]++);
+    return { ts, c, late: ts.filter(t=>isOverdue(t,today)).length };
+  }
+  function loadBar(w, max, heavy){
+    const outer = h("div",{class:"bar",style:"background:transparent;border:0;height:10px"});
+    const inner = h("div",{class:"bar"+(w.ts.length?"":" hidden"),style:"height:10px;width:"+(w.ts.length/max*100)+"%"});
+    [["doing","var(--doing)"],["blocked","var(--blocked)"],["todo","var(--todo)"]].forEach(([k,col]) => { if (w.c[k]) inner.append(h("i",{style:"width:"+(w.c[k]/w.ts.length*100)+"%;background:"+col,"data-tip":STATUS[k]+": "+w.c[k]})); });
+    outer.append(inner);
+    return h("div",{class:"load"}, outer, h("span",{class:"s num"}, heavy ? [h("span",{class:"flag"},"Heavy"), " "] : null,
+      h("b",{style:"color:var(--ink)"}, w.ts.length+" open"), w.late ? h("span",{style:"color:var(--warn);font-weight:700"}," · "+w.late+" late") : null));
+  }
+  function renderTeam(today){
+    const roles = roleList();
+    if (state.teamSel && !roles.some(r=>r.id===state.teamSel)) state.teamSel = "";
+    const byRole = new Map(roles.map(r=>[r.id, []]));
+    state.members.forEach(m => { const r = roleOf(m); (byRole.get(r.id) || byRole.get("tutor")).push(m); });
+    renderRolesCol(roles, byRole);
+    renderMembers(today, roles, byRole);
+  }
+  function renderRolesCol(roles, byRole){
+    const box = $("roles-col"); box.replaceChildren();
+    box.append(h("div",{class:"card-head"}, h("h2",null,"Roles"),
+      canManage() ? h("button",{class:"btn sm",type:"button",onclick:()=>openRolesEditor(state.teamSel)}, "Edit roles") : null));
+    const pick = (id) => { state.teamSel = state.teamSel === id ? "" : id; state.teamConfirm = ""; render(); };
+    const row = (id, color, name, count, locked) => h("button",{type:"button",class:"rrow","data-role":id||"all","aria-pressed":String(state.teamSel===id),
+        title: id ? "Show only "+name : "Show everyone", onclick:()=>pick(id)},
+      h("i",{class:"rdot"+(id?"":" all"),style:color ? "--rc:"+color : null}), h("span",{class:"rn"}, name),
+      locked ? h("span",{title:"Built in: can't be changed",style:"display:inline-flex"}, icon("#i-lock")) : null, h("span",{class:"rc num"}, String(count)));
+    const list = h("div",{class:"rlist",role:"group","aria-label":"Show members by role"}, row("", "", "Everyone", state.members.length, false));
+    roles.forEach(r => list.append(row(r.id, r.color, r.name, (byRole.get(r.id)||[]).length, r.locked)));
+    box.append(list);
+    // what the picked role can open (with no role picked: what I can open)
+    const r = state.teamSel ? roleById(state.teamSel) : (state.me && state.me.pages ? { mine:true, name:state.me.roleName, pages:state.me.pages } : null);
+    if (!r) return;
+    const d = h("details",{class:"acc-list"}, h("summary",null, h("h3",{style:"display:inline"}, r.mine ? "What you can open"+(r.name ? " ("+r.name+")" : "") : "What "+r.name+" can open")));
+    d.open = state.accOpen != null ? state.accOpen : window.innerWidth > 1180;
+    d.addEventListener("toggle", ()=>{ state.accOpen = d.open; });
+    VIEWS.forEach(p => { const lv = r.pages[p] || "none";
+      d.append(h("div",{class:"acc-row","data-page":p}, h("span",null,PAGE_LABEL[p]), h("span",{class:"lv "+lv}, lv==="edit" ? "Can edit" : lv==="view" ? "View only" : "No access"))); });
+    if (state.teamSel === "partner") d.append(h("p",{class:"re-note"},"Partners open and change everything, and only they change roles. This role is built in."));
+    box.append(d);
+  }
+  function renderMembers(today, roles, byRole){
     const box = $("people"); box.replaceChildren();
-    const open = state.tasks.filter(t=>t.status!=="done");
-    const names = [...new Set(people().concat(open.flatMap(ownersOf)))];
-    if (!names.length){ box.append(h("p",{class:"empty"},"No one linked to the bot yet.")); return; }
-    const role = (n) => { const m = state.members.find(x=>x.nickname===n); return m ? [m.role, m.admin ? "bot admin" : "", m.linked===false ? "not linked yet" : ""].filter(Boolean).join(" · ") : (n==="Unassigned" ? "no owner yet" : ""); };
-    const rows = names.map(o => { const ts = open.filter(t=>hasOwner(t,o)); const c = {doing:0,blocked:0,todo:0}; ts.forEach(t=>c[t.status]++); return {o,ts,c,late:ts.filter(t=>isOverdue(t,today)).length}; })
-      .sort((a,b)=>(a.o==="Unassigned")-(b.o==="Unassigned") || b.ts.length-a.ts.length || a.o.localeCompare(b.o));
-    const max = Math.max(1, ...rows.map(r=>r.ts.length)), avg = rows.reduce((s,r)=>s+r.ts.length,0)/rows.length;
-    rows.forEach(r => {
-      const heavy = rows.length>1 && r.ts.length>=4 && r.ts.length>avg*1.4;
-      const outer = h("div",{class:"bar",style:"background:transparent;border:0;height:12px"});
-      const inner = h("div",{class:"bar",style:"height:12px;width:"+Math.max(r.ts.length/max*100, r.ts.length?0:2)+"%"});
-      [["doing","var(--doing)"],["blocked","var(--blocked)"],["todo","var(--todo)"]].forEach(([k,col]) => { if (r.c[k]) inner.append(h("i",{style:"width:"+(r.c[k]/r.ts.length*100)+"%;background:"+col,"data-tip":STATUS[k]+": "+r.c[k]})); });
-      outer.append(inner);
-      const nextCls = state.classes.filter(c=>c.tutor===r.o && c.date>=today && c.status==="planned").sort(byStr(c=>c.date+c.time))[0];
-      box.append(h("div",{class:"person"},
-        avatar(r.o),
-        h("span",{class:"n",title:r.o,style:"display:block"}, h("span",null, r.o, heavy ? [" ", h("span",{class:"flag"},"Heavy")] : null), h("span",{class:"r"}, role(r.o) || (nextCls ? "" : ""), nextCls ? (role(r.o) ? " · " : "")+"next class "+fmtDate(nextCls.date) : "")),
-        outer,
-        h("span",{class:"s num"}, h("b",{style:"color:var(--ink)"}, r.ts.length+" open"), r.late ? h("span",{style:"color:var(--warn);font-weight:700"}," · "+r.late+" late") : "")));
+    const open = state.tasks.filter(t=>t.status!=="done"), mng = canManage();
+    const known = new Set(state.members.map(m=>m.nickname.toLowerCase()));
+    // task owners who aren't on the team list (and Unassigned) keep their workload line under Everyone
+    const others = state.teamSel ? [] : [...new Set(open.flatMap(ownersOf))].filter(n=>!known.has(n.toLowerCase()))
+      .sort((a,b)=>(a==="Unassigned")-(b==="Unassigned") || a.localeCompare(b));
+    const names = state.members.map(m=>m.nickname).concat(others);
+    const loads = new Map(names.map(n=>[n, workload(n, open, today)]));
+    const max = Math.max(1, ...[...loads.values()].map(w=>w.ts.length));
+    const avg = names.length ? [...loads.values()].reduce((s,w)=>s+w.ts.length,0)/names.length : 0;
+    const heavy = (w) => names.length>1 && w.ts.length>=4 && w.ts.length>avg*1.4;
+    const partners = (byRole.get("partner")||[]).length;
+    const sel = state.teamSel ? roleById(state.teamSel) : null;
+    $("members-title").textContent = sel ? sel.name+" · "+(byRole.get(sel.id)||[]).length : "Members · "+state.members.length;
+    roles.forEach(r => {
+      if (sel && r.id !== sel.id) return;
+      const ms = (byRole.get(r.id)||[]).slice().sort((a,b)=>a.nickname.localeCompare(b.nickname));
+      if (!ms.length && !sel) return;
+      const g = h("div",{class:"mgroup","data-role":r.id}, h("div",{class:"mg-head",style:"--rc:"+r.color}, h("i"), r.name+" — "+ms.length));
+      if (!ms.length) g.append(h("p",{class:"empty"}, "No one has this role yet."+(mng ? " Pick it in someone's role menu." : "")));
+      ms.forEach(m => g.append(memberRow(m, r, loads.get(m.nickname), max, heavy, mng, roles, partners, today)));
+      box.append(g);
     });
+    if (others.length){
+      const g = h("div",{class:"mgroup","data-role":"others"}, h("div",{class:"mg-head",style:"--rc:var(--todo)"}, h("i"), "Not on the team list — "+others.length));
+      others.forEach(o => { const w = loads.get(o);
+        g.append(h("div",{class:"mrow","data-name":o}, h("span",{class:"av"}, avatar(o, false, true)),
+          h("div",{class:"nm"}, h("b",null,o), h("span",{class:"sub"}, o==="Unassigned" ? "no owner yet" : "named on tasks only")), h("span"), loadBar(w, max, heavy(w)))); });
+      box.append(g);
+    }
+    if (!state.members.length && !others.length) box.append(h("p",{class:"empty"},"No one on the team list yet."));
+  }
+  function memberRow(m, r, w, max, heavy, mng, roles, partners, today){
+    const isMe = !!state.meName && m.nickname.toLowerCase() === state.meName.toLowerCase();
+    const nextCls = state.classes.filter(c=>c.tutor===m.nickname && c.date>=today && c.status==="planned").sort(byStr(c=>c.date+c.time))[0];
+    const sub = [m.role, m.linked ? "" : "not linked yet", nextCls ? "next class "+fmtDate(nextCls.date) : ""].filter(Boolean).join(" · ");
+    const linkTxt = m.linked ? "Linked to the Delta bot" : "Not linked to the bot yet";
+    const row = h("div",{class:"mrow"+(mng?" mng":""),"data-name":m.nickname},
+      h("span",{class:"av"}, avatar(m.nickname, false, true), h("i",{class:"pres"+(m.linked?" on":""),role:"img","aria-label":linkTxt,"data-tip":linkTxt})),
+      h("div",{class:"nm"}, h("b",{title:dispName(m.nickname)}, m.nickname, m.lineName ? h("span",{class:"ln"}," ("+m.lineName+")") : null, isMe ? h("span",{class:"you"},"You") : null),
+        h("span",{class:"sub"}, sub || "—")),
+      h("span",{class:"rpill",style:"--rc:"+r.color,title:"Role: "+r.name}, h("span",null,r.name)),
+      loadBar(w, max, heavy(w)),
+      mng ? memberCtrl(m, r, isMe, roles, partners) : null);
+    if (mng && state.teamConfirm === m.nickname) row.append(h("div",{class:"confirm"}, "Remove "+m.nickname+" from the team? They can't use the bot or the board after this.",
+      h("button",{type:"button",class:"btn danger",onclick:()=>removeMember(m)},"Remove"),
+      h("button",{type:"button",class:"btn",onclick:()=>{ state.teamConfirm = ""; render(); }},"Keep")));
+    return row;
+  }
+  function memberCtrl(m, r, isMe, roles, partners){
+    const sel = h("select",{"aria-label":"Role for "+m.nickname,style:"--rc:"+r.color,title:"Role: "+r.name}, roles.map(x=>h("option",{value:x.id}, x.name)));
+    sel.value = r.id;
+    const lastPartner = r.id === "partner" && partners <= 1;
+    sel.addEventListener("change", () => {
+      const nr = roleById(sel.value); if (!nr || nr.id === r.id) return;
+      if (lastPartner){ sel.value = r.id; toast("The team needs at least one Partner. Make someone else a Partner first."); return; }
+      if (isMe){ sel.value = r.id; confirmOwnRole(m, nr); return; }
+      setAccess(m, nr);
+    });
+    return h("div",{class:"ctrl"}, sel, isMe || lastPartner ? null :
+      h("button",{class:"btn sm danger",type:"button","aria-label":"Remove "+m.nickname,onclick:()=>{ state.teamConfirm = m.nickname; render(); }},"Remove"));
+  }
+  const setAccess = (m, role) => teamOp({op:"setAccess", nickname:m.nickname, roleId:role.id}, m.nickname+" is now "+role.name,
+    () => { m.roleId = role.id; m.manage = !!role.manage; });
+  function confirmOwnRole(m, role){
+    modal("Change your own role?", h("div",{class:"fields"}, h("p",{class:"full",style:"margin:0"},
+      "You'll become "+role.name+". You won't be able to change roles any more, and pages "+role.name+" can't open will disappear. Another Partner can change it back.")),
+      () => setAccess(m, role), { saveLabel:"Change my role" });
+  }
+  const removeMember = (m) => teamOp({op:"removeMember", nickname:m.nickname}, m.nickname+" removed",
+    () => { state.members = state.members.filter(x=>x !== m); state.teamConfirm = ""; });
+  let teamBusy = false;
+  /** POST /api/board/team (Partners only). On success: apply it here, then fetch the data and my own access again. */
+  async function teamOp(body, okMsg, local){
+    if (!canManage()){ toast("Only Partners can change the team."); return false; }
+    if (teamBusy){ toast("Saving the last change, try again in a moment."); render(); return false; } // render puts the menu back
+    teamBusy = true;
+    try {
+      let r = null, j = null;
+      try { r = await fetch("/api/board/team", { method:"POST", credentials:"same-origin", headers:{ "Content-Type":"application/json", Accept:"application/json" }, body:JSON.stringify(body) }); }
+      catch(_){ toast("Couldn't reach the board. Check your connection and try again."); render(); return false; }
+      try { j = await r.json(); } catch(_){ j = null; }
+      if (!r.ok || !j || j.ok !== true){ toast((j && typeof j.error === "string" && j.error) || "Couldn't save the change. Try again."); render(); return false; }
+      if (local){ try { local(); } catch(_){} }
+      if (okMsg) toast(okMsg);
+      await reloadData();
+      return true;
+    } finally { teamBusy = false; }
+  }
+  /** After a team change: ask client.js for the documents now (it also checks every few seconds) and re-read my own access. */
+  async function reloadData(){
+    const db = state.db;
+    try {
+      if (db && typeof db.refresh === "function") await db.refresh();
+      else document.dispatchEvent(new Event("visibilitychange")); // client.js reloads the data when the page shows again
+    } catch(_){}
+    await loadMe();
+    render();
+  }
+  function openAddMember(){
+    if (!canManage()) return;
+    const iNick = inputEl("text", "", {required:true,maxlength:"30",placeholder:"e.g. Mint",autocomplete:"off"});
+    const iRole = selectEl(roleList().map(r=>[r.id, r.name]), "tutor");
+    const iLabel = inputEl("text", "", {maxlength:"30",placeholder:"e.g. tutor, ops"});
+    const fields = h("div",{class:"fields"}, field("Nickname", iNick), field("Role", iRole), field("Label (shown under the name)", iLabel, true),
+      h("p",{class:"full muted",style:"margin:0;font-size:12px"},"They link once by tapping their name on the bot's “Who are you?” card in LINE, or on the board after LINE sign-in. Only the nickname is kept here: never phone numbers or emails."));
+    modal("Add member", fields, async () => {
+      const nickname = iNick.value.trim().replace(/\s+/g," "), label = iLabel.value.trim().slice(0,30);
+      if (!nickname || nickname.length > 30){ iNick.focus(); toast("Type a nickname (up to 30 characters)"); return false; }
+      if (nickname.includes(",")){ iNick.focus(); toast("A nickname can't have a comma"); return false; }
+      if (memberOf(nickname)){ iNick.focus(); toast(memberOf(nickname).nickname+" is already on the team"); return false; }
+      const role = roleById(iRole.value) || roleById("tutor");
+      return teamOp({op:"addMember", nickname, roleId:role.id, label}, nickname+" added as "+role.name, () => {
+        state.members = state.members.concat([{ id:"m-"+(slugName(nickname)||"new"), nickname, role:label, roleId:role.id, admin:role.id==="partner", manage:!!role.manage, linked:false, lineName:"", picture:"" }]); });
+    }, { saveLabel:"Add member" });
+  }
+  /** Roles & access: a role list on the left, the picked role's name, colour and page access on the right. Save sends every role at once. */
+  function openRolesEditor(focusId){
+    if (!canManage()) return;
+    const draft = roleList().map(r => Object.assign(copyRole(r), { key:r.id }));
+    const oldIds = new Set(draft.map(r=>r.id));
+    const counts = new Map(); state.members.forEach(m=>{ const r = roleOf(m); counts.set(r.id, (counts.get(r.id)||0)+1); });
+    let cur = draft.some(r=>r.key===focusId) ? focusId : "tutor", delArmed = "", newN = 0;
+    const list = h("div",{class:"re-list",role:"group","aria-label":"Roles"}), edit = h("div",{class:"re-edit"});
+    // "New role" sits outside the list: on phones the list is a sideways chip row, and the button must stay in sight.
+    const addBtn = h("button",{type:"button",class:"btn sm re-add",onclick:()=>addRole()}, icon("#i-plus"), "New role");
+    const tutorName = () => (draft.find(r=>r.id==="tutor")||{name:"Tutor"}).name || "Tutor";
+    const roleBtn = (r) => h("button",{type:"button",class:"rrow","data-key":r.key,"aria-pressed":String(r.key===cur),onclick:()=>{ cur = r.key; delArmed = ""; drawList(); drawEdit(); }},
+      h("i",{class:"rdot",style:"--rc:"+r.color}), h("span",{class:"rn"}, r.name || "New role"), r.locked ? icon("#i-lock") : null);
+    function drawList(){
+      list.replaceChildren(...draft.map(roleBtn));
+      fitList();
+    }
+    /** Phones: bring the picked chip into sight (a new role sits at the end) and fade the edge while more chips hide there. */
+    function fitList(){
+      const sel = list.querySelector('.rrow[aria-pressed="true"]');
+      if (sel && list.scrollWidth > list.clientWidth + 1){
+        const lr = list.getBoundingClientRect(), sr = sel.getBoundingClientRect();
+        const l = sr.left - lr.left + list.scrollLeft, r = l + sr.width;
+        if (l < list.scrollLeft) list.scrollLeft = Math.max(0, l - 8);
+        else if (r > list.scrollLeft + list.clientWidth) list.scrollLeft = r - list.clientWidth + 8;
+      }
+      fadeList();
+    }
+    const fadeList = () => list.classList.toggle("more", list.scrollWidth - list.clientWidth - list.scrollLeft > 2);
+    list.addEventListener("scroll", fadeList, { passive:true });
+    function addRole(){
+      const used = new Set(draft.map(r=>r.color));
+      const color = ROLE_COLORS.find(c=>!used.has(c)) || ROLE_COLORS[draft.length % ROLE_COLORS.length];
+      const r = { id:"", key:"new-"+(++newN), name:"New role", color, locked:false, manage:false,
+        pages: Object.assign(allPages("none"), { dashboard:"view", brands:"view", tasks:"view", classes:"view", timeline:"view" }) };
+      draft.push(r); cur = r.key; delArmed = ""; drawList(); drawEdit();
+      const i = edit.querySelector("input"); if (i && wideFinePointer()){ i.focus(); i.select(); }
+    }
+    function drawEdit(){
+      const r = draft.find(x=>x.key===cur); edit.replaceChildren(); if (!r) return;
+      const locked = !!r.locked;
+      const iName = inputEl("text", r.name, {maxlength:"30","aria-label":"Role name",disabled:locked});
+      iName.addEventListener("input", ()=>{ r.name = iName.value; const b = list.querySelector('.rrow[data-key="'+r.key+'"] .rn'); if (b) b.textContent = r.name || "New role"; });
+      const colors = ROLE_COLORS.includes(r.color) ? ROLE_COLORS : [r.color].concat(ROLE_COLORS);
+      const pal = h("div",{class:"palette",role:"group","aria-label":"Role colour"}, colors.map(c => h("button",{type:"button",class:"swatch",style:"--rc:"+c,
+        "aria-label":"Colour "+c,"aria-pressed":String(r.color===c),disabled:locked,onclick:()=>{ r.color = c; drawList(); drawEdit(); }})));
+      const mx = h("div",{class:"matrix",role:"group","aria-label":"Page access"});
+      VIEWS.forEach(p => {
+        const seg = h("div",{class:"lvl",role:"group","aria-label":PAGE_LABEL[p]+" access"});
+        LEVELS.forEach(lv => seg.append(h("button",{type:"button","data-l":lv,"aria-pressed":String(r.pages[p]===lv),disabled:locked,
+          onclick:()=>{ r.pages[p] = lv; seg.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.l===lv))); }},
+          lv==="none" ? "None" : lv==="view" ? "View" : "Edit")));
+        mx.append(h("div",{class:"mx-row","data-page":p}, h("div",{style:"min-width:0"}, h("b",null,PAGE_LABEL[p]), h("small",null,PAGE_HINT[p])), seg));
+      });
+      const n = r.id ? counts.get(r.id) || 0 : 0;
+      const note = r.id === "partner" ? "Partners open and change everything, and only they change roles. This role is built in, so it can't be changed or deleted."
+        : r.id === "tutor" ? "New members get this role. You can rename it and change its pages, but not delete it."
+        : (n ? n+(n===1 ? " person has" : " people have")+" this role. If you delete it, they become "+tutorName()+"." : "No one has this role yet. Give it to someone with the role menu on their row.");
+      const canDel = r.id !== "partner" && r.id !== "tutor";
+      edit.append(...[field("Name", iName), h("div",{class:"field"}, h("label",null,"Colour"), pal), h("div",{class:"field"}, h("label",null,"Page access"), mx),
+        h("p",{class:"re-note"}, note),
+        canDel ? h("div",{class:"btns"}, h("button",{type:"button",class:"btn sm danger",onclick:()=>{
+          if (delArmed !== r.key){ delArmed = r.key; drawEdit(); return; }
+          draft.splice(draft.indexOf(r), 1); cur = "tutor"; delArmed = ""; drawList(); drawEdit(); }}, delArmed === r.key ? "Confirm delete?" : "Delete role")) : null].filter(Boolean)); // native append would print null
+    }
+    drawList(); drawEdit();
+    modal("Roles & access", h("div",{class:"re-grid"}, h("div",{class:"re-side"}, list, addBtn), edit), async () => {
+      const names = new Set(), ids = new Set(oldIds), out = [];
+      for (const r of draft){
+        if (r.id === "partner"){ out.push(copyRole(BUILTIN_ROLES.partner)); names.add(BUILTIN_ROLES.partner.name.toLowerCase()); continue; }
+        const name = str(r.name).replace(/\s+/g," ");
+        const back = (msg) => { cur = r.key; drawList(); drawEdit(); toast(msg); return false; };
+        if (!name) return back("Give every role a name");
+        if (name.length > 30) return back("Keep role names to 30 characters");
+        if (names.has(name.toLowerCase())) return back("Two roles are called “"+name+"”. Rename one of them.");
+        names.add(name.toLowerCase());
+        let id = r.id;
+        if (!id){
+          const base = slugName(name) || "role"; id = base;
+          for (let k = 2; ids.has(id) || id === "partner" || id === "tutor"; k++){ const suf = "-"+k; id = base.slice(0, 30-suf.length).replace(/-+$/,"")+suf; }
+          ids.add(id);
+        }
+        out.push({ id, name, color: okColor(r.color) || "#5F6B5B", manage:false, pages: cleanPages(r.pages) });
+      }
+      return teamOp({op:"saveRoles", roles:out}, "Roles saved", () => { state.rolesDoc = { roles:out, updated:stamp(), by:state.meName||"" }; });
+    }, { saveLabel:"Save roles", wide:true });
+    requestAnimationFrame(fitList); // now that it's on screen
   }
 
   // ---------- dialogs ----------
   function closeModal(){ const o = $("overlay"); if (o) o.remove(); }
-  /** opts: { saveLabel, onDelete, extra } */
+  /** opts: { saveLabel, onDelete, extra, after, wide, readOnly (fields can't be changed; no Save or Delete) } */
   function modal(title, fieldsEl, onSave, opts){
     opts = opts || {};
     closeModal();
+    if (opts.readOnly){
+      onSave = null; opts = Object.assign({}, opts, { onDelete:null });
+      fieldsEl.querySelectorAll("input,select,textarea,button").forEach(el=>{ if (!el.classList.contains("ro-keep")) el.disabled = true; });
+      fieldsEl.querySelectorAll(".tpick").forEach(el=>el.classList.add("hidden"));
+      fieldsEl.querySelectorAll(".qbtn.x").forEach(el=>el.classList.add("hidden"));
+    }
     const saveBtn = onSave ? h("button",{class:"btn primary",type:"submit"}, opts.saveLabel || "Save") : null;
     let delArmed = false;
     const delNote = opts.onDelete && opts.deleteNote ? h("div",{class:"warnbox hidden",role:"alert"}) : null;
@@ -2375,8 +2892,8 @@ button.pchip:hover span{text-decoration:underline}
         const note = delNote ? opts.deleteNote() : ""; if (note){ delNote.textContent = note; delNote.classList.remove("hidden"); } return; }
       if (await opts.onDelete()) closeModal();
     }},"Delete") : null;
-    const form = h("form",{class:"modal",role:"dialog","aria-modal":"true","aria-label":title},
-      h("h2",{class:"wrap-any"},title), fieldsEl, opts.after || null, delNote,
+    const form = h("form",{class:"modal"+(opts.wide?" wide":""),role:"dialog","aria-modal":"true","aria-label":title},
+      h("h2",{class:"wrap-any"},title), opts.readOnly ? h("div",{class:"ro-line"},"View only: your role can see this but not change it") : null, fieldsEl, opts.after || null, delNote,
       h("div",{class:"modal-actions"}, delBtn, opts.extra || null,
         h("div",{class:"right"}, h("button",{class:"btn",type:"button",onclick:closeModal}, onSave ? "Cancel" : "Close"), saveBtn)));
     form.addEventListener("submit", async (e)=>{ e.preventDefault(); if (!onSave) return; saveBtn.disabled = true; let ok = false; try { ok = await onSave(); } finally { saveBtn.disabled = false; } if (ok) closeModal(); });
@@ -2385,7 +2902,7 @@ button.pchip:hover span{text-decoration:underline}
     ov.addEventListener("keydown", (e)=>{ if (e.key==="Escape") closeModal(); });
     document.body.append(ov);
     if (!REDUCE){ anim(ov, [{opacity:0},{opacity:1}], {duration:200}); anim(form, [{opacity:0, transform:"translateY(14px) scale(.98)"},{opacity:1, transform:"none"}], {duration:320, easing:EASE}); }
-    const first = form.querySelector("input,select,textarea");
+    const first = [...form.querySelectorAll("input:not(:disabled),select:not(:disabled),textarea:not(:disabled)")].find(el=>el.getClientRects().length);
     if (first && window.innerWidth > 860) first.focus(); else form.setAttribute("tabindex","-1"), form.focus();
   }
   function selectEl(options, value){
@@ -2498,16 +3015,17 @@ button.pchip:hover span{text-decoration:underline}
     function redraw(){
       const kids = childrenOf(t.id).slice().sort((a,b) => (a.status==="done") - (b.status==="done") || ({high:0,med:1,low:2}[a.priority]-{high:0,med:1,low:2}[b.priority]) || String(a.created).localeCompare(String(b.created)) || a.title.localeCompare(b.title));
       const done = kids.filter(k=>k.status==="done").length, pct = kids.length ? Math.round(done/kids.length*100) : 0;
-      head.replaceChildren(...[h("h3",null,"Subtasks"), kids.length ? h("span",{class:"num"}, done+"/"+kids.length+" done") : null, h("span",{class:"sp"}), addBtn].filter(Boolean)); // replaceChildren would print null
+      const ro = !canEdit("tasks"); // view only: open a subtask, nothing else
+      head.replaceChildren(...[h("h3",null,"Subtasks"), kids.length ? h("span",{class:"num"}, done+"/"+kids.length+" done") : null, h("span",{class:"sp"}), ro ? null : addBtn].filter(Boolean)); // replaceChildren would print null
       bar.classList.toggle("hidden", !kids.length); barI.style.width = pct+"%"; bar.setAttribute("aria-valuenow", String(pct)); bar.setAttribute("aria-valuemin","0"); bar.setAttribute("aria-valuemax","100");
       list.replaceChildren(...kids.map(k => h("li",{class:"subrow"+(k.status==="done"?" done":""),"data-id":k.id},
-        h("button",{type:"button",class:"qbtn check"+(k.status==="done"?" on":""),title:k.status==="done"?"Reopen":"Mark as done","aria-label":(k.status==="done"?"Reopen ":"Mark done: ")+k.title,onclick:()=>toggleDone(k)},"✓"),
+        ro ? null : h("button",{type:"button",class:"qbtn check"+(k.status==="done"?" on":""),title:k.status==="done"?"Reopen":"Mark as done","aria-label":(k.status==="done"?"Reopen ":"Mark done: ")+k.title,onclick:()=>toggleDone(k)},"✓"),
         h("button",{type:"button",class:"subt",title:"Open "+k.title,onclick:()=>openTaskDialog(k)}, k.title),
         h("span",{class:"stack"}, ownersOf(k).map(o=>avatar(o,true))),
         h("span",{class:"tag "+k.status}, STATUS[k.status]),
-        h("button",{type:"button",class:"qbtn x",title:"Remove from this task (it stays as a normal task)","aria-label":"Unlink subtask: "+k.title,
+        ro ? null : h("button",{type:"button",class:"qbtn x",title:"Remove from this task (it stays as a normal task)","aria-label":"Unlink subtask: "+k.title,
           onclick:()=>write(()=>state.db.doc('tasks/'+k.id).update({parent:"", updated:stamp()}), "Unlinked: "+k.title)},"×"))));
-      if (!kids.length) list.append(h("li",{class:"empty"},"No subtasks yet. Break this task into smaller steps with Add subtask."));
+      if (!kids.length) list.append(h("li",{class:"empty"}, ro ? "No subtasks." : "No subtasks yet. Break this task into smaller steps with Add subtask."));
       link.refresh();
     }
     box.append(head, bar, list, addArea);
@@ -2518,6 +3036,7 @@ button.pchip:hover span{text-decoration:underline}
   /** preset (new tasks only): { parent, stream, title, owner, start, due }, e.g. from a parent's Add subtask or a drag on the calendar. */
   function openTaskDialog(t, preset){
     const isNew = !t;
+    if (isNew && !canEdit("tasks")) return;
     preset = preset || {};
     t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),owner:preset.parent ? (preset.owner||"") : state.meName||"",
       status:"todo",due:isDate(preset.due) ? preset.due : "",start:preset.start != null ? (isDate(preset.start) ? preset.start : "") : (preset.parent ? "" : todayISO()),priority:"med",blocker:"",notify:true,parent:preset.parent||""};
@@ -2536,7 +3055,7 @@ button.pchip:hover span{text-decoration:underline}
       field("Status",iStatus), field("Notify in LINE",iNotify), field("From",iStart), field("Due",iDue), field("Blocker or risk note",iBlk,true),
       h("p",{class:"full muted",style:"margin:0;font-size:12px"},"People newly made responsible get a LINE message unless Notify is Off; done and blocked tasks show in the team group."));
     subPanel = null;
-    modal(isNew?(preset.parent?"Add subtask":"Add task"):"Edit task", fields, async () => {
+    modal(isNew?(preset.parent?"Add subtask":"Add task"):(canEdit("tasks")?"Edit task":"Task"), fields, async () => {
       const parent = iParent.get();
       const body = { title:iTitle.value.trim(), stream:iStream.value, owner:iOwner.get()||"Unassigned", status:iStatus.value,
         start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", parent, updated:stamp() };
@@ -2547,27 +3066,29 @@ button.pchip:hover span{text-decoration:underline}
       if (parent && !isNew && parent !== (t.parent||"") && (parent === t.id || descendantIds(t.id).has(parent))){ toast("That task is one of this task's subtasks, so it can't be its parent."); return false; }
       if (isNew){ body.created = stamp(); return write(()=>state.db.collection('tasks').add(body), preset.parent ? "Subtask added" : "Task added"); }
       return write(()=>state.db.doc('tasks/'+t.id).update(body), "Task saved");
-    }, { onDelete: isNew ? null : () => deleteTasks([t.id]),
+    }, roOpts("tasks", { onDelete: isNew ? null : () => deleteTasks([t.id]),
          deleteNote: () => { const n = orphanCount([t.id]); return n ? "Its "+n+" "+subWord(n)+" will stay as normal tasks." : ""; },
-         after: isNew ? null : subtaskPanel(t, iParent.get) });
+         after: isNew ? null : subtaskPanel(t, iParent.get) }));
   }
   function openMsDialog(m){
     const isNew = !m;
+    if (isNew && !canEdit("timeline")) return;
     m = m || {title:"",date:addDays(todayISO(),30),stream:"Uni",done:false};
     const iTitle = inputEl("text", m.title, {required:true,maxlength:"100",placeholder:"e.g. First LITE course opens"});
     const iDate = inputEl("date", m.date, {required:true});
     const iStream = selectEl(BRANDS, m.stream || "Uni");
     const iDone = selectEl([["no","Not yet"],["yes","Reached"]], m.done?"yes":"no");
     const fields = h("div",{class:"fields"}, field("Milestone",iTitle,true), field("Date",iDate), field("Brand",iStream), field("Status",iDone,true));
-    modal(isNew?"Add milestone":"Edit milestone", fields, async () => {
+    modal(isNew?"Add milestone":(canEdit("timeline")?"Edit milestone":"Milestone"), fields, async () => {
       const body = { title:iTitle.value.trim(), date:iDate.value, stream:iStream.value, done:iDone.value==="yes", updated:stamp() };
       if (!body.title || !isDate(body.date)){ toast("Add a title and a date"); return false; }
       if (isNew) return write(()=>state.db.collection('milestones').add(body), "Milestone added");
       return write(()=>state.db.doc('milestones/'+m.id).update(body), "Milestone saved");
-    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('milestones/'+m.id).delete(), "Milestone deleted") });
+    }, roOpts("timeline", { onDelete: isNew ? null : () => write(()=>state.db.doc('milestones/'+m.id).delete(), "Milestone deleted") }));
   }
   function openClassDialog(c){
     const isNew = !c;
+    if (isNew && !canEdit("classes")) return;
     c = c || {date:todayISO(),time:"",end:"",course:"",brand:state.cf.brand||"Uni",tutor:"",students:0,hours:0,status:"planned",note:""};
     $("dl-courses").replaceChildren(...courses().map(x=>h("option",{value:x})));
     const iCourse = inputEl("text", c.course==="(no course)" ? "" : c.course, {required:true,maxlength:"80",list:"dl-courses",placeholder:"e.g. Thermodynamics I"});
@@ -2581,31 +3102,33 @@ button.pchip:hover span{text-decoration:underline}
     const iNote = areaEl(c.note, 2);
     const fields = h("div",{class:"fields"}, field("Course",iCourse,true), field("Date",iDate), field("Brand",iBrand), field("Start",iTime), field("End (optional)",iEnd),
       field("Tutor",iTutor), field("Status",iStatus), field("Students",iStud), field("Hours",iHours), field("Note",iNote,true));
-    modal(isNew?"Add class":"Edit class", fields, async () => {
+    modal(isNew?"Add class":(canEdit("classes")?"Edit class":"Class"), fields, async () => {
       const body = { course:iCourse.value.trim(), date:iDate.value, brand:iBrand.value, time:iTime.value, end:iEnd.value, tutor:iTutor.value, status:iStatus.value,
         students: iStud.value === "" ? 0 : Math.max(0, Math.round(num(iStud.value))), hours: iHours.value === "" ? 0 : Math.max(0, num(iHours.value)), note:iNote.value.trim(), updated:stamp() };
       if (!body.course || !isDate(body.date)){ toast("Add a course and a date"); return false; }
       if (isNew){ body.created = stamp(); return write(()=>state.db.collection('classes').add(body), "Class added"); }
       return write(()=>state.db.doc('classes/'+c.id).update(body), "Class saved");
-    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('classes/'+c.id).delete(), "Class deleted") });
+    }, roOpts("classes", { onDelete: isNew ? null : () => write(()=>state.db.doc('classes/'+c.id).delete(), "Class deleted") }));
   }
   function openDecDialog(d){
     const isNew = !d;
+    if (isNew && !canEdit("decisions")) return;
     d = d || {title:"",area:"Operations",status:"open",owner:state.meName||"",due:"",outcome:""};
     const iTitle = inputEl("text", d.title, {required:true,maxlength:"160",placeholder:"e.g. Which course opens next term?"});
     const iArea = selectEl(AREAS, d.area), iStatus = selectEl(Object.keys(DSTATUS).map(k=>[k,DSTATUS[k]]), d.status);
     const iOwner = selectEl([["","Pick an owner"]].concat(people()), d.owner), iDue = inputEl("date", d.due);
     const iOut = areaEl(d.outcome, 3, "What was agreed");
     const fields = h("div",{class:"fields"}, field("What do we need to decide?",iTitle,true), field("Area",iArea), field("Status",iStatus), field("Owner",iOwner), field("Decide by",iDue), field("Outcome",iOut,true));
-    modal(isNew?"Add decision":"Edit decision", fields, async () => {
+    modal(isNew?"Add decision":(canEdit("decisions")?"Edit decision":"Decision"), fields, async () => {
       const body = { title:iTitle.value.trim(), area:iArea.value, status:iStatus.value, owner:iOwner.value, due:iDue.value, outcome:iOut.value.trim(), updated:stamp() };
       if (!body.title){ toast("Add a title first"); return false; }
       if (isNew){ body.created = stamp(); body.source = "board"; return write(()=>state.db.collection('decisions').add(body), "Decision added"); }
       return write(()=>state.db.doc('decisions/'+d.id).update(body), "Decision saved");
-    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
-         extra: !isNew && d.status==="open" ? h("button",{class:"btn",type:"button",onclick:()=>openAgreeDialog(d)},"✓ Mark agreed") : null });
+    }, roOpts("decisions", { onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
+         extra: !isNew && d.status==="open" ? h("button",{class:"btn",type:"button",onclick:()=>openAgreeDialog(d)},"✓ Mark agreed") : null }));
   }
   function openAgreeDialog(d){
+    if (!canEdit("decisions")) return;
     const iOut = areaEl(d.outcome, 4, "What did you agree?");
     modal("Mark agreed", h("div",{class:"fields"}, h("p",{class:"full meta-line wrap-any",style:"margin:0"}, d.title), field("What did you agree?", iOut, true)), async () => {
       const outcome = iOut.value.trim();
@@ -2620,10 +3143,11 @@ button.pchip:hover span{text-decoration:underline}
       sec("Decisions", lines(m.decisions)), sec("Action items", lines(m.actions)),
       m.notes ? h("div",{class:"msec"}, h("h3",null,"Notes"), h("div",{class:"pre",style:"font-size:13.5px"}, m.notes)) : null,
       !m.notes && !lines(m.decisions).length && !lines(m.actions).length ? h("p",{class:"empty"},"No notes in this meeting yet.") : null);
-    modal(m.title, body, null, { extra: h("button",{class:"btn primary",type:"button",onclick:()=>openMeetingDialog(m)},"Edit") });
+    modal(m.title, body, null, { extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",onclick:()=>openMeetingDialog(m)},"Edit") : null });
   }
   function openMeetingDialog(m){
     const isNew = !m;
+    if (!canEdit("meetings")) return;
     m = m || {date:todayISO(),title:"",attendees:state.meName||"",decisions:"",actions:"",notes:""};
     const iTitle = inputEl("text", m.title, {required:true,maxlength:"120",placeholder:"e.g. Weekly partners meeting"});
     const iDate = inputEl("date", m.date, {required:true});
@@ -2640,6 +3164,7 @@ button.pchip:hover span{text-decoration:underline}
   }
   function openNoteDialog(n){
     const isNew = !n;
+    if (isNew && !canEdit("notes")) return;
     n = n || {title:"",body:""};
     const iTitle = inputEl("text", n.title, {required:true,maxlength:"120",placeholder:"e.g. How LITE courses are run"});
     const iBody = areaEl(n.body, 10, "Facts the bot can use to answer team questions. No phone numbers or emails.");
@@ -2647,14 +3172,14 @@ button.pchip:hover span{text-decoration:underline}
     let warned = false;
     iBody.addEventListener("input", ()=>{ warned = false; warn.classList.add("hidden"); });
     const fields = h("div",{class:"fields"}, field("Title",iTitle,true), field("Note",iBody,true), warn);
-    modal(isNew?"Add note":"Edit note", fields, async () => {
+    modal(isNew?"Add note":(canEdit("notes")?"Edit note":"Note"), fields, async () => {
       const body = { title:iTitle.value.trim(), body:iBody.value.trim(), updated:stamp() };
       if (!body.title){ toast("Add a title first"); return false; }
       const all = body.title+"\n"+body.body;
       if (!warned && (/[\w.+-]+@[\w-]+\.[\w.]+/.test(all) || /\+?\d[\d -]{8,}\d/.test(all))){ warned = true; warn.classList.remove("hidden"); return false; }
       if (isNew) return write(()=>state.db.collection('notes').add(body), "Note added");
       return write(()=>state.db.doc('notes/'+n.id).update(body), "Note saved");
-    }, { onDelete: isNew ? null : () => write(()=>state.db.doc('notes/'+n.id).delete(), "Note deleted") });
+    }, roOpts("notes", { onDelete: isNew ? null : () => write(()=>state.db.doc('notes/'+n.id).delete(), "Note deleted") }));
   }
 
   // ---------- render ----------
@@ -2670,7 +3195,7 @@ button.pchip:hover span{text-decoration:underline}
     if (keep.__focus){ const el = root.querySelector('[data-keep="'+keep.__focus+'"]'); if (el) el.focus({preventScroll:true}); }
   }
   const RENDER = { dashboard:renderDashboard, brands:renderBrands, tasks:renderBoard, classes:renderClasses, finance:renderFinance, timeline:renderTimeline,
-    decisions:renderDecisions, meetings:renderMeetings, notes:renderNotes, feedback:renderFeedback, team:renderWorkload };
+    decisions:renderDecisions, meetings:renderMeetings, notes:renderNotes, feedback:renderFeedback, team:renderTeam };
   function renderNow(){
     const today = todayISO(); const d = parseISO(today);
     $("today-line").textContent = DAYS[d.getDay()]+", "+d.getDate()+" "+MONTHS[d.getMonth()]+" "+d.getFullYear();
@@ -2679,6 +3204,7 @@ button.pchip:hover span{text-decoration:underline}
     $("b-classes").textContent = state.classes.filter(c=>c.date>=today && c.date<=addDays(today,6) && c.status!=="cancelled").length;
     $("b-decisions").textContent = state.decisions.filter(x=>x.status==="open").length;
     document.body.classList.toggle("bulk-on", state.view==="tasks" && !!state.selMode);
+    applyPerms();
     if (!state.loaded) return;
     const root = $("v-"+state.view);
     const keep = captureInputs(root);
@@ -2713,7 +3239,7 @@ button.pchip:hover span{text-decoration:underline}
   // ---------- controls ----------
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest(".act-task,.act-ms,.act-class,.act-dec,.act-meet,.act-note");
-    if (!b) return;
+    if (!b || b.classList.contains("hidden")) return;
     if (b.classList.contains("act-task")) openTaskDialog(null);
     else if (b.classList.contains("act-class")) openClassDialog(null);
     else if (b.classList.contains("act-dec")) openDecDialog(null);
@@ -2738,7 +3264,7 @@ button.pchip:hover span{text-decoration:underline}
   $("cal-prev").addEventListener("click", ()=>shiftMonth(-1));
   $("cal-next").addEventListener("click", ()=>shiftMonth(1));
   $("cal-today").addEventListener("click", ()=>{ state.calMonth = todayISO().slice(0,7); render(); });
-  $("q").addEventListener("input", (e)=>{ state.f.q = e.target.value; clearSel(); if (!["tasks","dashboard","classes"].includes(state.view) && e.target.value) location.hash = "#tasks"; render(); });
+  $("q").addEventListener("input", (e)=>{ state.f.q = e.target.value; clearSel(); if (!["tasks","dashboard","classes"].includes(state.view) && e.target.value && canView("tasks")) location.hash = "#tasks"; render(); });
   $("f-stream").addEventListener("change", (e)=>{ state.f.stream = e.target.value; clearSel(); render(); });
   $("f-owner").addEventListener("change", (e)=>{ state.f.owner = e.target.value; clearSel(); render(); });
   $("fc-brand").addEventListener("change", (e)=>{ state.cf.brand = e.target.value; render(); });
@@ -2747,6 +3273,8 @@ button.pchip:hover span{text-decoration:underline}
   $("fin-prev").addEventListener("click", ()=>{ state.fin.month = shiftYM(finMonth(), -1); render(); });
   $("fin-next").addEventListener("click", ()=>{ state.fin.month = shiftYM(finMonth(), 1); render(); });
   $("fin-now").addEventListener("click", ()=>{ state.fin.month = ""; render(); });
+  $("roles-btn").addEventListener("click", ()=>openRolesEditor());
+  $("add-member-btn").addEventListener("click", ()=>openAddMember());
   $("fin-add-inc").addEventListener("click", ()=>openFinDialog(null, "income"));
   $("fin-add-exp").addEventListener("click", ()=>openFinDialog(null, "expense"));
   $("fin-budget-btn").addEventListener("click", openBudgetDialog);
@@ -2769,17 +3297,25 @@ button.pchip:hover span{text-decoration:underline}
       const user = await use("user");
       const me = user && typeof user.me === "function" ? await user.me() : null;
       if (me && me.name){ state.meName = String(me.name); $("me-name").textContent = state.meName; $("me-av").textContent = initials(state.meName); $("me-av").style.setProperty("--c", ownerColor(state.meName)); }
+      // Sign-in already said the role and pages: use them now, no second round trip first.
+      const known = meFrom(me);
+      if (known && known.pages) setMe(known);
     } catch(_){}
+    if (state.meKnown){ render(); loadMe().then(render); } // refresh in the background
+    else { await loadMe(); render(); } // role and pages; without an answer the board shows the pages that have data, read-only
     const onErr = (e) => { confirmed = true; clearTimeout(timer); setLive("offline");
       if (!(e && e.code === "revoked")) setNote("Lost connection to the board. Reload the page to reconnect.", true);
       render(); };
     const CLEAN = { tasks:cleanTask, milestones:cleanMs, classes:cleanClass, decisions:cleanDec, meetings:cleanMeet, notes:cleanNote, finance:cleanFin,
-      members:(id,d)=>({ id, nickname:str(d.nickname), role:str(d.role), admin:d.admin===true, linked:d.linked!==false }) };
+      // read-only member list: never a LINE user id, only the nickname, role and the LINE display name and picture
+      members:(id,d)=>({ id, nickname:str(d.nickname), role:str(d.label)||str(d.role), roleId:str(d.roleId), admin:d.admin===true, manage:d.manage===true,
+        linked:d.linked!==false, lineName:str(d.lineName).slice(0,60), picture:safeUrl(d.picture) }) };
     for (const coll of ['tasks', 'milestones', 'classes', 'decisions', 'meetings', 'notes', 'members', 'finance']){
       db.collection(coll).onSnapshot((snap)=>{
         onRemote(coll, snap);
         state[coll] = snap.docs.filter(d=>d.exists !== false).map(d=>CLEAN[coll](d.id, d.data()||{}));
         if (coll === "tasks"){ state.loaded = true; confirmed = true; clearTimeout(timer); setNote(""); }
+        if (coll === "members") showMe();
         render();
       }, onErr);
     }
@@ -2788,6 +3324,7 @@ button.pchip:hover span{text-decoration:underline}
     one('research/config', 'rcfg');
     one('research/summary', 'summary');
     one('settings/budget', 'budget');
+    one('settings/roles', 'rolesDoc');
   })();
 })();
 </script>

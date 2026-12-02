@@ -9,6 +9,7 @@ import { BoardAuth, COOKIE } from '../src/board/auth.js';
 import { boardRouter, preparePage, PAGE_TEXT } from '../src/board/routes.js';
 import { makeApp } from '../src/app.js';
 import { readFileSync } from 'node:fs';
+import { PAGES } from '../src/roles.js';
 
 async function boardWorld() {
   const w = await makeWorld();
@@ -65,22 +66,24 @@ test('board store: other documents live in the Board tab; update deep-merges; lo
   assert.deepEqual(deepMerge({ a: { b: 1, c: [1] } }, { a: { c: [2] } }), { a: { b: 1, c: [2] } });
 });
 
-test('board store: read-only members list (no LINE ids); etag changes with data', async () => {
+test('board store: read-only members list (no LINE ids, no contacts); etag changes with data', async () => {
   const w = await boardWorld();
+  await w.setRole('Kiak', 'tutor');
   const a = await w.store.snapshot();
   const members = Object.entries(a.docs).filter(([p]) => p.startsWith('members/')).map(([, d]) => d);
+  const partner = { roleId: 'partner', roleName: 'Partner', roleColor: '#0B5C03', admin: true, manage: true, linked: true, lineName: 'x', picture: '' };
   assert.deepEqual(members, [
-    { nickname: 'Jai', role: 'admin', admin: true, linked: true },
-    { nickname: 'Best', role: 'founder', admin: false, linked: true },
-    { nickname: 'Kiak', role: 'tutor', admin: false, linked: true },
+    { nickname: 'Jai', label: 'admin', ...partner },
+    { nickname: 'Best', label: 'founder', ...partner },
+    { nickname: 'Kiak', label: 'tutor', roleId: 'tutor', roleName: 'Tutor', roleColor: '#3E7CB1', admin: false, manage: false, linked: true, lineName: 'x', picture: '' },
   ]);
   assert.doesNotMatch(JSON.stringify(a.docs), /Ujai|Ubest|Ukiak/, 'LINE user ids never reach the browser');
   await assert.rejects(w.store.write({ op: 'set', path: 'members/m-jai', data: { nickname: 'X' } }), (e) => e.status === 403);
-  assert.deepEqual(Object.keys(a.docs).filter((p) => p.startsWith('contacts/')).map((p) => a.docs[p].nick), ['Jai', 'Best', 'Kiak']);
-  await w.store.write({ op: 'set', path: 'contacts/c1', data: { nick: 'Jai', email: 'x' } });
+  assert.deepEqual(Object.keys(a.docs).filter((p) => p.startsWith('contacts/')), [], 'contacts are never sent');
+  await assert.rejects(w.store.write({ op: 'set', path: 'contacts/c1', data: { nick: 'Jai', email: 'x' } }), (e) => e.status === 403);
+  await w.store.write({ op: 'set', path: 'notes/n1', data: { title: 'hello' } });
   const b = await w.store.snapshot();
   assert.notEqual(a.etag, b.etag);
-  assert.deepEqual(Object.keys(b.docs).filter((p) => p.startsWith('contacts/')), ['contacts/c1'], 'once edited, the board list is used');
 });
 
 test('task mapping: Unassigned and notify convert; unknown fields go to extra', () => {
@@ -162,7 +165,10 @@ test('board routes: page, sign-in, data with ETag, writes', async () => {
     assert.equal((await s.call('/api/board/login', { method: 'POST', body: { idToken: 'Ustranger' } })).status, 403);
     const login = await s.call('/api/board/login', { method: 'POST', body: { idToken: 'Ujai' } });
     assert.equal(login.status, 200);
-    assert.deepEqual(login.json.member, { nickname: 'Jai', admin: true });
+    assert.deepEqual(login.json.member, {
+      nickname: 'Jai', admin: true, manage: true, roleId: 'partner', roleName: 'Partner',
+      pages: Object.fromEntries(PAGES.map((p) => [p, 'edit'])), lineName: 'x', picture: '',
+    });
     const d1 = await s.call('/api/board/data');
     assert.equal(d1.status, 200);
     assert.equal((await s.call('/api/board/data', { headers: { 'if-none-match': d1.etag } })).status, 304, 'unchanged');
@@ -237,7 +243,8 @@ test('board sign-in: someone in the team group who has not linked taps their nam
     assert.equal((await s.call('/api/board/link', { method: 'POST', body: { idToken: 'Ustranger', nickname: 'Kiak' } })).status, 403);
     const linked = await s.call('/api/board/link', { method: 'POST', body: { idToken: 'Unewkiak', nickname: 'Kiak' } });
     assert.equal(linked.status, 200);
-    assert.deepEqual(linked.json.member, { nickname: 'Kiak', admin: false });
+    assert.equal(linked.json.member.nickname, 'Kiak');
+    assert.equal(linked.json.member.roleId, 'partner');
     assert.equal((await w.team.memberByName('Kiak')).line_user_id, 'Unewkiak', 'the bot can DM Kiak now too');
     assert.equal((await s.call('/api/board/data')).status, 200, 'signed in');
     const taken = await s.call('/api/board/link', { method: 'POST', body: { idToken: 'Ustranger2', nickname: 'Best' } });

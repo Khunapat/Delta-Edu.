@@ -21,7 +21,7 @@ export function loadConfig(env = process.env) {
     sheetId: env.SHEET_ID || '',
     // First start only: nicknames to put in the Members tab when it is empty,
     // "Nick/alias/alias:role", e.g. "Best:founder, Jai:admin, Kiak:tutor, Pure".
-    // Later, edit the Members tab directly.
+    // These people are the partners (full access). Later, add people on the board's Team page.
     teamSeed: list(env.TEAM_SEED),
     // One-time code the first admin sends ("admin <code>") to link before the team
     // group exists. setup.sh makes it and prints it in Cloud Shell.

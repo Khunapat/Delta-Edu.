@@ -15,6 +15,7 @@ import { readMeeting } from './ai/meeting.js';
 import { forAi, MAX_AUDIO_BYTES } from './media.js';
 import { timingSafeEqual } from 'node:crypto';
 import { upcomingClasses, decisionLists, ladderBands, payout, thb } from './classes.js';
+import { can, atLeast } from './roles.js';
 
 const DRAFT_TTL_MS = 24 * 3600_000;
 const NEW_TASK = /^(?:new task|task|งานใหม่)\s*[:：]/i;
@@ -22,6 +23,10 @@ const NEW_TASK = /^(?:new task|task|งานใหม่)\s*[:：]/i;
 const MEETING_INLINE = /^(?:meeting(?:\s+notes?)?|minutes|บันทึกประชุม|สรุปประชุม|ประชุม)\s*[:：]\s*([\s\S]+)$/i;
 const MEETING_TTL_MS = 24 * 3600_000;
 const AWAIT_TTL_MS = 30 * 60_000;
+/** "Your role can't see …": what a role without the page is told (no AI, no guessing). */
+const NO_ACCESS = (what) => `Your role can't see ${what}. Ask a partner if you need it.`;
+const NO_TASK_EDIT = "Your role can't add or change tasks. Ask a partner if you need it.";
+const PRIVATE_HERE = (what) => `${what} aren't for everyone in this group. Ask me in our 1:1 chat.`;
 const ADMIN_CODE_TTL_MS = 30 * 60_000;
 const NEED_CODE = 'Setting up? Admin: send the setup code shown at the end of setup.sh in Cloud Shell, like "admin 1a2b3c4d". Teammates: wait until the admin has set up the team group.';
 
@@ -163,7 +168,7 @@ export class Bot {
       return this.reply(c, F.textMsg(`We haven't met yet 🙂 Admin: open a 1:1 chat with ${this.name}, send "I am <nickname>", then type "@${this.name} use this group" here again.`));
     }
     if (!c.member.admin) {
-      return this.reply(c, F.textMsg(`Only a linked team admin can do this (role = admin in the Members tab).`));
+      return this.reply(c, F.textMsg(`Only a linked partner (admin) can do this.`));
     }
     // Only one team group, and it can't be moved from another group by chat.
     if (c.teamGroupSet && !c.isTeamGroup) {
@@ -202,6 +207,7 @@ export class Bot {
     const fresh = NEW_TASK.exec(text.trim());
     if (fresh) {
       const rest = text.trim().slice(fresh[0].length).trim();
+      if (!can(c.member, 'tasks', 'edit')) return this.reply(c, F.textMsg(NO_TASK_EDIT));
       if (!rest) return this.reply(c, F.textMsg('What is the task, who does it, and when is it due? e.g. "new task: IGCSE worksheet by Thursday"'));
       return this.withAi(c, `Create a new task: ${rest}`, {});
     }
@@ -240,6 +246,9 @@ export class Bot {
     if (!r.ok && r.reason === 'unknown') return { ok: false, text: `I can't find "${name}" on the team list. Ask the admin to add you in the Members tab.` };
     if (!r.ok && r.reason === 'taken') return { ok: false, text: `${r.member.nickname} is already linked to another LINE account. New phone or account? The admin clears line_user_id in the Members tab first.` };
     await this.db.log(r.member.nickname, 'link', 'link');
+    // LINE name and picture for the board ("Nick (LINE name)"). Free (not a push); never blocks linking.
+    const p = await this.line.profile(uid).catch(() => null);
+    if (p) await this.team.saveProfile(r.member.nickname, p).catch(() => {});
     return { ok: true, member: r.member };
   }
 
@@ -318,6 +327,9 @@ export class Bot {
         return this.reply(c, F.taskListMessage(mine, today, { alt: `${c.member.nickname}'s tasks` }));
       }
       case 'team':
+        // Everyone's tasks: only for roles that may see the Tasks page (and, in the group, for everyone there).
+        if (!can(c.member, 'tasks')) return this.reply(c, F.textMsg(NO_ACCESS("the team's tasks")));
+        if (!(await this.groupMay(c, 'tasks'))) return this.reply(c, F.textMsg(PRIVATE_HERE("The team's tasks")));
         return this.reply(c, F.teamMessage({ members: await this.team.members(), tasks: await this.team.tasks(), today }));
       case 'brief':
         return this.reply(c, await this.brief(c.member));
@@ -332,8 +344,12 @@ export class Bot {
       case 'board':
         return this.reply(c, this.boardCard());
       case 'classes':
+        if (!can(c.member, 'classes')) return this.reply(c, F.textMsg(NO_ACCESS('classes')));
+        if (!(await this.groupMay(c, 'classes'))) return this.reply(c, F.textMsg(PRIVATE_HERE('Classes')));
         return this.reply(c, await this.classesCard(c, cmd.mine));
       case 'decisions': {
+        if (!can(c.member, 'decisions')) return this.reply(c, F.textMsg(NO_ACCESS('decisions')));
+        if (!(await this.groupMay(c, 'decisions'))) return this.reply(c, F.textMsg(PRIVATE_HERE('Decisions')));
         const docs = await this.boardDocs();
         return this.reply(c, F.decisionsMessage(decisionLists(docs), today, { boardUri: this.boardUri() }));
       }
@@ -389,10 +405,18 @@ export class Bot {
     c.slow = true; // if the AI is slow and LINE's reply window closes, send the answer as one push
     if (c.chat === 'direct') this.line.showLoading(c.uid).catch(() => {});
     const today = this.today();
-    const [members, tasks, milestones, streams, knowledge] = await Promise.all([
-      this.team.members(), this.team.tasks(), this.team.milestones(), this.team.streams(),
-      this.knowledge().catch((err) => { console.warn('knowledge failed', err?.message || err); return ''; }),
+    const members = await this.team.members();
+    // What the AI may use: the sender's pages in 1:1; in the group everyone reads the answer,
+    // so only what the least privileged linked member may see.
+    const pages = c.chat === 'group' ? await this.groupPages(c.chatId, members) : c.member.pages;
+    const seeTasks = atLeast(pages.tasks, 'view');
+    const [allTasks, allMilestones, streams, knowledge] = await Promise.all([
+      this.team.tasks(), this.team.milestones(), this.team.streams(),
+      this.knowledge({ pages }).catch((err) => { console.warn('knowledge failed', err?.message || err); return ''; }),
     ]);
+    // Without the Tasks page: in 1:1 only the sender's own tasks; in the group none.
+    const tasks = seeTasks ? allTasks : c.chat === 'direct' ? allTasks.filter((x) => ownersOf(x).includes(c.member.nickname)) : [];
+    const milestones = seeTasks ? allMilestones : [];
     const myTasks = c.chat === 'direct' ? tasks.filter((x) => x.status !== 'done' && ownersOf(x).includes(c.member.nickname)).sort(byDue) : null;
     let out;
     try {
@@ -445,6 +469,7 @@ export class Bot {
   // ======================================================================
   // Drafts: AI suggestion -> card -> someone confirms -> saved
   async startDraft(c, aiTasks, { text, mentioned, members, streams, clarify, before = [] }) {
+    if (!can(c.member, 'tasks', 'edit')) return this.reply(c, [...before, F.textMsg(NO_TASK_EDIT)]);
     const today = this.today();
     const draft = { id: newId(), chat: c.chatId, by: c.member.nickname, created: Date.now(), tasks: [] };
     const questions = [];
@@ -520,6 +545,7 @@ export class Bot {
   }
 
   async confirmDraft(c, draft) {
+    if (!can(c.member, 'tasks', 'edit')) return this.reply(c, F.textMsg(NO_TASK_EDIT));
     const missing = draft.tasks.findIndex((x) => !x.owners.length);
     if (missing >= 0) return this.reply(c, this.ownerPicker(draft, missing, await this.team.members(), `Nobody is on "${draft.tasks[missing].title}" yet. Pick someone first.`));
     const noDue = draft.tasks.findIndex((x) => !x.due && !x.noDue);
@@ -558,11 +584,14 @@ export class Bot {
 
   // ======================================================================
   // Task updates
+  /** Owner, creator or admin, and only when the role may change tasks (same as the board). */
   async canEdit(c, task) {
+    if (!can(c.member, 'tasks', 'edit')) return false;
     return !!task && (ownersOf(task).includes(c.member.nickname) || c.member.admin || task.created_by === c.member.nickname);
   }
 
   async applyUpdate(c, task, action, { text = '', aiDate = '', reason = '' } = {}) {
+    if (!can(c.member, 'tasks', 'edit')) return this.reply(c, F.textMsg(NO_TASK_EDIT));
     if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg("This isn't your task. The owner or an admin can update it."));
     const today = this.today();
     switch (action) {
@@ -744,8 +773,9 @@ export class Bot {
         source: 'line', created: stamp, updated: stamp,
       },
     }, { by: c.member.nickname });
-    // Each decision also lands on the Decisions page as agreed.
-    for (const [i, d] of m.decisions.entries()) {
+    // Each decision also lands on the Decisions page as agreed (only when the saver's role may edit it).
+    const addDecisions = can(c.member, 'decisions', 'edit');
+    for (const [i, d] of (addDecisions ? m.decisions : []).entries()) {
       await this.store.write({
         op: 'set', path: `decisions/${m.id}-${i}`,
         data: { title: d.slice(0, 160), area: 'Meeting', status: 'agreed', outcome: `${m.title} · ${m.date}`, owner: '', due: '', source: 'line', created: stamp, updated: stamp },
@@ -755,8 +785,18 @@ export class Bot {
     const liffId = this.cfg.board?.liffId;
     return this.reply(c, [
       F.meetingMessage(m, this.today(), { saved: true }),
-      liffId ? F.textMsg('See it on the board: Meetings and Decisions pages.', F.quickReply([{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }])) : null,
+      liffId ? F.textMsg(addDecisions ? 'See it on the board: Meetings and Decisions pages.' : 'See it on the board: Meetings page.', F.quickReply([{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }])) : null,
     ]);
+  }
+
+  /** In the group everyone reads the reply: may everyone there see this page? (1:1: true) */
+  async groupMay(c, page) {
+    if (c.chat !== 'group') return true;
+    return atLeast((await this.groupPages(c.chatId))[page], 'view');
+  }
+  /** The pages everyone in this group may see (team.groupPages with LINE's head count). */
+  async groupPages(groupId, members = null) {
+    return this.team.groupPages({ members, groupSize: await this.line.groupSize(groupId) });
   }
 
   // ======================================================================
@@ -783,6 +823,7 @@ export class Bot {
    * money talk, so only in the 1:1 chat. Never guesses a missing number.
    */
   async payCard(c, { students, hours, price }) {
+    if (!can(c.member, 'finance')) return F.textMsg(NO_ACCESS('pay or money'));
     if (c.chat === 'group') return F.textMsg('Pay is private: ask me in our 1:1 chat, e.g. "pay 10 students 10h 300".');
     const bands = ladderBands((await this.boardDocs())['settings/pay']);
     if (!bands.length) return F.textMsg('No pay ladder yet. Add the bands your partners agreed on the board (Classes page > Pay ladder), then ask again.');

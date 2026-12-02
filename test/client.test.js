@@ -103,3 +103,37 @@ test('board client: after LINE sign-in the login parameters are removed from the
   assert.ok(await b.window.claude.use('db'));
   assert.equal(b.ctx.replaced, '/board?keep=1#classes');
 });
+
+test('board client: me() gives the role and LINE profile, can() checks pages, team() posts and reloads', async () => {
+  let role = { nickname: 'Kiak', admin: false, manage: false, roleId: 'tutor', roleName: 'Tutor', pages: { tasks: 'edit', meetings: 'view', finance: 'none' }, lineName: 'Kiak K.', picture: 'https://p/k' };
+  const posted = [];
+  let loads = 0;
+  const b = browser(async (url, opts, json) => {
+    if (url.endsWith('/me')) return json(200, { member: role });
+    if (url.endsWith('/data')) { loads++; return json(200, { docs: {}, etag: 'e' + loads }); }
+    if (url.endsWith('/team')) {
+      posted.push(JSON.parse(opts.body));
+      if (!role.manage) return json(403, { error: 'Only partners can manage the team' });
+      return json(200, { ok: true });
+    }
+    return json(404, {});
+  });
+  const user = await b.window.claude.use('user');
+  const me = await user.me();
+  assert.equal(me.name, 'Kiak', 'old pages read .name');
+  assert.equal(me.roleId, 'tutor');
+  assert.equal(me.lineName, 'Kiak K.');
+  assert.equal(me.picture, 'https://p/k');
+  assert.ok(!('line_user_id' in me));
+  assert.equal(await user.can(), true, 'no page: like before');
+  assert.equal(await user.can('tasks', 'edit'), true);
+  assert.equal(await user.can('meetings', 'edit'), false);
+  assert.equal(await user.can('finance'), false);
+  await assert.rejects(user.team({ op: 'setAccess', nickname: 'Kiak', roleId: 'partner' }), /Only partners/);
+  role = { ...role, manage: true, roleId: 'partner', pages: { finance: 'edit' } };
+  const before = loads;
+  assert.equal(JSON.stringify(await user.team({ op: 'addMember', nickname: 'Pim', roleId: 'tutor' })), '{"ok":true}');
+  assert.ok(loads > before, 'data reloaded');
+  assert.equal((await user.me()).roleId, 'partner', 'my own role refreshed');
+  assert.equal(posted.at(-1).op, 'addMember');
+});

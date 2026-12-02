@@ -28,7 +28,7 @@ cards with buttons rather than long text.
 | `@Delta decisions` | Open decisions first, then the latest agreed ones. No AI. |
 | `@Delta meeting` | Then send meeting notes as text, a voice note or a whiteboard photo (see Meeting notes). |
 | `@Delta hello` · `@Delta <question>` | Small talk gets a short reply. Questions about δelta Edu. are answered only from team data (tasks, classes, decisions, meetings, board notes, `knowledge/delta-edu.md`); if it isn't there, Delta says so. General questions get a short answer marked *(general knowledge, not team data)*. |
-| `@Delta use this group` | (admin, once) makes this the team group. Other groups are ignored and can't take over (to move it, delete the `team_group` row in the Kv tab first). |
+| `@Delta use this group` | (a partner, once) makes this the team group. Other groups are ignored and can't take over (to move it, delete the `team_group` row in the Kv tab first). |
 | `@Delta board` · `@Delta settings` · `@Delta help` | Board button · AI use and pushes this month · how to use. |
 
 **1:1 chat**
@@ -99,6 +99,48 @@ exists: only the admin's name, and only after the setup code), and tapping or ty
 same checks. Each nickname links to one LINE account. Phone numbers and emails never appear in the group and are
 never sent to the AI.
 
+## Roles (who sees what)
+
+Like Discord roles, kept in one board document (`settings/roles`) and checked on the
+server (`src/roles.js`), never just hidden in the page.
+
+- **Partner** (green, locked): every page, can edit everything, and manages the team
+  and the roles. The people in `TEAM_SEED` are partners (Jai, Best, Kiak, Pure), all
+  at the same level. Can't be changed or deleted.
+- **Tutor** (blue, the default for new people): Dashboard, Brands and Team to look at,
+  Tasks, Classes and Timeline to edit, Meetings to read; no Finance, Decisions, Notes
+  or Feedback (and so no pay ladder or budget). Partners can change its pages, name
+  and colour, but not delete it.
+- **More roles**: partners add them on the board's Team page (name, colour, and for
+  each page *none / view / edit*). Deleting a role puts its people back on Tutor.
+
+Pages: dashboard, brands, tasks, classes, finance, timeline, decisions, meetings, notes,
+feedback, team. Board documents belong to a page: `tasks` → Tasks, `milestones` →
+Timeline, `classes`, `finance` + `settings/budget` + `settings/pay` → Finance,
+`decisions`, `meetings`, `notes`, `research/*` → Feedback, `members` + `settings/roles`
+→ Team (only partners change roles). Anything else is for partners only, and
+`contacts/*` is never sent to anyone.
+
+- The board only receives the documents your role may see (the ETag is over those),
+  and a save on a page you can't edit is refused ("Your role can't change this").
+- Team page (partners only, `POST /api/board/team`): change someone's role, add a
+  person (they then link by tapping their name in LINE), remove a person, save the
+  roles. The last partner can't be demoted or removed, and you can't remove yourself.
+- In LINE: `pay` needs Finance, `decisions` needs Decisions, `classes` needs Classes,
+  `team` (everyone's tasks) needs Tasks; adding or changing tasks needs Tasks *edit*.
+  Saved meeting notes add decisions only when the saver may edit Decisions. The AI
+  only uses what the asker's role may see. In the group everyone reads the answer, so
+  the AI, the `team` / `decisions` / `classes` cards and the Monday post (feedback line)
+  use what **everyone on the team list** may see, linked or not yet (the least access).
+  When LINE counts more people in the group than are linked (someone not on the list,
+  or someone removed), or can't say, the Tutor role is the floor too. Ask in the 1:1
+  chat for more.
+- "Admin" in the bot (set up the team group, change anyone's task) = a partner (or,
+  on an old row with no *access* yet, a *role* text of exactly `admin`).
+- Names: the board shows "Nickname (LINE name)" with the LINE profile picture. They
+  are saved when someone links, at each board sign-in (from LINE's verified sign-in)
+  and every morning (LINE profile, free, no pushes). LINE cards keep nicknames only.
+
 ## Classes, decisions and tutor pay
 
 These live on the web board (documents in the Sheet's **Board** tab) and the bot
@@ -123,10 +165,18 @@ reads them; none of them uses the AI or extra pushes.
 
 The bot creates these tabs on first start (an empty Sheet is fine):
 
-- **Members**: `nickname, aliases, role, line_user_id, …`. Put `admin` in *role*
-  for admins (other roles like `founder` or `tutor` are just labels). *aliases*
-  holds other spellings, comma-separated. On first start the tab is filled from
-  `TEAM_SEED`, written `Nick/alias:role`, e.g. `Best:founder, Jai:admin, Kiak:tutor, Pure`.
+- **Members**: `nickname, aliases, role, line_user_id, linked_at, email, phone, line_id,
+  access, line_name, line_picture`. *role* is a free-text label (founder, tutor…);
+  *access* is the role id (`partner`, `tutor` or one you made on the board; empty or
+  unknown = tutor). *line_name* / *line_picture* are the LINE profile for the board
+  (filled by the bot). *aliases* holds other spellings, comma-separated. On first start
+  the tab is filled from `TEAM_SEED`, written `Nick/alias:role`, e.g.
+  `Best:founder, Jai:admin, Kiak:tutor, Pure`; these people get access `partner`.
+  On a Sheet from before roles, everyone already listed becomes a partner once (when
+  nobody has an access yet; a start that fails half-way finishes on the next one);
+  people added later default to tutor. Nicknames must differ by more than punctuation
+  ("Jai." next to "Jai" is refused); spaces typed around a nickname are fine. Add or remove
+  people and change roles on the board's Team page (or by hand here).
   To re-link someone (new phone or account), clear their `line_user_id`.
 - **Tasks**: `title, owner, stream (the brand tag: Uni / LITE / Both), status,
   priority, start, due, blocker, …, parent`. You can edit rows by hand: keep `status` to
@@ -232,7 +282,9 @@ The page never writes on its own: every write comes from a button someone taps.
   members go straight in; someone in the team group who hasn't linked yet taps
   their name once (same rules as in the chat), which also links them for the
   bot's messages. The session is a signed cookie. The board gets a read-only
-  member list (nickname, role) and never sees LINE user ids.
+  member list (`members/m-<nick>`: nickname, label, role, LINE name and picture,
+  linked) and never sees LINE user ids, phone numbers or emails. What else it gets
+  depends on the role (see Roles).
 
 **Setting it up (once)**
 
@@ -274,7 +326,8 @@ answers from the same summary.
 For questions, the AI gets the task list, milestones, **`knowledge/delta-edu.md`**
 (public facts only: brands, courses, approach, team roles; edit and redeploy) and
 from the board: team **Notes**, **Decisions**, **Meetings**, upcoming **Classes**
-and the feedback summary (`src/knowledge.js`, up to ~9,000 characters). **This
+and the feedback summary (`src/knowledge.js`, up to ~9,000 characters), each only
+when the asker's role may see that page (in the group: everyone on the team list's). **This
 repo is public**: private facts (equity, the pay ladder, prices not agreed yet,
 open partner decisions, the roadmap) go on the board's Notes page, never in this
 repo. Contacts are never sent; phone numbers and emails are masked.
@@ -322,10 +375,11 @@ Without `SHEET_ID` the bot uses an in-memory sheet (data is lost on restart).
 - `src/ai/`: Gemini / Claude providers, model fallback, usage counter, prompts + JSON schemas (`brain.js`, `meeting.js`)
 - `src/knowledge.js`, `knowledge/delta-edu.md`: what the AI knows for questions
 - `src/research.js`: Google Form responses → the board's Feedback page
-- `src/sheets.js`, `src/team.js`: the Sheet as a database; members, tasks, brand tags
+- `src/sheets.js`, `src/team.js`: the Sheet as a database; members (roles, LINE profile, team changes), tasks, brand tags
+- `src/roles.js`: roles and page access (partner, tutor, custom), document → page map
 - `src/line.js`: replies, counted pushes, @mentions
 - `src/richmenu.js`, `scripts/rich-menu.js`, `scripts/rich-menu/`: the 1:1 menu bar
-- `src/board/`: `store.js` (documents ↔ Sheet), `auth.js` (LINE Login, cookie), `routes.js`; `board/`: the page and `client.js`
+- `src/board/`: `store.js` (documents ↔ Sheet, filtered by role), `auth.js` (LINE Login, cookie, LINE name/picture), `routes.js` (incl. the Team API); `board/`: the page and `client.js` (`use('user')`: `me()`, `can(page, level)`, `team(op)`)
 - `src/app.js`: HTTP routes (`/webhook`, `/health`, `/cron/tick`); `src/index.js` wires it all up
 - `scripts/setup.sh`: deploy (with the Norse guard)
 

@@ -4,20 +4,24 @@
 //   2. the web board's documents (private, in the Sheet): team notes, decisions,
 //      upcoming classes, meetings, feedback form summary
 // The tutor pay ladder (settings/pay) is never sent: the bot computes pay itself.
+// Roles (src/roles.js): each section only when the reader's role may see that page
+// (notes, decisions, meetings, classes, feedback). In the group: the least privileged member's.
 // Privacy rule: no phone numbers or emails ever go to the AI. Contact fields are
 // dropped and anything that looks like a phone number or email is masked.
 
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { atLeast } from './roles.js';
 
 const FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'knowledge', 'delta-edu.md');
 
 // Board collections worth knowing, in order of usefulness, with a label for the AI.
+// [collection, label, page whose view it needs]
 const COLLECTIONS = [
-  ['notes', 'Team notes (private, written by the team)'],
-  ['decisions', 'Decisions (status open = not agreed yet; agreed = final)'],
-  ['meetings', 'Meetings'],
+  ['notes', 'Team notes (private, written by the team)', 'notes'],
+  ['decisions', 'Decisions (status open = not agreed yet; agreed = final)', 'decisions'],
+  ['meetings', 'Meetings', 'meetings'],
 ];
 // Never sent: who to call and how. (contacts/* is skipped as a whole.)
 const PRIVATE_KEYS = /^(email|e-?mail|phone|tel|mobile|line|lineid|line_id|contact|address|customer)$/i;
@@ -74,19 +78,24 @@ export function baseKnowledge() {
   return readFileSync(FILE, 'utf8').split('\n').filter((l) => l.startsWith('- ') || /^\s{2,}\S/.test(l)).join('\n');
 }
 
-/** Text for the AI from the board's documents (path -> data). `max` caps the size. */
-export function buildKnowledge(docs = {}, { max = 9000, today = '' } = {}) {
+/**
+ * Text for the AI from the board's documents (path -> data). `max` caps the size.
+ * `pages` ({ page: 'none'|'view'|'edit' }) limits it to what the reader's role may see; omitted = all.
+ */
+export function buildKnowledge(docs = {}, { max = 9000, today = '', pages = null } = {}) {
+  const see = (page) => !pages || atLeast(pages[page], 'view');
   const parts = [];
   const base = baseKnowledge();
   if (base) parts.push(`δelta Edu. basics:\n${base}`);
   const classes = Object.entries(docs).filter(([p, d]) => p.startsWith('classes/') && d?.date && d.status !== 'cancelled' && (!today || d.date >= today))
     .map(([, d]) => d).sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`));
-  if (classes.length) {
+  if (classes.length && see('classes')) {
     parts.push(`Upcoming classes (${classes.length}):\n${classes.slice(0, 25).map((c) => `- ${c.date} ${c.time || ''} ${scrub(c.course || '')} (${c.brand || '-'}) tutor ${c.tutor || '?'}${c.students ? `, ${c.students} students` : ''}`.replace(/\s+/g, ' ')).join('\n')}`);
   }
   const research = docs['research/summary'];
-  if (research) parts.push(researchText(research));
-  for (const [coll, label] of COLLECTIONS) {
+  if (research && see('feedback')) parts.push(researchText(research));
+  for (const [coll, label, page] of COLLECTIONS) {
+    if (!see(page)) continue;
     const rows = Object.entries(docs).filter(([p]) => p.split('/')[0] === coll).map(([, d]) => line(d, coll === 'notes' ? 1500 : 320)).filter(Boolean);
     if (rows.length) parts.push(`${label} (${rows.length}):\n${rows.slice(0, 25).map((r) => '- ' + r).join('\n')}`);
   }

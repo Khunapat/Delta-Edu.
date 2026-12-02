@@ -130,6 +130,7 @@ test('1:1 updates without AI: done, postpone, blocked; group sees ✓ and the bl
 
 test('buttons: date picker postpones; only owners or admin can change a task', async () => {
   const w = await makeWorld();
+  await w.setRole('Kiak', 'tutor'); // partners may change any task; a tutor only their own
   const [t] = await w.team.createTasks([{ title: 'Price list', owners: ['Best'], due: '2026-11-18' }], 'Jai');
   assert.match(flat(await w.tap('Kiak', `a=td&t=${t.id}`)), /isn't your task/);
   await w.tap('Best', `a=tp&t=${t.id}`, { date: '2026-11-24' });
@@ -234,8 +235,9 @@ test('a typed answer only counts in the chat where the bot asked', async () => {
 test('TEAM_SEED carries aliases and roles', async () => {
   const w = await makeWorld({ link: false });
   const ms = await w.team.members();
-  assert.deepEqual(ms.map((m) => [m.nickname, m.aliases, m.role, m.admin]), [
-    ['Jai', ['J'], 'admin', true], ['Best', [], 'founder', false], ['Kiak', ['Kiakky'], 'tutor', false],
+  // Everyone in TEAM_SEED is a partner (role id); "role" stays their free-text label.
+  assert.deepEqual(ms.map((m) => [m.nickname, m.aliases, m.role, m.roleId, m.admin, m.manage]), [
+    ['Jai', ['J'], 'admin', 'partner', true, true], ['Best', [], 'founder', 'partner', true, true], ['Kiak', ['Kiakky'], 'tutor', 'partner', true, true],
   ]);
   assert.equal((await w.team.memberByName('khun kiakky')).nickname, 'Kiak');
 });
@@ -290,8 +292,9 @@ test('no Thai text in any card or reply the bot sends', async () => {
 
 test('tap your name: new people get "Who are you?" buttons instead of typing; same team-only rules', async () => {
   const w = await makeWorld({ link: false });
+  for (const n of ['Best', 'Kiak']) await w.setRole(n, 'tutor');
   w.client.groupMembers = new Map([['Cteam', new Set(['Ujai', 'Ubest', 'Ukiak'])]]);
-  // before the group exists: only the admin's name is offered
+  // before the group exists: only the admins' (partners') names are offered
   const follow = async (uid) => { await w.bot.handle({ type: 'follow', replyToken: 'r', source: { type: 'user', userId: uid } }); return w.client.lastReply(); };
   let card = await follow('Ujai');
   assert.deepEqual(postbacks(card), [], 'no names before the setup code');

@@ -260,12 +260,42 @@
     return ready;
   }
 
+  // ---------- who am I, roles and the Team page ----------
+  const LEVEL = { none: 0, view: 1, edit: 2 };
+  /** The signed-in member for the page: never a LINE user id (the server doesn't send one). */
+  function meInfo() {
+    return {
+      name: me.nickname, nickname: me.nickname, admin: !!me.admin, manage: !!me.manage,
+      roleId: me.roleId || 'tutor', roleName: me.roleName || '', pages: clone(me.pages || {}),
+      lineName: me.lineName || '', picture: me.picture || '',
+    };
+  }
+  /** can() = true (old pages); can('finance') / can('tasks', 'edit') = the role allows it. */
+  function canDo(page, level) {
+    if (!page || !me) return !!me;
+    if (!me.pages || !(page in me.pages)) return !!me.manage;
+    return (LEVEL[me.pages[page]] || 0) >= (LEVEL[level || 'view'] || 1);
+  }
+  /**
+   * Team page (partners): team({ op: 'setAccess', nickname, roleId }) | addMember | removeMember | saveRoles.
+   * Resolves { ok: true } after the data (and my own role) reload; rejects with the server's message.
+   */
+  async function teamOp(body) {
+    const r = await http('/api/board/team', { method: 'POST', body: JSON.stringify(body || {}) }).catch(() => ({ ok: false, status: 0, body: null }));
+    if (!r.ok) throw Object.assign(new Error((r.body && r.body.error) || 'Could not save'), { code: r.status === 401 ? 'revoked' : r.status === 403 ? 'forbidden' : 'failed' });
+    const who = await http('/api/board/me').catch(() => null);
+    if (who && who.ok && who.body && who.body.member) me = who.body.member;
+    etag = '';
+    await load().catch(() => {});
+    return { ok: true };
+  }
+
   window.claude = Object.assign(window.claude || {}, {
     use: async (name) => {
       if (name === 'db') return connect();
       if (name === 'user') {
         await connect();
-        return me ? { can: async () => true, me: async () => ({ name: me.nickname }) } : null;
+        return me ? { can: async (page, level) => canDo(page, level), me: async () => meInfo(), team: teamOp } : null;
       }
       return null;
     },

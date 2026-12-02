@@ -13,7 +13,10 @@ google.options({ timeout: 20_000 });
 import { withLock } from './lock.js';
 
 export const SCHEMA = {
-  Members: ['nickname', 'aliases', 'role', 'line_user_id', 'linked_at', 'email', 'phone', 'line_id'],
+  // role = a free-text label (founder, tutor…); access = the role id for the board and bot
+  // (src/roles.js); line_name / line_picture = the LINE profile, shown on the board.
+  Members: ['nickname', 'aliases', 'role', 'line_user_id', 'linked_at', 'email', 'phone', 'line_id',
+    'access', 'line_name', 'line_picture'],
   // Same field names as the team board (title, owner, stream, status, ...).
   Tasks: ['id', 'title', 'owner', 'stream', 'status', 'priority', 'start', 'due', 'blocker', 'notify',
     'created', 'updated', 'created_by', 'done_at', 'source', 'reminded', 'overdue_tagged', 'extra',

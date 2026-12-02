@@ -75,6 +75,12 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
 - Web board (the team's claude.ai dashboard design in δelta colours): Dashboard,
   Brands, Tasks, Classes (+ pay calculator and ladder), Timeline, Decisions,
   Meetings, Notes, Feedback, Team.
+- Roles like Discord (`src/roles.js`, doc `settings/roles`, Members column `access`):
+  Partner (Jai, Best, Kiak, Pure; locked, everything, manages the team) and Tutor
+  (default; no finance, decisions, notes, feedback) plus custom roles from the Team
+  page. Enforced on the server (filtered snapshot, refused writes, `/api/board/team`),
+  in bot commands (pay, decisions, classes) and in what the AI is told (group = least
+  access). Board shows "Nick (LINE name)" + LINE picture (`line_name`, `line_picture`).
 
 ## Open items (as of the last session)
 - Not deployed yet: walk Jai through setup step by step (new LINE OA + Messaging

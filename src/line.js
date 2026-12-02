@@ -87,6 +87,15 @@ export class Line {
     return n;
   }
 
+  /** How many people are in a group right now (free call, not cached; the bot itself not counted). null when LINE can't say. */
+  async groupSize(groupId) {
+    if (!groupId || !String(groupId).startsWith('C')) return null;
+    try {
+      const n = Number((await this.client.getGroupMemberCount(groupId))?.count);
+      return Number.isFinite(n) ? n : null;
+    } catch (err) { console.warn('group count failed', err?.message || err); return null; }
+  }
+
   /**
    * Push with budget control (see the top of this file). Returns true when sent.
    * `essential` may use the last 10%; `low` also waits when the month is ahead of pace.
@@ -123,6 +132,15 @@ export class Line {
       const p = groupId ? await this.client.getGroupMemberProfile(groupId, userId) : await this.client.getProfile(userId);
       return p?.displayName || '';
     } catch { return ''; }
+  }
+
+  /** LINE profile { lineName, picture } for the board (free: not a push), or null. */
+  async profile(userId) {
+    if (!userId) return null;
+    try {
+      const p = await this.client.getProfile(userId);
+      return p ? { lineName: p.displayName || '', picture: p.pictureUrl || '' } : null;
+    } catch { return null; }
   }
 
   /** true / false, or null when LINE could not be asked (treat as "not now"). */

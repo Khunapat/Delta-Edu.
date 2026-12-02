@@ -6,6 +6,12 @@ import { Bot } from '../src/bot.js';
 import { Scheduler } from '../src/scheduler.js';
 import { BoardStore } from '../src/board/store.js';
 import { loadConfig } from '../src/config.js';
+import { BoardAuth } from '../src/board/auth.js';
+import { boardRouter } from '../src/board/routes.js';
+import { makeApp } from '../src/app.js';
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export const ADMIN_CODE = 'c0de1234';
 
@@ -14,6 +20,7 @@ export class FakeLineClient {
     this.replies = []; this.pushes = [];
     this.groupMembers = null; // Map groupId -> Set(userId); null = everyone is in every group
     this.lineQuota = null;    // { limit, used } to act like LINE's own count; null = offline
+    this.profiles = {};       // userId -> { displayName, pictureUrl } (or an Error to throw)
   }
   async replyMessage(r) { this.replies.push(r); }
   async pushMessage(r) { this.pushes.push(r); }
@@ -22,7 +29,11 @@ export class FakeLineClient {
   async getMessageQuota() { if (!this.lineQuota) throw new Error('offline'); return { type: 'limited', value: this.lineQuota.limit }; }
   async getMessageQuotaConsumption() { if (!this.lineQuota) throw new Error('offline'); return { totalUsage: this.lineQuota.used }; }
   async showLoadingAnimation() {}
-  async getProfile() { return { displayName: 'x' }; }
+  async getProfile(uid) {
+    const p = this.profiles[uid];
+    if (p instanceof Error) throw p;
+    return p || { displayName: 'x' };
+  }
   async getMessageContent(id) { const buf = this.content?.[id] || Buffer.from('fake'); return (async function* () { yield buf; })(); }
   async getGroupMemberProfile(groupId, userId) {
     if (this.groupMembers && !this.groupMembers.get(groupId)?.has(userId)) throw Object.assign(new Error('Not found'), { status: 404 });
@@ -64,6 +75,8 @@ export async function makeWorld({ now = new Date('2026-11-16T02:00:00Z'), link =
   const w = {
     cfg, backend, db, team, client, line, provider, ai, bot, scheduler, store,
     setNow(d) { clock = new Date(d).getTime(); },
+    /** Give a member a role (Members tab "access"), e.g. w.setRole('Kiak', 'tutor'). */
+    async setRole(nick, roleId) { await db.update('Members', 'nickname', nick, { access: roleId }); },
     uid: { Jai: 'Ujai', Best: 'Ubest', Kiak: 'Ukiak' },
     group: 'Cteam',
     async dm(who, text) { await bot.handle({ type: 'message', replyToken: 'r', source: { type: 'user', userId: w.uid[who] || who }, message: { type: 'text', text } }); return client.lastReply(); },
@@ -97,4 +110,32 @@ export function postbacks(msgs) {
   const out = [];
   JSON.stringify(msgs, (k, v) => { if (k === 'data' && typeof v === 'string') out.push(v); return v; });
   return out;
+}
+
+/**
+ * The board API on a random port. `verify` stands in for LINE's ID token check (the token
+ * is the LINE user id unless a test says otherwise). Returns { call, login, logout, close, base }.
+ */
+export async function serveBoard(w, { verify = async (t) => ({ sub: t }) } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'board-'));
+  writeFileSync(join(dir, 'index.html'), '<!DOCTYPE html><html><body>\n<script>\nwindow.page = 1;\n</script></body></html>');
+  const auth = new BoardAuth({ secret: 's', channelId: 'c', team: w.team, linker: w.bot, verify });
+  const board = boardRouter({ store: w.store, auth, init: async () => {}, liffId: '1-x', pageFile: join(dir, 'index.html'), onChange: (c) => w.bot.boardChanged(c) });
+  const app = makeApp({ cfg: { ...w.cfg, line: { channelSecret: 'x', channelAccessToken: 't' } }, init: async () => {}, bot: w.bot, scheduler: w.scheduler, board });
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  const raw = [];
+  const call = async (path, { method = 'GET', body, headers = {} } = {}) => {
+    const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: body && JSON.stringify(body) });
+    const set = r.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    const text = await r.text();
+    raw.push(text);
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* 304 / html */ }
+    return { status: r.status, json, etag: r.headers.get('etag') };
+  };
+  const login = async (idToken) => { cookie = ''; return call('/api/board/login', { method: 'POST', body: { idToken } }); };
+  return { base, call, login, raw, close: () => server.close(), logout: () => { cookie = ''; } };
 }

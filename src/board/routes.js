@@ -6,7 +6,8 @@
 //   POST /api/board/link     LIFF ID token + nickname -> link (bot's rules) + session
 //   GET  /api/board/me       who am I (401 when not signed in)
 //   GET  /api/board/data     every document, with an ETag (304 when unchanged)
-//   POST /api/board/write    { op: set|update|delete, path, data }
+//   POST /api/board/write    { op: set|update|delete, path, data }   (pages the role may edit)
+//   POST /api/board/team     partners only: { op: setAccess|addMember|removeMember|saveRoles, ... }
 
 import express from 'express';
 import { readFileSync, existsSync } from 'node:fs';
@@ -47,7 +48,7 @@ export function preparePage(html, { liffId = '', logoSvg = '' } = {}) {
   return { html: html.slice(0, at + 1) + inject + html.slice(at + 1), missing };
 }
 
-export function boardRouter({ store, auth, init, onChange = async () => {}, liffId = '', pageFile = join(ROOT, 'index.html') }) {
+export function boardRouter({ store, auth, init, team = store.team, onChange = async () => {}, liffId = '', pageFile = join(ROOT, 'index.html') }) {
   const r = express.Router();
   let page = null;
   const loadPage = () => {
@@ -103,7 +104,7 @@ export function boardRouter({ store, auth, init, onChange = async () => {}, liff
 
   api.get('/data', signedIn, async (req, res) => {
     try {
-      const { docs, etag } = await store.snapshot();
+      const { docs, etag } = await store.snapshot(req.member);
       const tag = `"${etag}"`;
       res.set('ETag', tag).set('Cache-Control', 'no-cache');
       if (req.get('if-none-match') === tag) return res.status(304).end();
@@ -117,7 +118,7 @@ export function boardRouter({ store, auth, init, onChange = async () => {}, liff
   api.post('/write', signedIn, async (req, res) => {
     const { op, path, data } = req.body || {};
     try {
-      const out = await store.write({ op, path, data }, { by: req.member.nickname });
+      const out = await store.write({ op, path, data }, { by: req.member.nickname, member: req.member });
       // Before replying: Cloud Run may pause the CPU once the response is sent.
       await onChange({ path, ...out, member: req.member }).catch((err) => console.warn('board change hook failed', err?.message || err));
       res.json({ ok: true, doc: out.after });
@@ -127,8 +128,33 @@ export function boardRouter({ store, auth, init, onChange = async () => {}, liff
     }
   });
 
+  // The Team page: who has which role, add or remove people, edit the roles. Partners only.
+  api.post('/team', signedIn, async (req, res) => {
+    const me = req.member;
+    if (!me.manage) return res.status(403).json({ error: 'Only partners can manage the team' });
+    const b = req.body || {};
+    try {
+      if (b.op === 'setAccess') await team.setAccess(String(b.nickname || ''), String(b.roleId || ''));
+      else if (b.op === 'addMember') await team.addMember({ nickname: b.nickname, roleId: String(b.roleId || ''), label: b.label });
+      else if (b.op === 'removeMember') await team.removeMember(String(b.nickname || ''), { by: me.nickname });
+      else if (b.op === 'saveRoles') {
+        await store.write({ op: 'set', path: 'settings/roles', data: { roles: b.roles } }, { by: me.nickname, member: me });
+      } else return res.status(400).json({ error: 'bad op' });
+      await team.db?.log?.(me.nickname, 'board', 'team:' + b.op, [b.nickname, b.roleId].filter(Boolean).join(' '));
+      res.json({ ok: true });
+    } catch (err) {
+      if (!err.status) console.error('team change failed', err?.message || err);
+      res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not save' });
+    }
+  });
+
   r.use('/api/board', api);
   return r;
 }
 
-const publicMember = (m) => ({ nickname: m.nickname, admin: !!m.admin });
+/** Who is signed in, for the page: role and LINE profile, never the LINE user id. */
+export const publicMember = (m) => ({
+  nickname: m.nickname, admin: !!m.admin, manage: !!m.manage, roleId: m.roleId || 'tutor', roleName: m.roleName || '',
+  pages: { ...(m.pages || {}) }, lineName: String(m.line_name || ''),
+  picture: /^https:\/\//.test(m.line_picture || '') ? m.line_picture : '',
+});

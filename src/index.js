@@ -21,12 +21,11 @@ const line = new Line({ token: cfg.line.channelAccessToken, db, monthlyLimit: cf
 const ai = new Ai({ cfg, db });
 const store = new BoardStore({ db, team });
 // What Delta knows for questions: knowledge/delta-edu.md + the web board's documents (cached a minute).
-let known = { at: 0, text: '' };
-async function knowledge() {
-  if (Date.now() - known.at < 60_000) return known.text;
-  const { docs } = await store.snapshot();
-  known = { at: Date.now(), text: buildKnowledge(docs, { today: team.today() }) };
-  return known.text;
+// `pages`: what the reader's role may see (src/roles.js), so a tutor's answer never uses notes or decisions.
+let known = { at: 0, docs: {} };
+async function knowledge({ pages = null } = {}) {
+  if (Date.now() - known.at >= 60_000) known = { at: Date.now(), docs: (await store.snapshot()).docs };
+  return buildKnowledge(known.docs, { today: team.today(), pages });
 }
 const bot = new Bot({ cfg, db, team, line, ai, knowledge, store });
 const research = new Research({ store });
@@ -38,6 +37,8 @@ function init() {
     await db.init();
     const n = await team.seedMembers(cfg.teamSeed);
     if (n) console.log(`seeded ${n} members`);
+    const p = await team.migrateAccess(); // roles arrive: the people already listed become partners (once)
+    if (p) console.log(`${p} members set as partners`);
   })().catch((err) => { ready = null; throw err; });
   return ready;
 }

@@ -4,6 +4,9 @@
 
 import { randomBytes } from 'node:crypto';
 import { normalizeDate, todayKey } from './dates.js';
+import { loadRoles, withRole, leastPages } from './roles.js';
+import { withLock } from './lock.js';
+import { slug } from './board/store.js';
 
 export const STATUSES = ['todo', 'doing', 'blocked', 'done'];
 export const STATUS_LABEL = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done' };
@@ -38,17 +41,45 @@ export class Team {
     this.db = db;
     this.tz = timeZone;
     this.now = now;
+    this.locks = new Map();
   }
 
   today() { return todayKey(this.tz, this.now()); }
   stamp() { return this.now().toISOString(); }
 
   // ---- members ----
+  /**
+   * Members with their role (src/roles.js): roleId, roleName, roleColor, pages, manage, admin.
+   * `role` stays the free-text label from the Sheet (founder, tutor…).
+   */
   async members() {
-    return (await this.db.all('Members')).filter((m) => m.nickname.trim()).map((m) => ({
-      ...m, nickname: m.nickname.trim(), aliases: splitList(m.aliases), admin: /admin/i.test(m.role),
-    }));
+    const [rows, roles] = await Promise.all([this.db.all('Members'), this.roles()]);
+    // sheetNick: the cell exactly as typed ("Mew " with a space), the key for Sheet updates.
+    return rows.filter((m) => m.nickname.trim()).map((m) => withRole({
+      ...m, nickname: m.nickname.trim(), sheetNick: m.nickname, aliases: splitList(m.aliases),
+    }, roles));
   }
+  /** Change one Members row (found by its cell as typed). Throws 409 when the row is gone. */
+  async updateMember(m, patch) {
+    const r = await this.db.update('Members', 'nickname', m.sheetNick ?? m.nickname, patch);
+    if (!r) throw httpError(409, `${m.nickname} changed in the Sheet meanwhile. Reload and try again.`);
+    return r;
+  }
+  /**
+   * What the group chat may be told: everyone there reads the answer, so for each page the
+   * lowest level among everyone on the team list (linked or not: a new tutor is in the
+   * group before they tap their name). When LINE says the group has more people than are
+   * linked (someone not on the list, or someone removed from it), or the count is unknown,
+   * the Tutor role is the floor too.
+   */
+  async groupPages({ members = null, groupSize = null } = {}) {
+    const [list, roles] = await Promise.all([members || this.members(), this.roles()]);
+    const linked = list.filter((m) => m.line_user_id).length;
+    const strangers = !Number.isFinite(groupSize) || groupSize > linked;
+    const tutor = roles.find((r) => r.id === 'tutor');
+    return leastPages(strangers ? [...list, { pages: tutor.pages }] : list);
+  }
+  async roles() { return loadRoles(this.db); }
   async memberByUserId(uid) { return uid ? (await this.members()).find((m) => m.line_user_id === uid) || null : null; }
   /** Nickname or alias, ignoring พี่/น้อง/คุณ, case and spaces. */
   async memberByName(name) {
@@ -56,16 +87,112 @@ export class Team {
     if (!n) return null;
     return (await this.members()).find((m) => normName(m.nickname) === n || m.aliases.some((a) => normName(a) === n)) || null;
   }
-  /** First start only. Each entry: "Nick[/alias/alias][:role]", e.g. "Best:founder" or "Jai/เจ:admin". */
+  /**
+   * First start only. Each entry: "Nick[/alias/alias][:role]", e.g. "Best:founder" or "Jai/เจ:admin".
+   * The people in TEAM_SEED are the partners (access = partner).
+   */
   async seedMembers(seed) {
     if (!seed?.length || (await this.members()).length) return 0;
     const rows = seed.map((s) => {
       const [names, role = ''] = s.split(':').map((x) => x.trim());
       const [nick, ...aliases] = names.split('/').map((x) => x.trim()).filter(Boolean);
-      return { nickname: nick || '', aliases: aliases.join(', '), role };
+      return { nickname: nick || '', aliases: aliases.join(', '), role, access: 'partner' };
     }).filter((r) => r.nickname);
     await this.db.insert('Members', rows);
     return rows.length;
+  }
+  /**
+   * Once, when roles arrive on an existing Sheet: if nobody has an "access" yet, everyone
+   * already on the list is a partner (the founding team). After that, new people are tutors.
+   * Who to migrate is decided once and kept in Kv, so a failure part-way (Sheets quota, a
+   * timeout) is finished on the next start instead of leaving the rest as tutors.
+   */
+  async migrateAccess() {
+    if (await this.db.kvGet('roles_migrated', false)) return 0;
+    let todo = await this.db.kvGet('roles_migrate_todo', null);
+    if (!Array.isArray(todo)) {
+      const rows = (await this.db.all('Members')).filter((m) => m.nickname.trim());
+      todo = rows.some((m) => String(m.access || '').trim()) ? [] : rows.map((m) => m.nickname);
+      if (todo.length) await this.db.kvSet('roles_migrate_todo', todo);
+    }
+    let n = 0;
+    for (const nick of todo) {
+      // Idempotent: a row done before a failure (or changed since) is left as it is.
+      const r = await this.db.update('Members', 'nickname', nick, (cur) => (String(cur.access || '').trim() ? {} : { access: 'partner' }));
+      if (r) n++;
+    }
+    await this.db.kvSet('roles_migrated', true);
+    if (todo.length) await this.db.kvDel('roles_migrate_todo');
+    return n;
+  }
+
+  /**
+   * LINE name and picture for the board. `undefined` keeps what is there; the picture must be
+   * an https address (anything else is cleared). Writes only when something changed.
+   */
+  async saveProfile(nickname, { lineName, picture } = {}) {
+    const patch = {};
+    if (lineName !== undefined) patch.line_name = cleanLineName(lineName);
+    if (picture !== undefined) patch.line_picture = cleanPicture(picture);
+    if (!Object.keys(patch).length) return false;
+    const cur = (await this.db.all('Members')).find((m) => m.nickname.trim() === nickname);
+    if (!cur || Object.entries(patch).every(([k, v]) => (cur[k] || '') === v)) return false;
+    await this.db.update('Members', 'nickname', cur.nickname, patch);
+    return true;
+  }
+
+  // ---- team admin (board Team page, partners only; checks in src/board/routes.js) ----
+  /** Give someone a role. The last partner can't stop being one. */
+  async setAccess(nickname, roleId) {
+    return withLock(this.locks, 'members-admin', async () => {
+      const [members, roles] = await Promise.all([this.members(), this.roles()]);
+      const m = members.find((x) => x.nickname === String(nickname || ''));
+      if (!m) throw httpError(404, `"${nickname}" isn't on the team list`);
+      const role = roles.find((r) => r.id === roleId);
+      if (!role) throw httpError(400, 'That role no longer exists');
+      if (m.roleId === 'partner' && roleId !== 'partner' && members.filter((x) => x.roleId === 'partner').length <= 1) {
+        throw httpError(400, `${m.nickname} is the last partner. Make someone else a partner first.`);
+      }
+      await this.updateMember(m, { access: roleId });
+      return { ok: true };
+    });
+  }
+
+  /** New person on the team list (they link from LINE by tapping their name). */
+  async addMember({ nickname, roleId, label = '' } = {}) {
+    return withLock(this.locks, 'members-admin', async () => {
+      const nick = String(nickname ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
+      if (!nick || nick.length > 30) throw httpError(400, 'The nickname needs 1 to 30 characters');
+      if (/[,،]/.test(nick)) throw httpError(400, 'No commas in a nickname');
+      const [members, roles] = await Promise.all([this.members(), this.roles()]);
+      const n = normName(nick);
+      const low = nick.toLowerCase();
+      const taken = members.find((m) => [m.nickname, ...m.aliases].some((a) => a.toLowerCase() === low || normName(a) === n));
+      if (taken) throw httpError(400, `"${nick}" is already on the team list (${taken.nickname})`);
+      // The board keys people by slug (members/m-<slug>): "Jai." and "Jai" would share one.
+      const same = members.find((m) => slug(m.nickname) === slug(nick));
+      if (same) throw httpError(400, `"${nick}" is too close to ${same.nickname}. Pick a more different nickname.`);
+      if (!roles.some((r) => r.id === roleId)) throw httpError(400, 'Pick a role');
+      const role = String(label ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40);
+      await this.db.insert('Members', { nickname: nick, aliases: '', role, access: roleId });
+      return { ok: true };
+    });
+  }
+
+  /** Take someone off the team list (their LINE link goes with the row). */
+  async removeMember(nickname, { by = '' } = {}) {
+    return withLock(this.locks, 'members-admin', async () => {
+      const members = await this.members();
+      const m = members.find((x) => x.nickname === String(nickname || ''));
+      if (!m) throw httpError(404, `"${nickname}" isn't on the team list`);
+      if (by && m.nickname === by) throw httpError(400, "You can't remove yourself. Ask another partner.");
+      if (m.roleId === 'partner' && members.filter((x) => x.roleId === 'partner').length <= 1) {
+        throw httpError(400, `${m.nickname} is the last partner and can't be removed`);
+      }
+      const gone = await this.db.remove('Members', 'nickname', m.sheetNick ?? m.nickname);
+      if (!gone) throw httpError(409, `${m.nickname} changed in the Sheet meanwhile. Reload and try again.`);
+      return { ok: true };
+    });
   }
   /** Link a LINE user to a nickname from the team list. */
   async link(name, uid) {
@@ -74,9 +201,9 @@ export class Team {
     if (m.line_user_id && m.line_user_id !== uid) return { ok: false, reason: 'taken', member: m };
     const already = await this.memberByUserId(uid);
     if (already && already.nickname !== m.nickname) {
-      await this.db.update('Members', 'nickname', already.nickname, { line_user_id: '', linked_at: '' });
+      await this.updateMember(already, { line_user_id: '', linked_at: '' });
     }
-    await this.db.update('Members', 'nickname', m.nickname, { line_user_id: uid, linked_at: this.stamp() });
+    await this.updateMember(m, { line_user_id: uid, linked_at: this.stamp() });
     return { ok: true, member: { ...m, line_user_id: uid } };
   }
 
@@ -167,6 +294,18 @@ export function withFamily(tasks) {
       _subDone: subs.filter((x) => x.status === 'done').length,
     };
   });
+}
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+/** A LINE display name for the board: no control characters or angle brackets, at most 60. */
+export function cleanLineName(s) {
+  return String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+/** A LINE profile picture: https only (anything else -> ''). */
+export function cleanPicture(s) {
+  const v = String(s ?? '').trim();
+  return /^https:\/\/[^\s"'<>()\\]+$/.test(v) && v.length <= 500 ? v : '';
 }
 
 export function byDue(a, b) {

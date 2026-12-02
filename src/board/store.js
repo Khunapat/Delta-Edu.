@@ -4,6 +4,11 @@
 //                                        `parent` = id of the parent task, '' = none)
 //   milestones/<id>  <-> Milestones tab
 //   anything else    <-> Board tab       (one row per document: path, JSON in parts)
+//   members/m-<nick>  read-only, from the Members tab (role, LINE name and picture; never ids or contacts)
+//   settings/roles    the roles (src/roles.js): always there, built-ins when never saved
+//
+// Roles: snapshot(member) gives only the documents that member's role may see, and
+// write(..., { member }) refuses pages the role can't edit. The bot's own calls (no member) see all.
 //
 // The board page talks in documents (like a tiny Firestore): set, update
 // (shallow merge), delete. Fields the Sheet has no column for (e.g. a task's
@@ -12,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import { normalizeDate } from '../dates.js';
 import { withLock } from '../lock.js';
+import { ROLES_PATH, canView, canWrite, hiddenPath, normalizeRoles, validateRoles } from '../roles.js';
 
 const PART = 45000;                 // a Sheet cell holds 50,000 characters
 const MAX_DOC = 900_000;            // one document (e.g. an imported table) at most ~0.9 MB
@@ -77,8 +83,11 @@ export class BoardStore {
     this.locks = new Map();
   }
 
-  /** Every document the board shows: { docs: { path: data }, etag }. */
-  async snapshot() {
+  /**
+   * Every document the board shows: { docs: { path: data }, etag }. With a member, only what
+   * their role may see (the ETag is over those documents only).
+   */
+  async snapshot(member = null) {
     const [tasks, ms, board, members] = await Promise.all([
       this.db.all('Tasks'), this.db.all('Milestones'), this.db.all('Board'), this.team.members(),
     ]);
@@ -93,7 +102,7 @@ export class BoardStore {
     for (const r of ms) if (r.id && r.title) docs[`milestones/${r.id}`] = msToDoc(r);
     const parts = new Map();
     for (const r of board) {
-      if (!validPath(r.path)) continue;
+      if (!validPath(r.path) || hiddenPath(r.path)) continue; // contacts/*: never sent anywhere
       const list = parts.get(r.path) || [];
       list.push([Number(r.part) || 0, r.json || '']);
       parts.set(r.path, list);
@@ -101,16 +110,18 @@ export class BoardStore {
     for (const [path, list] of parts) {
       try { docs[path] = JSON.parse(list.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join('')); } catch { /* half-written: skip */ }
     }
-    // Read-only team list (nickname, role, linked) for pickers: never LINE ids or contacts.
+    // Roles: always the full list (partner and tutor even when never saved).
+    const saved = docs[ROLES_PATH] || {};
+    docs[ROLES_PATH] = { roles: normalizeRoles(saved), updated: str(saved.updated), by: str(saved.by) };
+    // Read-only team list for pickers and the Team page: never LINE ids or contacts.
+    // Two nicknames with one slug ("Jai" and "Jai." typed in the Sheet) get -2, -3… so nobody is overwritten.
     for (const m of members) {
-      docs[`members/m-${slug(m.nickname)}`] = { nickname: m.nickname, role: String(m.role || ''), admin: !!m.admin, linked: !!m.line_user_id };
+      const base = `members/m-${slug(m.nickname)}`;
+      let path = base;
+      for (let i = 2; docs[path]; i++) path = `${base}-${i}`;
+      docs[path] = memberDoc(m);
     }
-    // The Team page starts from the bot's member list until someone edits it.
-    if (!Object.keys(docs).some((p) => p.startsWith('contacts/'))) {
-      for (const m of members) {
-        docs[`contacts/m-${slug(m.nickname)}`] = { nick: m.nickname, first: m.nickname, last: '', status: 'active', email: '', tel: '', line: '' };
-      }
-    }
+    if (member) for (const p of Object.keys(docs)) if (!canView(member, p)) delete docs[p];
     const etag = createHash('sha1').update(JSON.stringify(docs)).digest('hex').slice(0, 16);
     return { docs, etag };
   }
@@ -149,12 +160,15 @@ export class BoardStore {
    * Apply one write. op: 'set' (replace), 'update' (shallow merge, doc must exist), 'delete'.
    * Returns { before, after } so callers can react (e.g. notify new owners).
    */
-  async write({ op, path, data = {} }, { by = '' } = {}) {
+  async write({ op, path, data = {} }, { by = '', member = null } = {}) {
     if (!validPath(path)) throw httpError(400, 'bad path');
     if (!['set', 'update', 'delete'].includes(op)) throw httpError(400, 'bad op');
     if (op !== 'delete' && (typeof data !== 'object' || data === null || Array.isArray(data))) throw httpError(400, 'bad data');
     const [coll, id] = path.split('/');
     if (coll === 'members') throw httpError(403, 'The team list comes from the Members tab in the Sheet');
+    if (hiddenPath(path)) throw httpError(403, 'Contacts are not kept on the board');
+    // From the board (a signed-in member): only pages their role may edit.
+    if (member && !canWrite(member, path)) throw httpError(403, "Your role can't change this");
     // Task writes run one at a time, so the parent check and the row update see no other
     // task write in between (two opposite parent links can't both pass and make a loop).
     if (coll === 'tasks') return withLock(this.locks, 'tasks-write', () => this.applyWrite(op, path, coll, id, data, by));
@@ -164,8 +178,10 @@ export class BoardStore {
   async applyWrite(op, path, coll, id, data, by) {
     const before = await this.get(path);
     if (op === 'update' && !before) throw httpError(404, 'not found');
-    const after = op === 'delete' ? null : op === 'update' ? deepMerge(before, data) : { ...data };
+    let after = op === 'delete' ? null : op === 'update' ? deepMerge(before, data) : { ...data };
     const stamp = this.now().toISOString();
+    // Roles are checked strictly (partner locked, tutor kept, known pages only).
+    if (path === ROLES_PATH && after) after = { roles: validateRoles(after.roles), updated: stamp, by };
 
     if (coll === 'tasks') {
       if (op === 'delete') await this.db.replaceRows('Tasks', (r) => r.id === id, []);
@@ -210,5 +226,14 @@ export function deepMerge(base, patch) {
 }
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || createHash('sha1').update(String(s)).digest('hex').slice(0, 8); }
+/** What the board may know about a member. */
+export function memberDoc(m) {
+  return {
+    nickname: m.nickname, label: String(m.role || ''), roleId: m.roleId, roleName: m.roleName, roleColor: m.roleColor,
+    admin: !!m.admin, manage: !!m.manage, linked: !!m.line_user_id,
+    lineName: String(m.line_name || ''), picture: /^https:\/\//.test(m.line_picture || '') ? m.line_picture : '',
+  };
+}
+
+export function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || createHash('sha1').update(String(s)).digest('hex').slice(0, 8); }
 export function httpError(status, message) { return Object.assign(new Error(message), { status }); }
