@@ -20,6 +20,8 @@ import { can, atLeast } from './roles.js';
 const DRAFT_TTL_MS = 24 * 3600_000;
 const NEW_TASK = /^(?:new task|task|งานใหม่)\s*[:：]/i;
 // "meeting notes: …" / "meeting: …" (or the old Thai "ประชุม: …") with the notes after it
+/** An action item as saved on the board's meeting (one line): "Jai, Kiak: Make the flyer (2026-12-05)"; "?" = nobody yet. */
+export const actionLine = (a) => `${a.owners.join(', ') || '?'}: ${a.title}${a.due ? ` (${a.due})` : ''}`;
 const MEETING_INLINE = /^(?:meeting(?:\s+notes?)?|minutes|บันทึกประชุม|สรุปประชุม|ประชุม)\s*[:：]\s*([\s\S]+)$/i;
 const MEETING_TTL_MS = 24 * 3600_000;
 const AWAIT_TTL_MS = 30 * 60_000;
@@ -497,6 +499,7 @@ export class Bot {
       const stream = normBrand(a.stream) || streams.find((s) => normName(s) === normName(a.stream)) || DEFAULT_BRAND;
       const task = { title: String(a.title || '').trim().slice(0, 120), owners, due, stream, priority: a.priority || 'med' };
       if (a.meeting) task.meeting = a.meeting; // an action item from meeting notes: the task links to that meeting
+      if (a.meeting && a.action) task.action = String(a.action).slice(0, 300); // and to its line there (kept when the title is edited)
       if (!task.title) continue;
       draft.tasks.push(task);
       if (dueOptions) questions.push({ kind: 'date', i: draft.tasks.length - 1, word: parsed.word, options: dueOptions });
@@ -754,7 +757,9 @@ export class Bot {
     const card = F.meetingMessage(m, today);
     if (!out.actions.length) return this.reply(c, card);
     // Action items become task cards to confirm, with the usual questions about people and dates.
-    return this.startDraft(c, out.actions.slice(0, 5).map((a) => ({ title: a.title, owners: a.owners, due_text: a.due_text, due_date: a.due_date, stream: '', priority: 'med', meeting: m.id })), {
+    // Each task also keeps its action line as the board will show it, so the line counts as made
+    // even after the title is changed on the card.
+    return this.startDraft(c, out.actions.slice(0, 5).map((a, i) => ({ title: a.title, owners: a.owners, due_text: a.due_text, due_date: a.due_date, stream: '', priority: 'med', meeting: m.id, action: m.actions[i] ? actionLine(m.actions[i]) : '' })), {
       text: '', mentioned: [], members, streams: await this.team.streams(), clarify: '', before: [card],
     });
   }
@@ -770,7 +775,7 @@ export class Bot {
         date: m.date, title: m.title, attendees: m.attendees.join(', '),
         notes: [m.summary, ...(m.questions.length ? ['Open questions:', ...m.questions.map((q) => '- ' + q)] : [])].filter(Boolean).join('\n'),
         decisions: m.decisions.join('\n'),
-        actions: m.actions.map((a) => `${a.owners.join(', ') || '?'}: ${a.title}${a.due ? ` (${a.due})` : ''}`).join('\n'),
+        actions: m.actions.map(actionLine).join('\n'),
         source: 'line', created: stamp, updated: stamp,
       },
     }, { by: c.member.nickname });

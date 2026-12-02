@@ -1197,7 +1197,7 @@ button.pchip:hover span{text-decoration:underline}
       status: STATUS[d.status] ? d.status : "todo", due: isDate(str(d.due)) ? str(d.due) : "",
       priority: PRIO[d.priority] ? d.priority : "med", blocker: str(d.blocker),
       start: isDate(str(d.start)) ? str(d.start) : "", notify: d.notify !== false, updated: str(d.updated), created: str(d.created),
-      parent: str(d.parent), meeting: str(d.meeting) };
+      parent: str(d.parent), meeting: str(d.meeting), action: str(d.action) };
   }
   // ---- parents and subtasks: a task's parent is another task's id; a missing (deleted) parent counts as none ----
   let tmapOf = null, tmap = new Map(), kidsMap = new Map();
@@ -1300,14 +1300,20 @@ button.pchip:hover span{text-decoration:underline}
           onclick:(e)=>{ e.stopPropagation(); openMeetingRead(m); }}, h("span",null,"📝 "+m.title))
       : h("span",{class:"mchip",title:"From meeting: "+meetLabel(m)}, h("span",null,"📝 "+m.title));
   }
-  /** An action item line ("Jai, Kiak: Make the flyer (2026-12-05)") -> { title, owner (team nicknames only), due }. */
-  function parseAction(line){
+  /** An action item line ("Jai, Kiak: Make the flyer (2026-12-05)") -> { title, owner (team nicknames only), due }.
+      fromLine: the bot wrote it, always "owners: title" ("?" = nobody), so the part before the first ": " is people
+      even when they aren't on the team list. A line typed on the board loses its prefix only when every part of it
+      is "?" or a team name, so "SAT: book venue" or "Note: call parents" keep their label. */
+  function parseAction(line, fromLine){
     const raw = str(line); let text = raw, names = [];
-    const pm = raw.match(/^([^:\d]{1,40}):\s*(.+)$/);
-    if (pm){
-      const parts = pm[1].split(/\s*[,\u060C&\/]\s*|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);
-      // "Name:" or "A, B:" (or the bot's "?:"), not a sentence like "Ask about pricing: SAT or GED"
-      if (parts.length && parts.every(p => p === "?" || memberByName(p) || /^\S{1,20}$/.test(p))){ names = parts; text = pm[2].trim(); }
+    const cut = raw.indexOf(": ");
+    if (fromLine && cut > 0){ names = splitNames(raw.slice(0, cut)); text = raw.slice(cut+2).trim(); }
+    else {
+      const pm = raw.match(/^([^:\d]{1,40}):\s*(.+)$/);
+      if (pm){
+        const parts = splitNames(pm[1]);
+        if (parts.length && parts.every(p => p === "?" || memberByName(p))){ names = parts; text = pm[2].trim(); }
+      }
     }
     let due = "";
     const dm = text.match(/\(\s*(\d{4}-\d{2}-\d{2})\s*\)/);
@@ -1316,13 +1322,31 @@ button.pchip:hover span{text-decoration:underline}
     names.forEach(n => { const m = memberByName(n); if (m && !owners.includes(m.nickname)) owners.push(m.nickname); });
     return { title: text || raw, owner: owners.join(", "), due };
   }
-  /** What came out of a meeting: linked tasks and decisions, decision lines not recorded yet, action items not made into tasks yet. */
+  function splitNames(s){ return s.split(/\s*[,\u060C&\/]\s*|\s+and\s+/i).map(x=>x.trim()).filter(Boolean); }
+  /** A decision saved from this meeting: linked by its meeting field, or (bot builds before that field) by the id <meeting>-<n>. */
+  function decOfMeeting(d, m){ return d.meeting === m.id || (!d.meeting && d.id.startsWith(m.id+"-") && /^\d+$/.test(d.id.slice(m.id.length+1))); }
+  /** What came out of a meeting: linked tasks and decisions, decision lines not recorded yet, action items not made into tasks yet.
+      Each decision covers at most one decision line and each task at most one action line: first by the id/line they were
+      made from (so an edited title still counts), then by title (a task's owners must include the line's team owners). */
   function meetingLinks(m){
     const tasks = state.tasks.filter(t=>t.meeting===m.id);
-    const decs = state.decisions.filter(d=>d.meeting===m.id);
-    const decLines = lines(m.decisions).map((text, i) => ({ text, i })).filter(x => !decs.some(d => sameText(d.title, x.text.slice(0,160))));
-    const actions = lines(m.actions).map(line => Object.assign({ line }, parseAction(line)))
-      .filter(a => !tasks.some(t => sameText(t.title, a.title) || sameText(t.title, a.line)));
+    const decs = state.decisions.filter(d=>decOfMeeting(d, m));
+    const usedD = new Set();
+    const dl = lines(m.decisions).map((text, i) => ({ text, i, by: null }));
+    dl.forEach(x => { const d = decs.find(d => d.id === m.id+"-"+x.i); if (d){ x.by = d; usedD.add(d); } });
+    dl.forEach(x => { if (x.by) return; const d = decs.find(d => !usedD.has(d) && sameText(d.title, x.text.slice(0,160))); if (d){ x.by = d; usedD.add(d); } });
+    const decLines = dl.filter(x => !x.by).map(x => ({ text: x.text, i: x.i }));
+    const fromLine = m.source === "line";
+    const al = lines(m.actions).map(line => Object.assign({ line, by: null }, parseAction(line, fromLine)));
+    const usedT = new Set();
+    al.forEach(a => { const t = tasks.find(t => !usedT.has(t) && t.action && sameText(t.action, a.line)); if (t){ a.by = t; usedT.add(t); } });
+    al.forEach(a => {
+      if (a.by) return;
+      const want = a.owner ? a.owner.split(", ") : [];
+      const t = tasks.find(t => !usedT.has(t) && (sameText(t.title, a.title) || sameText(t.title, a.line)) && want.every(o => hasOwner(t, o)));
+      if (t){ a.by = t; usedT.add(t); }
+    });
+    const actions = al.filter(a => !a.by).map(({ by, ...a }) => a);
     return { tasks, decs, decLines, actions };
   }
   /** "From meeting" select for the task and decision dialogs: None + meetings, newest first. */
@@ -1584,11 +1608,13 @@ button.pchip:hover span{text-decoration:underline}
   }
 
   // A freshly shown view: one quick fade for the whole page (no blur, no staggered reveal),
-  // then the bars and numbers grow in place. Everything is readable from the first frame.
+  // then the bars grow in place. Numbers count up only on the first page of a visit; after that
+  // a page switch shows the real numbers from the first frame.
+  let counted = false;
   function enter(root){
     if (REDUCE) return;
     anim(root, [{opacity:.35, transform:"translateY(4px)"},{opacity:1, transform:"none"}], {duration:MOTION.enter, easing:"ease-out"});
-    root.querySelectorAll(".kpi .value:not(.fin-v), .kpi .fin-v .n, .tstat .v, .sum-tiles .v, .donut-wrap .center").forEach((el) => countUp(el, MOTION.count));
+    if (!counted){ counted = true; root.querySelectorAll(".kpi .value:not(.fin-v), .kpi .fin-v .n, .tstat .v, .sum-tiles .v, .donut-wrap .center").forEach((el) => countUp(el, MOTION.count)); }
     const grow = (sel, kf) => root.querySelectorAll(sel).forEach((el) => anim(el, kf, {duration:MOTION.bars, easing:EASE}));
     grow(".tstat .pbar i, .qbar .fill, .li .pbar i", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]);
     grow(".hbar-fill", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]);
@@ -3157,7 +3183,7 @@ button.pchip:hover span{text-decoration:underline}
     t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),
       owner:preset.owner != null ? preset.owner : (preset.parent ? "" : state.meName||""),
       status:"todo",due:isDate(preset.due) ? preset.due : "",start:preset.start != null ? (isDate(preset.start) ? preset.start : "") : (preset.parent ? "" : todayISO()),priority:"med",blocker:"",notify:true,parent:preset.parent||"",
-      meeting:preset.meeting||""};
+      meeting:preset.meeting||"", action:preset.meeting && preset.action ? str(preset.action).slice(0,300) : ""};
     // "From meeting": only for roles that can see meetings; otherwise the saved link is kept as it is
     const iMeet = canView("meetings") ? meetingSelect(t.meeting) : null;
     const iTitle = inputEl("text", t.title, {required:true,maxlength:"140",placeholder:"What needs doing?"});
@@ -3188,6 +3214,8 @@ button.pchip:hover span{text-decoration:underline}
       if (parent && !taskMap().has(parent)){ toast("That parent task was deleted. Pick another one or None."); iParent.redraw(); return false; }
       // Like the server, only a changed parent is checked, so an old loop never blocks a save.
       if (parent && !isNew && parent !== (t.parent||"") && (parent === t.id || descendantIds(t.id).has(parent))){ toast("That task is one of this task's subtasks, so it can't be its parent."); return false; }
+      // Made from a meeting's action line: remember the line, so it counts as made even if the title was changed here
+      if (isNew && t.action && body.meeting === t.meeting) body.action = t.action;
       if (isNew){ body.created = stamp(); return write(()=>state.db.collection('tasks').add(body), preset.parent ? "Subtask added" : "Task added"); }
       return write(()=>state.db.doc('tasks/'+t.id).update(body), "Task saved");
     }, roOpts("tasks", { onClose: preset.back || null, onDelete: isNew ? null : () => deleteTasks([t.id]),
@@ -3291,6 +3319,8 @@ button.pchip:hover span{text-decoration:underline}
     }
     function draw(){
       const m = meetingById(id) || m0, L = meetingLinks(m);
+      // a recorded line has left the list: it may be recorded again if that decision is ever deleted
+      recording.forEach(k => { const [mid, i] = k.split("\n"); if (mid === m.id && !L.decLines.some(y => String(y.i) === i)) recording.delete(k); });
       const seeDec = canView("decisions"), seeTasks = canView("tasks"), editDec = canEdit("decisions"), editTasks = canEdit("tasks");
       const decItems = seeDec
         ? L.decs.map(d => h("li",{class:"mi click","data-dec":d.id,role:"button",tabindex:"0",title:"Open decision",onclick:()=>openDecDialog(d, {back}),
@@ -3298,7 +3328,8 @@ button.pchip:hover span{text-decoration:underline}
             h("span",{class:"tag "+d.status}, DSTATUS[d.status]), h("span",{class:"mt wrap-any"}, d.title)))
           .concat(L.decLines.map(x => h("li",{class:"mi","data-line":String(x.i)},
             h("span",{class:"tag todo"},"Not recorded"), h("span",{class:"mt wrap-any"}, x.text),
-            editDec ? h("button",{class:"btn sm primary",type:"button",onclick:()=>recordDecision(m, x)},"Record decision") : null)))
+            editDec ? h("button",{class:"btn sm primary",type:"button",disabled:recording.has(m.id+"\n"+x.i),
+              onclick:(e)=>{ e.currentTarget.disabled = true; recordDecision(m, x); }},"Record decision") : null)))
         : lines(m.decisions).map(x => h("li",{class:"mi"}, h("span",{class:"mt wrap-any"}, x)));
       const taskItems = seeTasks ? L.tasks.slice().sort((a,b)=>(a.status==="done")-(b.status==="done") || (a.due||"9").localeCompare(b.due||"9")).map(t => {
         const late = isOverdue(t, today);
@@ -3310,7 +3341,7 @@ button.pchip:hover span{text-decoration:underline}
       }) : [];
       const actItems = L.actions.map((a, k) => h("li",{class:"mi","data-action":String(k)},
         h("span",{class:"mt wrap-any"}, a.line),
-        editTasks ? h("button",{class:"btn sm primary",type:"button",onclick:()=>openTaskDialog(null, {title:a.title, owner:a.owner, due:a.due, meeting:m.id, back})},"Make task") : null));
+        editTasks ? h("button",{class:"btn sm primary",type:"button",onclick:()=>openTaskDialog(null, {title:a.title, owner:a.owner, due:a.due, meeting:m.id, action:a.line, back})},"Make task") : null));
       const done = L.tasks.filter(t=>t.status==="done").length;
       body.replaceChildren(...[
         h("div",{class:"meta-line"}, [fmtDate(m.date), m.attendees, m.source==="line" ? "from LINE" : ""].filter(Boolean).join(" · ")),
@@ -3324,15 +3355,24 @@ button.pchip:hover span{text-decoration:underline}
     meetPanel = { el: body, draw };
     modal(m0.title, body, null, { wide:true, extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",onclick:()=>openMeetingDialog(meetingById(id) || m0)},"Edit") : null });
   }
-  /** A decision line from a meeting -> an agreed decision linked to it (the id the bot would have used when free). */
+  /** A decision line from a meeting -> an agreed decision linked to it (the id the bot would have used when free).
+      A line that already has its decision (even under a changed title) is never written again, and a click while
+      the first write is still on its way does nothing. */
+  const recording = new Set();
   async function recordDecision(m, x){
     if (!canEdit("decisions")) return false;
+    const key = m.id+"\n"+x.i;
+    if (recording.has(key)) return false;
+    if (!meetingLinks(m).decLines.some(y => y.i === x.i)) return false;
     const title = x.text.slice(0,160);
-    if (state.decisions.some(d => d.meeting === m.id && sameText(d.title, title))) return false;
     const body = { title, area:"Meeting", status:"agreed", outcome:m.title+(m.date ? " · "+m.date : ""), owner:"", due:"", meeting:m.id, source:"board", created:stamp(), updated:stamp() };
     const id = m.id+"-"+x.i;
     const free = /^[A-Za-z0-9_-]{1,80}$/.test(id) && !state.decisions.some(d => d.id === id);
-    return write(() => free ? state.db.doc('decisions/'+id).set(body) : state.db.collection('decisions').add(body), "Decision recorded");
+    recording.add(key); if (meetPanel) meetPanel.draw();
+    const ok = await write(() => free ? state.db.doc('decisions/'+id).set(body) : state.db.collection('decisions').add(body), "Decision recorded");
+    // after a good write the line stays pending until the new decision arrives, so it can't be recorded twice
+    if (!ok){ recording.delete(key); if (meetPanel) meetPanel.draw(); }
+    return ok;
   }
   function openMeetingDialog(m){
     const isNew = !m;

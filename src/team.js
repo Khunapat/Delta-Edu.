@@ -258,6 +258,8 @@ export class Team {
       overdue_tagged: '',
       // The meeting the task came from (an action item in meeting notes), '' = none.
       meeting: String(d.meeting || '').trim(),
+      // The meeting's action line it was made from (board doc field "action"), kept when the title is edited.
+      extra: d.meeting && d.action ? JSON.stringify({ action: String(d.action).slice(0, 300) }) : '',
     }));
     await this.db.insert('Tasks', rows);
     return rows;

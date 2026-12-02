@@ -249,7 +249,8 @@ Decision → Task → Timeline → Class → Finance): **Dashboard, Meetings, De
 Tasks, Timeline, Classes, Finance, Brands, Notes, Feedback, Team** (each shown only
 when your role may see it). Tasks and Timeline sit next to each other, and both page
 heads have a **Board | Calendar | Timeline** switch that keeps the same brand / owner
-filter. Page switches are instant (short transitions; none with reduced motion). Pages:
+filter. Page switches are instant (short transitions; none with reduced motion; numbers
+count up only on the first page of a visit). Pages:
 
 - **Dashboard**: KPI cards, brand progress (one horizontal bar per brand; Uni,
   LITE and Both always listed, an empty track at 0%), next milestone, deadlines, classes
@@ -283,9 +284,16 @@ filter. Page switches are instant (short transitions; none with reduced motion).
 - **Meetings**: each meeting shows its **Decisions** (recorded ones, plus lines not yet
   recorded with **Record decision**), its **Tasks** (tasks whose `meeting` is this
   meeting: status, owners, due; click opens the task) and **Action items not yet
-  tasks** with **Make task** (title without the leading `Name:`, owner when that name
-  is on the team, due from a `(YYYY-MM-DD)` in the line) and **+ Add task from this
-  meeting**. The list shows "3 tasks · 1 done" and "2 decisions" per meeting.
+  tasks** with **Make task** (title without the leading `Name:` when that name is on
+  the team, or always on a meeting saved from LINE, whose lines are `owners: title`;
+  owner when that name is on the team; due from a `(YYYY-MM-DD)` in the line) and
+  **+ Add task from this meeting**. A task made from an action line keeps that line
+  (task field `action`, in the Sheet's `extra` column), so the line counts as done even
+  after the title is changed on the LINE card or in the dialog; otherwise a task covers
+  one line with the same title (and owners). A decision line counts as recorded when
+  `decisions/<meeting id>-<n>` exists (any title, also from bot builds without the
+  `meeting` field) or a linked decision has its title; it is never recorded twice.
+  The list shows "3 tasks · 1 done" and "2 decisions" per meeting.
   The task and decision dialogs have a **From meeting** pick; linked tasks and
   decisions show a 📝 chip that opens the meeting.
 - **Decisions** (open / agreed / dropped; `meeting` = the meeting it came from),

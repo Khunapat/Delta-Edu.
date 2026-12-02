@@ -79,23 +79,34 @@ test('board "0 open": owner names match nicknames and aliases (case, spaces, @, 
   assert.match(block('function workload(name, open, today)'), /hasOwner\(t,name\)/);
 });
 
-test('board meeting flow: action lines -> task presets; decisions and tasks linked by meeting id', () => {
-  const { state, memberByName } = names([{ nickname: 'Jai', aliases: [] }, { nickname: 'Kiak', aliases: [] }, { nickname: 'Pure', aliases: [] }]);
-  const env = { state, str, lines, isDate, memberByName, byStr: (f) => (a, b) => String(f(a) || '').localeCompare(String(f(b) || '')) };
-  const { parseAction, meetingLinks, sameText } = run([
+/** parseAction, meetingLinks and recordDecision from the page, on a team of Jai, Kiak, Pure (+ Best when asked). */
+function meetingHelpers(members = [{ nickname: 'Jai', aliases: [] }, { nickname: 'Kiak', aliases: ['Kiakky'] }, { nickname: 'Pure', aliases: [] }], extra = {}) {
+  const N = names(members);
+  const state = Object.assign(N.state, { decisions: [], tasks: [], meetings: [] }, extra.state || {});
+  const env = { state, str, lines, isDate, memberByName: N.memberByName, hasOwner: N.hasOwner, canEdit: () => true, stamp: () => 'now',
+    write: extra.write || (async (fn) => { await fn(); return true; }), meetPanel: null };
+  const src = [
     block('const sameText = (a,b) =>') + ';',
-    block('function parseAction(line)'),
+    block('function parseAction(line, fromLine)'),
+    block('function splitNames(s)'),
+    block('function decOfMeeting(d, m)'),
     block('function meetingLinks(m)'),
-  ].join('\n'), env, 'parseAction, meetingLinks, sameText');
+    'const recording = new Set();',
+    block('async function recordDecision(m, x)'),
+  ].join('\n');
+  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording') };
+}
+
+test('board meeting flow: action lines -> task presets; decisions and tasks linked by meeting id', () => {
+  const { state, parseAction, meetingLinks, sameText } = meetingHelpers();
   assert.deepEqual(parseAction('Jai: SAT Math flyer (2026-12-10)'), { title: 'SAT Math flyer', owner: 'Jai', due: '2026-12-10' });
   assert.deepEqual(parseAction('Kiak, Pure: Call the venue'), { title: 'Call the venue', owner: 'Kiak, Pure', due: '' });
   assert.deepEqual(parseAction('?: Draft the welcome email (2026-12-01)'), { title: 'Draft the welcome email', owner: '', due: '2026-12-01' });
-  assert.deepEqual(parseAction('Somchai: book the room'), { title: 'book the room', owner: '', due: '' }, 'a name not on the team: no owner');
   assert.deepEqual(parseAction('Ask about pricing: SAT or GED'), { title: 'Ask about pricing: SAT or GED', owner: '', due: '' }, 'a sentence keeps its colon');
   assert.deepEqual(parseAction('Call at 10:30'), { title: 'Call at 10:30', owner: '', due: '' });
   assert.ok(sameText(' SAT  math Flyer', 'sat math flyer'));
 
-  state.tasks = [{ id: 't1', title: 'SAT Math flyer', meeting: 'g1', status: 'doing' }, { id: 't2', title: 'Other', meeting: 'g2' }, { id: 't3', title: 'Call the venue', meeting: '' }];
+  state.tasks = [{ id: 't1', title: 'SAT Math flyer', owner: 'Jai', meeting: 'g1', status: 'doing' }, { id: 't2', title: 'Other', meeting: 'g2' }, { id: 't3', title: 'Call the venue', meeting: '' }];
   state.decisions = [{ id: 'g1-0', title: 'Open SAT Math in January', meeting: 'g1' }, { id: 'd9', title: 'Price the LITE course', meeting: '' }];
   const L = meetingLinks({ id: 'g1', decisions: 'Open SAT Math in January\n- Price the LITE course', actions: 'Jai: SAT Math flyer (2026-12-10)\nKiak, Pure: Call the venue' });
   assert.deepEqual(L.tasks.map((t) => t.id), ['t1']);
@@ -104,35 +115,94 @@ test('board meeting flow: action lines -> task presets; decisions and tasks link
   assert.deepEqual(L.actions.map((a) => a.title), ['Call the venue'], 'only tasks linked to this meeting count as made');
 });
 
+test('board meeting flow: an owner prefix is cut only when it is people (bot lines: always; typed lines: team names)', () => {
+  const { parseAction } = meetingHelpers();
+  // typed on the board: a label that isn't a team name stays in the title ("SAT" is the exam)
+  for (const line of ['Note: check the room', 'Venue: book the hall', 'SAT: book venue', 'Budget: ask Best for numbers', 'Somchai: book the room'])
+    assert.deepEqual(parseAction(line), { title: line, owner: '', due: '' }, line);
+  assert.deepEqual(parseAction('kiakky & @Jai: Prepare slides'), { title: 'Prepare slides', owner: 'Kiak, Jai', due: '' }, 'aliases and @ are team names');
+  // written by the bot ("owners: title"): owners not on the team list are still cut, but aren't owners
+  assert.deepEqual(parseAction("P' Ploy: call venue", true), { title: 'call venue', owner: '', due: '' });
+  assert.deepEqual(parseAction('Ajarn Somchai, Kiak: book room (2026-12-04)', true), { title: 'book room', owner: 'Kiak', due: '2026-12-04' });
+  assert.deepEqual(parseAction('?: Ask about pricing: SAT or GED', true), { title: 'Ask about pricing: SAT or GED', owner: '', due: '' }, 'only the first ": "');
+  assert.deepEqual(parseAction('No prefix at all', true), { title: 'No prefix at all', owner: '', due: '' });
+});
+
+test('board meeting flow: each task covers one action line; same title for two people; edited titles still count', () => {
+  const { state, meetingLinks } = meetingHelpers();
+  // two people with the same job: only Kiak's is a task, Jai's stays listed
+  state.tasks = [{ id: 'a3', title: 'Prepare slides', owner: 'Kiak', meeting: 'm1' }];
+  let L = meetingLinks({ id: 'm1', source: 'board', actions: 'Kiak: Prepare slides\nJai: Prepare slides' });
+  assert.deepEqual(L.actions.map((a) => a.line), ['Jai: Prepare slides']);
+  // a task can't cover two lines, even with no owners on the lines
+  state.tasks = [{ id: 'a4', title: 'Prepare slides', owner: 'Kiak', meeting: 'm1' }];
+  L = meetingLinks({ id: 'm1', source: 'board', actions: 'Prepare slides\nPrepare slides' });
+  assert.equal(L.actions.length, 1);
+  // LINE: the title was changed on the draft card, the task keeps its line ("action")
+  state.tasks = [{ id: 'b1', title: 'Prepare Thermo slides week 1', owner: 'Best', meeting: 'm2', action: 'Best: Write Thermo slides' }];
+  L = meetingLinks({ id: 'm2', source: 'line', actions: 'Best: Write Thermo slides\nKiak: Post the schedule (2026-12-05)' });
+  assert.deepEqual(L.actions.map((a) => a.line), ['Kiak: Post the schedule (2026-12-05)']);
+  // LINE: an owner not on the team list still matches the task made in LINE by its title
+  state.tasks = [{ id: 'b2', title: 'call venue', owner: 'Pure', meeting: 'm3' }];
+  assert.deepEqual(meetingLinks({ id: 'm3', source: 'line', actions: "P' Ploy: call venue" }).actions, []);
+});
+
+test('board meeting flow: decision lines are recorded once (changed title, old bot decisions, double click)', async () => {
+  const writes = [];
+  let release; const gate = new Promise((r) => { release = r; });
+  const { state, meetingLinks, recordDecision } = meetingHelpers(undefined, {
+    state: { db: {
+      doc: (p) => ({ set: async (d) => { writes.push(['set', p, d]); } }),
+      collection: (c) => ({ add: async (d) => { writes.push(['add', c, d]); } }) } },
+    write: async (fn) => { await gate; await fn(); return true; },
+  });
+  // m1-0 was saved by the bot and later retitled: line 0 is recorded; 2 lines -> 2 decisions in the list count
+  state.decisions = [{ id: 'm1-0', title: 'Open SAT in January', meeting: 'm1' }];
+  const m1 = { id: 'm1', title: 'Weekly', date: '2026-12-01', decisions: 'Open SAT in Jan\nPrice the LITE course' };
+  let L = meetingLinks(m1);
+  assert.deepEqual(L.decLines, [{ text: 'Price the LITE course', i: 1 }]);
+  assert.equal(L.decs.length + L.decLines.length, 2);
+  assert.equal(await (release(), recordDecision(m1, { text: 'Open SAT in Jan', i: 0 })), false, 'recorded line: nothing written');
+  assert.equal(writes.length, 0);
+  // a double click while the first write is on its way writes once
+  const [a, b] = await Promise.all([recordDecision(m1, { text: 'Price the LITE course', i: 1 }), recordDecision(m1, { text: 'Price the LITE course', i: 1 })]);
+  assert.deepEqual([a, b], [true, false]);
+  assert.deepEqual(writes.map((w) => w[1]), ['decisions/m1-1']);
+  // a decision saved by an older bot build (no meeting field, id <meeting>-<n>) counts for its meeting
+  state.decisions = [{ id: 'g1-0', title: 'Open SAT Math in January', meeting: '' }, { id: 'g10-0', title: 'Other meeting', meeting: '' }];
+  const g1 = { id: 'g1', title: 'Old', date: '2026-11-01', decisions: 'Open SAT Math in January' };
+  L = meetingLinks(g1);
+  assert.deepEqual([L.decs.map((d) => d.id), L.decLines], [['g1-0'], []]);
+  assert.equal(await recordDecision(g1, { text: 'Open SAT Math in January', i: 0 }), false);
+  assert.equal(writes.length, 1);
+});
+
 test('board meeting flow: Record decision and Make task send the contract bodies', async () => {
   const writes = [];
-  const state = { decisions: [{ id: 'g1-0', title: 'Open SAT', meeting: 'g1' }], db: {
+  const { recordDecision } = meetingHelpers(undefined, { state: { decisions: [{ id: 'g1-0', title: 'Open SAT', meeting: 'g2' }], db: {
     doc: (p) => ({ set: async (d) => { writes.push(['set', p, d]); } }),
-    collection: (c) => ({ add: async (d) => { writes.push(['add', c, d]); } }) } };
-  const env = { state, canEdit: () => true, stamp: () => 'now', write: async (fn) => { await fn(); return true; } };
-  const { recordDecision } = run([block('const sameText = (a,b) =>') + ';', block('async function recordDecision(m, x)')].join('\n'), { ...env, str }, 'recordDecision');
-  const m = { id: 'g1', title: 'Weekly partners meeting', date: '2026-12-01' };
+    collection: (c) => ({ add: async (d) => { writes.push(['add', c, d]); } }) } } });
+  const m = { id: 'g1', title: 'Weekly partners meeting', date: '2026-12-01', decisions: 'Open SAT\nPrice the LITE course' };
   assert.equal(await recordDecision(m, { text: 'Price the LITE course', i: 1 }), true);
   assert.deepEqual(writes.at(-1), ['set', 'decisions/g1-1', { title: 'Price the LITE course', area: 'Meeting', status: 'agreed', outcome: 'Weekly partners meeting · 2026-12-01',
     owner: '', due: '', meeting: 'g1', source: 'board', created: 'now', updated: 'now' }]);
-  // the id the bot would use is taken: a new id instead of overwriting
-  assert.equal(await recordDecision(m, { text: 'Another one', i: 0 }), true);
+  // the id the bot would use is held by another meeting's decision: a new id instead of overwriting
+  assert.equal(await recordDecision(m, { text: 'Open SAT', i: 0 }), true);
   assert.equal(writes.at(-1)[0], 'add');
-  // already recorded on this meeting: nothing written
-  const n = writes.length;
-  assert.equal(await recordDecision(m, { text: 'open sat', i: 0 }), false);
-  assert.equal(writes.length, n);
 
-  // Make task opens the task dialog prefilled with the meeting; the dialog saves it
+  // Make task opens the task dialog prefilled with the meeting and its line; the dialog saves both
   const read = block('function openMeetingRead(m0)');
-  assert.match(read, /openTaskDialog\(null, \{title:a\.title, owner:a\.owner, due:a\.due, meeting:m\.id, back\}\)/);
+  assert.match(read, /openTaskDialog\(null, \{title:a\.title, owner:a\.owner, due:a\.due, meeting:m\.id, action:a\.line, back\}\)/);
   assert.match(read, /"Record decision"/);
+  assert.match(read, /disabled:recording\.has\(/, 'the button is off while its write is on its way');
   assert.match(read, /"Add task from this meeting"/);
   const dlg = block('function openTaskDialog(t, preset)');
   assert.match(dlg, /meeting:preset\.meeting\|\|""/);
+  assert.match(dlg, /if \(isNew && t\.action && body\.meeting === t\.meeting\) body\.action = t\.action;/);
   assert.match(dlg, /body\.meeting = iMeet && \(isNew \|\| iMeet\.get\(\) !== iMeet\.shown\) \? iMeet\.get\(\) : \(t\.meeting\|\|""\);/);
   assert.match(dlg, /field\("From meeting",iMeet\.el,true\)/);
   assert.match(block('function openDecDialog(d, preset)'), /field\("From meeting",iMeet\.el,true\)/);
+  assert.match(block('function cleanTask(id,d)'), /action: str\(d\.action\)/);
   // chips on kanban cards, deadline rows and decision cards
   assert.match(block('function renderBoard(today)'), /meetChip\(t, !selMode\)/);
   assert.match(block('function renderDeadlines(today)'), /meetChip\(t, true\)/);
@@ -151,5 +221,8 @@ test('board motion: page switches are instant (no exit wait, no blur, no stagger
   assert.match(block('function slidePill(target, instant)'), /duration:MOTION\.pill/);
   assert.match(block('function slideSeg(seg, btn, instant)'), /duration:MOTION\.pill/);
   assert.match(enter, /if \(REDUCE\) return;/);
+  // numbers count up on the first page only; a page switch shows the real numbers at once
+  assert.match(enter, /if \(!counted\)\{ counted = true; root\.querySelectorAll\(.*countUp\(el, MOTION\.count\)\); \}/);
+  assert.equal((enter.match(/countUp\(/g) || []).length, 1);
   assert.match(PAGE, /@media \(prefers-reduced-motion: reduce\)\{\*\{transition:none !important;animation:none !important\}/);
 });

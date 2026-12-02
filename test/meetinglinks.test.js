@@ -86,6 +86,30 @@ test('LINE meeting: confirmed action items carry the meeting id; saved decisions
   assert.equal((await w.team.tasks()).find((t) => t.title === 'Book the room').meeting, '');
 });
 
+test('LINE meeting: a task keeps its action line ("action"), also after its title is changed on the card', async () => {
+  const w = await makeWorld();
+  const { r, save, id, confirm } = await readMeeting(w);
+  const dti = postbacks(r).find((d) => d.startsWith('a=dti') && new URLSearchParams(d).get('i') === '0');
+  assert.ok(dti, 'title button on the draft card');
+  await w.tap('Jai', dti);
+  await w.dm('Jai', 'Prepare Thermo slides week 1');
+  await w.tap('Jai', confirm);
+  await w.tap('Jai', save);
+  const docs = (await w.store.snapshot()).docs;
+  const lines = docs[`meetings/${id}`].actions.split('\n');
+  assert.equal(lines[0], 'Kiak: Thermo I lesson 1 slides (2026-11-20)');
+  const tasks = Object.values(docs).filter((d) => d.meeting === id && d.title);
+  const edited = tasks.find((t) => t.title === 'Prepare Thermo slides week 1');
+  assert.ok(edited, 'title changed on the card');
+  assert.equal(edited.action, lines[0], 'still points at its line on the meeting');
+  assert.equal(tasks.find((t) => t.title === 'Post the class schedule').action, lines[1]);
+  // a board edit keeps it (shallow merge); a task typed 1:1 has none
+  await w.store.write({ op: 'update', path: Object.keys(docs).find((p) => docs[p] === edited), data: { status: 'doing' } });
+  assert.equal(Object.values((await w.store.snapshot()).docs).find((d) => d.title === 'Prepare Thermo slides week 1').action, lines[0]);
+  const plain = await w.team.createTasks([{ title: 'x', owners: [] }], 'Jai');
+  assert.equal(plain[0].extra, '');
+});
+
 test('LINE meeting: cancelling the meeting card leaves the confirmed tasks valid (dangling id is harmless)', async () => {
   const w = await makeWorld();
   const { id, cancel, confirm } = await readMeeting(w);
