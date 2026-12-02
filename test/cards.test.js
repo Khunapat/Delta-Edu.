@@ -71,3 +71,9 @@ test('server learns its public address from Cloud Run requests and serves the ba
     assert.match(r.headers.get('content-type'), /png/);
   } finally { server.close(); F.setAssetBase(''); }
 });
+
+test('status chip text has flex 0 so LINE on iPhone shows it (not an empty pill)', () => {
+  const m = F.resultMessage({ kind: 'blocked', task: { id: 'x', title: 'T', owner: 'Jai', stream: 'Uni', due: '' }, today: '2026-12-02' });
+  const s = JSON.stringify(m);
+  assert.match(s, /"text":"🚧  Blocked","wrap":true,"size":"xs","color":"[^"]+","weight":"bold","wrap":false,"flex":0|"text":"🚧  Blocked"[^}]*"flex":0/);
+});

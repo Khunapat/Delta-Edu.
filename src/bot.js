@@ -685,7 +685,7 @@ export class Bot {
     await this.db.log(c.member.nickname, c.chat, 'blocked', `${task.title}: ${reason}`);
     const today = this.today();
     const blocked = { ...task, status: 'blocked', blocker: reason };
-    const groupCard = this.blockedCard(blocked, reason);
+    const groupCard = this.blockedCard(blocked, reason, { by: c.member.nickname });
     if (c.chat === 'group') return this.reply(c, groupCard);
     await this.reply(c, F.resultMessage({
       kind: 'blocked', task: blocked, today, headline: "Saved · I'll ask the group who can help", note: reason,
@@ -843,9 +843,17 @@ export class Bot {
     });
   }
 
-  blockedCard(task, reason) {
+  /** The group card for a blocked task: what is in the way, who marked it (when not an owner), and an Unblocked button. */
+  blockedCard(task, reason, { by = '' } = {}) {
+    const owners = ownersOf(task);
+    const who = owners.length ? `${owners.join(', ')} ${owners.length > 1 ? 'are' : 'is'} blocked` : 'Blocked';
+    const marked = by && !owners.includes(by) ? ` · marked by ${by}` : '';
+    const why = String(reason || '').trim();
     return F.resultMessage({
-      kind: 'blocked', task, today: this.today(), headline: `${ownersOf(task).join(', ')} ${ownersOf(task).length > 1 ? 'are' : 'is'} blocked · who can help? 🙋`, note: reason || undefined,
+      kind: 'blocked', task, today: this.today(), headline: `${who}${marked} · who can help? 🙋`,
+      note: why ? `🚧 ${why}` : 'No reason given yet: what is in the way?',
+      noteColor: why ? undefined : '#5F6B5B',
+      buttons: [F.postback('Unblocked', `a=tu&t=${task.id}`, `${task.title} unblocked`)],
     });
   }
 
@@ -870,7 +878,7 @@ export class Bot {
     if (task.status === 'done' && before?.status !== 'done') await this.queueNotice(`✓ ${ownersOf(task).join(', ')} · ${task.title}`);
     if (task.status === 'blocked' && before?.status !== 'blocked') {
       const group = await this.db.kvGet('team_group', '');
-      if (group) await this.line.push(group, this.blockedCard(task, task.blocker), { essential: true, kind: 'blocked' });
+      if (group) await this.line.push(group, this.blockedCard(task, task.blocker, { by: member.nickname }), { essential: true, kind: 'blocked' });
     }
   }
 

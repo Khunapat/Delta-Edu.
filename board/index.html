@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="The δelta Edu. team board: tasks, classes and decisions. Team only, sign in with LINE.">
+<meta property="og:title" content="δelta Edu. Board">
+<meta property="og:description" content="The δelta Edu. team board: tasks, classes and decisions. Team only, sign in with LINE.">
 <title>δelta Edu. Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1834,6 +1837,7 @@ button.pchip:hover span{text-decoration:underline}
         e.preventDefault(); col.classList.remove("over");
         const id = dragId; dragId = null; const t = state.tasks.find(x=>x.id===id);
         if (!t || t.status===st || ro || !writable()) { if (t && t.status!==st && !ro) toast("The board isn't connected yet."); return; }
+        if (st === "blocked") { openBlockedDialog(t); return; } // the team group is told, so ask what is in the way first
         const prev = t.status; t.status = st; state.flashId = id; render(); // optimistic; client.js puts the document back if the save fails
         const ok = await write(()=>state.db.doc('tasks/'+id).update({status:st, updated:stamp()}), "Moved to "+STATUS[st]);
         if (!ok) undoIfStale(t, prev);
@@ -3060,6 +3064,7 @@ button.pchip:hover span{text-decoration:underline}
       const body = { title:iTitle.value.trim(), stream:iStream.value, owner:iOwner.get()||"Unassigned", status:iStatus.value,
         start:iStart.value||"", due:iDue.value||"", priority:iPrio.value, blocker:iBlk.value.trim(), notify:iNotify.value==="on", parent, updated:stamp() };
       if (!body.title){ iTitle.focus(); toast("Add a title first"); return false; }
+      if (body.status === "blocked" && !body.blocker){ iBlk.focus(); toast("Write what's blocking it: the team group sees it in LINE"); return false; }
       if (body.start && body.due && body.start > body.due){ iStart.focus(); toast("From is after Due. Pick an earlier From date."); return false; }
       if (parent && !taskMap().has(parent)){ toast("That parent task was deleted. Pick another one or None."); iParent.redraw(); return false; }
       // Like the server, only a changed parent is checked, so an old loop never blocks a save.
@@ -3126,6 +3131,19 @@ button.pchip:hover span{text-decoration:underline}
       return write(()=>state.db.doc('decisions/'+d.id).update(body), "Decision saved");
     }, roOpts("decisions", { onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
          extra: !isNew && d.status==="open" ? h("button",{class:"btn",type:"button",onclick:()=>openAgreeDialog(d)},"✓ Mark agreed") : null }));
+  }
+  /** Moving a task to Blocked: the bot asks the team group who can help, so say what is in the way. */
+  function openBlockedDialog(t){
+    if (!canEdit("tasks")) return;
+    const iWhy = areaEl(t.blocker || "", 3, "e.g. Waiting for the price list from Best");
+    modal("What's blocking it?", h("div",{class:"fields"},
+      h("p",{class:"full meta-line wrap-any",style:"margin:0"}, t.title),
+      field("What's in the way, and who can help?", iWhy, true),
+      h("p",{class:"full meta-line",style:"margin:0"}, "The team group gets a LINE card with this, asking who can help.")), async () => {
+      const blocker = iWhy.value.trim();
+      if (!blocker){ iWhy.focus(); toast("Write what's blocking it"); return false; }
+      return write(()=>state.db.doc('tasks/'+t.id).update({status:"blocked", blocker, updated:stamp()}), "Marked blocked");
+    }, { saveLabel:"Mark blocked" });
   }
   function openAgreeDialog(d){
     if (!canEdit("decisions")) return;

@@ -561,7 +561,8 @@ const RESULT = {
 
 function chip(kind) {
   const k = RESULT[kind];
-  return box('horizontal', [t(`${k.icon}  ${k.label}`, { size: 'xs', weight: 'bold', color: k.color, wrap: false })], {
+  // flex: 0 on the text too: LINE on iPhone draws a flex-1 text inside a flex-0 box with no width (an empty pill).
+  return box('horizontal', [t(`${k.icon}  ${k.label}`, { size: 'xs', weight: 'bold', color: k.color, wrap: false, flex: 0 })], {
     backgroundColor: k.soft, cornerRadius: 'xxl', paddingStart: '12px', paddingEnd: '12px', paddingTop: '5px', paddingBottom: '5px', flex: 0,
   });
 }

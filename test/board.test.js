@@ -277,3 +277,33 @@ test('brand: the δelta Edu. wordmark replaces the sidebar text; favicon and log
     assert.equal((await fetch(`${s.base}/brand/line-profile.png`)).status, 200);
   } finally { s.close(); }
 });
+
+test('board: moving a task to Blocked asks what is in the way (drag and dialog); link previews get a title', () => {
+  const page = readFileSync(new URL('../board/index.html', import.meta.url), 'utf8');
+  assert.match(page, /if \(st === "blocked"\) \{ openBlockedDialog\(t\); return; \}/, 'drag onto Blocked opens the reason dialog');
+  assert.match(page, /body\.status === "blocked" && !body\.blocker/, 'saving as Blocked needs a reason');
+  assert.match(page, /function openBlockedDialog\(t\)[\s\S]{0,900}update\(\{status:"blocked", blocker/, 'the dialog saves status and reason together');
+  assert.match(page, /<meta property="og:title" content="δelta Edu\. Board">/);
+  assert.match(page, /<meta name="description" content="The δelta Edu\. team board/);
+});
+
+test('board edit to Blocked: the group card says what is blocking, who marked it, and has an Unblocked button', async () => {
+  const w = await makeWorld();
+  const [t] = await w.team.createTasks([{ title: 'Marketing plan for SAT', owners: ['Kiak'], due: '2026-12-14', stream: 'LITE' }], 'Jai');
+  const jai = await w.team.memberByName('Jai');
+  await w.bot.boardChanged({ path: `tasks/${t.id}`, before: { owner: 'Kiak', status: 'todo' }, after: {}, member: jai });
+  await w.team.updateTask(t.id, { status: 'blocked', blocker: '' });
+  await w.bot.boardChanged({ path: `tasks/${t.id}`, before: { owner: 'Kiak', status: 'todo' }, after: { status: 'blocked' }, member: jai });
+  let card = w.client.pushes.at(-1);
+  assert.equal(card.to, 'Cteam');
+  assert.match(card.messages[0].altText, /Kiak is blocked · marked by Jai · who can help/);
+  assert.match(flat(card), /No reason given yet/);
+  assert.match(flat(card), /"data":"a=tu&t=/, 'Unblocked button');
+  await w.team.updateTask(t.id, { status: 'todo' });
+  await w.team.updateTask(t.id, { status: 'blocked', blocker: 'Waiting for the price list' });
+  const kiak = await w.team.memberByName('Kiak');
+  await w.bot.boardChanged({ path: `tasks/${t.id}`, before: { owner: 'Kiak', status: 'todo' }, after: { status: 'blocked' }, member: kiak });
+  card = w.client.pushes.at(-1);
+  assert.match(card.messages[0].altText, /Kiak is blocked · who can help/, 'no "marked by" when the owner did it');
+  assert.match(flat(card), /🚧 Waiting for the price list/);
+});
