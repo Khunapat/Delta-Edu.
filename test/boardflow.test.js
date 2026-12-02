@@ -95,21 +95,26 @@ function meetingHelpers(members = [{ nickname: 'Jai', aliases: [] }, { nickname:
     write: extra.write || (async (fn) => { await fn(); return true; }), meetPanel: null };
   const src = [
     block('const sameText = (a,b) =>') + ';',
+    lineOf('const actionKey ='),
     block('function parseAction(line, fromLine)'),
     block('function splitNames(s)'),
     block('function decOfMeeting(d, m)'),
     block('function meetingLinks(m)'),
+    block('function alike(a, b)'),
+    block('function sameItem(a, b)'),
+    block('function editedActions(m, actions)'),
     'const recording = new Set();',
     block('async function recordDecision(m, x)'),
     'const meetingById = (id) => (id ? state.meetings.find((m) => m.id === id) || null : null);',
     'const writable = () => !!state.db;',
     block('function actionTaskId(meetingId, line, n)'),
     lineOf('const ACTION_TAKEN ='),
+    lineOf('const ACTION_CHANGED ='),
     block('async function makeActionTask(body)'),
   ].join('\n');
   env.toast = extra.toast || (() => {});
   env.console = { warn() {} };
-  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording, actionTaskId, makeActionTask') };
+  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording, actionTaskId, makeActionTask, alike, sameItem, editedActions, actionKey') };
 }
 
 test('board meeting flow: action lines -> task presets; decisions and tasks linked by meeting id', () => {
@@ -445,6 +450,181 @@ test('board Make task: two lines with the same words get two ids (n = 0, then 1)
   assert.equal(moved.sent[0][1], 'tasks/' + id1);
 });
 
+test('board Make task: an action line longer than 300 characters is made once (the task keeps its first 300)', async () => {
+  const LONG = 'Kiak: ' + 'Write the full lesson plan for the first Thermodynamics cohort and share it with the team. '.repeat(4) + 'Then book the room.';
+  assert.ok(LONG.length > 301);
+  const first = makeTaskWorld({ actions: LONG });
+  const cut = first.actionKey(LONG);
+  assert.equal(cut.length, 300);
+  // the dialog sends the cut line; the id comes from it
+  assert.equal(await first.makeActionTask(first.body(cut, { owner: 'Kiak' })), true);
+  const id = first.actionTaskId('g1', cut, 0);
+  assert.deepEqual(first.sent.map((x) => [x[0], x[1]]), [['create', 'tasks/' + id]]);
+  // the task is on the board (title cut to 140 by the dialog): the whole line counts as made, so no Make task and no second write
+  const made = { id, title: LONG.slice(6, 146), owner: 'Kiak', meeting: 'g1', action: cut };
+  const again = makeTaskWorld({ actions: LONG, tasks: [made] });
+  const L = again.meetingLinks(again.state.meetings[0]);
+  assert.deepEqual(L.actions, [], 'the line has left "Action items not yet tasks"');
+  assert.equal(L.lines[0].by, made);
+  for (let i = 0; i < 2; i++) assert.equal(await again.makeActionTask(again.body(cut, { owner: 'Kiak' })), true);
+  assert.deepEqual(again.sent, [], 'a second and third Make task send nothing');
+  assert.deepEqual(again.toasts, ['Someone already made this a task', 'Someone already made this a task']);
+  // a task made in LINE keeps the same 300 characters under a random id: it covers the line too
+  const bot = makeTaskWorld({ actions: LONG, tasks: [{ ...made, id: 'tsline02' }] });
+  assert.deepEqual(bot.meetingLinks(bot.state.meetings[0]).actions, []);
+  // two long lines that differ only after character 300 are two lines with the same kept words: ids n = 0 and n = 1
+  const two = makeTaskWorld({ actions: LONG + ' A\n' + LONG + ' B', tasks: [made] });
+  assert.equal(two.meetingLinks(two.state.meetings[0]).actions.length, 1);
+  assert.equal(await two.makeActionTask(two.body(cut, { owner: 'Kiak' })), true);
+  assert.deepEqual(two.sent.map((x) => x[1]), ['tasks/' + two.actionTaskId('g1', cut, 1)]);
+  // one place cuts the line, and every check uses it
+  assert.match(lineOf('const actionKey ='), /=> str\(line\)\.slice\(0,300\);/);
+  for (const fn of ['function meetingLinks(m)', 'async function makeActionTask(body)', 'function editedActions(m, actions)', 'function openTaskDialog(t, preset)']) {
+    assert.doesNotMatch(block(fn), /slice\(0, ?300\)/, fn + ': the cut is actionKey, not its own copy');
+  }
+  assert.match(block('function meetingLinks(m)'), /sameText\(t\.action, actionKey\(a\.line\)\)/);
+  assert.match(block('function openTaskDialog(t, preset)'), /action:preset\.meeting && preset\.action \? actionKey\(preset\.action\) : ""/);
+});
+
+test('board Make task: a line edited or taken out of the meeting is not "already a task": the dialog stays open, nothing is sent', async () => {
+  const CHANGED = 'This action item was changed in the meeting. Cancel to see the meeting as it is now.';
+  // Make task was opened for "Jai: Draft budget"; the meeting was then reworded under the open dialog
+  const reworded = makeTaskWorld({ actions: 'Jai: Draft budget v2\nKiak: Send the recap' });
+  assert.equal(await reworded.makeActionTask(reworded.body('Jai: Draft budget')), false, 'false keeps the dialog and what was typed');
+  assert.deepEqual(reworded.sent, []);
+  assert.deepEqual(reworded.toasts, [CHANGED]);
+  // the line was taken out
+  const removed = makeTaskWorld({ actions: 'Kiak: Send the recap' });
+  assert.equal(await removed.makeActionTask(removed.body('Jai: Draft budget')), false);
+  assert.deepEqual([removed.sent, removed.toasts], [[], [CHANGED]]);
+  const empty = makeTaskWorld({ actions: '' });
+  assert.equal(await empty.makeActionTask(empty.body('Jai: Draft budget')), false);
+  assert.deepEqual([empty.sent, empty.toasts], [[], [CHANGED]]);
+  // still there and covered by a task: the old answer, and the dialog closes
+  const taken = makeTaskWorld({ actions: 'Jai: Draft budget', tasks: [{ id: 'tsline03', title: 'Budget', owner: 'Jai', meeting: 'g1', action: 'Jai: Draft budget' }] });
+  assert.equal(await taken.makeActionTask(taken.body('Jai: Draft budget')), true);
+  assert.deepEqual([taken.sent, taken.toasts], [[], ['Someone already made this a task']]);
+  // still there and free (case and spacing aside): made as before
+  const free = makeTaskWorld({ actions: '- jai:  draft BUDGET' });
+  assert.equal(await free.makeActionTask(free.body('Jai: Draft budget')), true);
+  assert.deepEqual(free.sent.map((x) => x[0]), ['create']);
+  // the meeting itself is gone: the task is still made (a missing meeting counts as none)
+  const gone = makeTaskWorld();
+  gone.state.meetings = [];
+  assert.equal(await gone.makeActionTask(gone.body('Jai: Draft budget')), true);
+  assert.deepEqual(gone.sent.map((x) => x[0]), ['create']);
+  assert.match(PAGE, new RegExp('const ACTION_CHANGED = "' + CHANGED.replace(/\./g, '\\.') + '";'));
+});
+
+test('board meeting edit: which tasks follow an edited action line (editedActions)', () => {
+  const venue = { id: 'ma2ok1evyio6', title: 'Phone the venue instead', owner: 'Kiak', meeting: 'g1', action: 'Kiak: Call the venue' };
+  const recap = { id: 'tsline04', title: 'Send the recap', owner: 'Jai', meeting: 'g1' }; // an older task: linked by its title only
+  const H = meetingHelpers(undefined, { state: { tasks: [venue, recap] } });
+  const m = { id: 'g1', source: 'board', actions: 'Kiak: Call the venue\nJai: Send the recap\nPure: Print the forms' };
+  const follow = (actions, meeting = m) => H.editedActions(meeting, actions).map((x) => [x.task.id, x.action]);
+  // nothing changed, or only the order, case, spacing or bullets: nothing to write
+  assert.deepEqual(follow(m.actions), []);
+  assert.deepEqual(follow('- pure: print the forms\n- Jai:  Send the recap\n- Kiak: Call the venue'), []);
+  // words added, a typo fixed, a due date added, the owner changed: the task follows
+  assert.deepEqual(follow('Kiak: Call the venue on Friday\nJai: Send the recap\nPure: Print the forms'), [['ma2ok1evyio6', 'Kiak: Call the venue on Friday']]);
+  assert.deepEqual(follow('Kiak: Call the venue (2026-12-05)\nJai: Send the recap\nPure: Print the forms'), [['ma2ok1evyio6', 'Kiak: Call the venue (2026-12-05)']]);
+  assert.deepEqual(follow('Pure: Call the venue\nJai: Send the recap\nPure: Print the forms'), [['ma2ok1evyio6', 'Pure: Call the venue']]);
+  const typo = { ...m, actions: 'Kiak: Call teh venu\nJai: Send the recap' };
+  H.state.tasks = [{ ...venue, action: 'Kiak: Call teh venu' }, recap];
+  assert.deepEqual(follow('Kiak: Call the venue\nJai: Send the recap', typo), [['ma2ok1evyio6', 'Kiak: Call the venue']]);
+  H.state.tasks = [venue, recap];
+  // an edit and a new line in one save, in any order: the edited line keeps the task, the new line is free
+  assert.deepEqual(follow('Best: Book the hall\nKiak: Call the venue on Friday\nJai: Send the recap\nPure: Print the forms'), [['ma2ok1evyio6', 'Kiak: Call the venue on Friday']]);
+  // a task linked by its title follows too, and now remembers its line
+  assert.deepEqual(follow('Kiak: Call the venue\nJai: Send the recap to all parents\nPure: Print the forms'), [['tsline04', 'Jai: Send the recap to all parents']]);
+  // a line with no task was edited: nothing to write
+  assert.deepEqual(follow('Kiak: Call the venue\nJai: Send the recap\nPure: Print the forms twice'), []);
+  // another item in its place, or the line taken out: a new item, the task does not follow (its Make task stays)
+  assert.deepEqual(follow('Pure: Order the banner\nJai: Send the recap\nPure: Print the forms'), []);
+  assert.deepEqual(follow('Kiak: Call the parents\nJai: Send the recap\nPure: Print the forms'), []);
+  assert.deepEqual(follow('Kiak: Email the venue about Friday\nJai: Send the recap\nPure: Print the forms'), []);
+  assert.deepEqual(follow('Jai: Send the recap\nPure: Print the forms'), []);
+  assert.deepEqual(follow(''), []);
+  // the made line is taken out and a line like it is edited: the edited line is the other one, the task stays behind
+  const pair = { id: 'g1', source: 'board', actions: 'Kiak: Send the recap\nJai: Send the recap' };
+  H.state.tasks = [{ id: 'makiak000001', title: 'Send the recap', owner: 'Kiak', meeting: 'g1', action: 'Kiak: Send the recap' }];
+  assert.deepEqual(follow('Jai: Send the recap today', pair), []);
+  assert.deepEqual(follow('Kiak: Send the recap today\nJai: Send the recap', pair), [['makiak000001', 'Kiak: Send the recap today']]);
+  // a long line: the task keeps the first 300 characters of the new wording
+  const long = 'Kiak: Call the venue ' + 'and ask about the projector '.repeat(12);
+  H.state.tasks = [venue];
+  const out = follow(long + '\nJai: Send the recap');
+  assert.deepEqual(out, [['ma2ok1evyio6', long.trim().slice(0, 300)]]);
+  // the same item: spelling fixed, or words only added or only taken away (case and spacing aside)
+  for (const [a, b] of [['Call the venue', 'call  the VENUE'], ['Flyer', 'Flyers'], ['Call teh venu', 'Call the venue'], ['Call the venu about the prise', 'Call the venue about the price'],
+    ['Call the venue', 'Call the venue on Friday'], ['Send the recap to all parents', 'Send the recap'], ['Print 20 forms', 'Print 30 forms'], ['Venue: call', 'call venue:']]) {
+    assert.equal(H.sameItem(a, b), true, a + ' / ' + b);
+    assert.equal(H.sameItem(b, a), true, b + ' / ' + a);
+  }
+  // another item
+  for (const [a, b] of [['Draft budget', 'Draft flyer'], ['Call the venue', 'Call the parents'], ['Book the hall', 'Book the room'], ['Call the venue', 'Order the banner'], ['Call Kiak', 'Call Jai'], ['', 'Call'], ['', '']]) {
+    assert.equal(H.sameItem(a, b), false, a + ' / ' + b);
+  }
+  assert.equal(H.alike('Call the venue', 'call  the VENUE'), 1);
+  assert.equal(H.alike('abcd', 'abxd'), 0.75);
+  assert.equal(H.alike('', 'Call'), 0);
+  // a pasted page of text is compared by the part a task keeps (300 characters), so it cannot freeze the page
+  const page = 'Plan the open house. '.repeat(400);
+  const t0 = Date.now();
+  assert.equal(H.alike(page, page + ' More.'), 1);
+  assert.equal(H.sameItem(page, 'x' + page), true);
+  assert.ok(Date.now() - t0 < 500, 'quick on ' + page.length + ' characters');
+});
+
+test('board meeting edit: saving an edited action line updates its task, so the line stays made and Make task adds nothing', async () => {
+  const meeting = () => ({ id: 'g1', title: 'Partner sync', date: '2026-11-30', status: 'held', attendees: 'Jai, Kiak', source: 'board', notes: '',
+    decisions: '', actions: 'Kiak: Call the venue\nJai: Send the recap' });
+  const venue = () => ({ id: 'ma2ok1evyio6', title: 'Phone the venue instead', owner: 'Kiak', status: 'todo', meeting: 'g1', action: 'Kiak: Call the venue' });
+  const actField = (dlg) => dlg.fields.kids.find((e) => e.attrs['data-field'] === 'Action items (one per line)').kids[0];
+  const edit = async (w, text) => { w.openMeetingDialog(w.state.meetings[0]); const dlg = w.shown.at(-1); actField(dlg).value = text; return dlg.onSave(); };
+  const EDITED = 'Kiak: Call the venue on Friday\nJai: Send the recap';
+
+  const w = meetingDialogs(PARTNER, { meetings: [meeting()], tasks: [venue()] });
+  assert.equal(await edit(w, EDITED), true);
+  assert.deepEqual(w.sent.map((x) => [x[0], x[1]]), [['update', 'meetings/g1'], ['update', 'tasks/ma2ok1evyio6']]);
+  assert.deepEqual(w.sent[1][2], { action: 'Kiak: Call the venue on Friday' }, 'only the remembered line: no owner, status or date, so nobody is messaged');
+  // what the board shows once both writes are in: the edited line is covered, only the other line offers Make task
+  const H = meetingHelpers(undefined, { state: { db: { doc: () => ({ create: async () => { throw new Error('no write expected'); } }) },
+    meetings: [{ ...meeting(), actions: EDITED }], tasks: [{ ...venue(), ...w.sent[1][2] }] } });
+  assert.deepEqual(H.meetingLinks(H.state.meetings[0]).actions.map((a) => a.line), ['Jai: Send the recap']);
+  assert.equal(await H.makeActionTask({ title: 'Call the venue on Friday', owner: 'Kiak', meeting: 'g1', action: 'Kiak: Call the venue on Friday' }), true, 'covered: no second task');
+
+  // nothing reworded: one write, as before
+  const same = meetingDialogs(PARTNER, { meetings: [meeting()], tasks: [venue()] });
+  await edit(same, 'Kiak: Call the venue\nJai: Send the recap\nPure: Print the forms');
+  assert.deepEqual(same.sent.map((x) => x[1]), ['meetings/g1']);
+  // the page has a newer meeting than the dialog was opened with (the dialog still shows "venu"): the stored lines are what the tasks were made from
+  const newer = meetingDialogs(PARTNER, { meetings: [{ ...meeting(), actions: 'Kiak: Call the venu\nJai: Send the recap' }], tasks: [] });
+  newer.openMeetingDialog(newer.state.meetings[0]);
+  newer.state.meetings = [meeting()];
+  newer.state.tasks = [venue()];
+  actField(newer.shown.at(-1)).value = EDITED;
+  await newer.shown.at(-1).onSave();
+  assert.deepEqual(newer.sent.map((x) => [x[1], x[2].action]), [['meetings/g1', undefined], ['tasks/ma2ok1evyio6', 'Kiak: Call the venue on Friday']]);
+  // a role that keeps the minutes but may not change tasks: the meeting is saved, no task write is tried
+  const minutes = meetingDialogs({ meetings: 'edit', decisions: 'none', tasks: 'view' }, { meetings: [meeting()], tasks: [venue()] });
+  assert.equal(await edit(minutes, EDITED), true);
+  assert.deepEqual(minutes.sent.map((x) => x[1]), ['meetings/g1']);
+  // the meeting write fails: nothing is written to the task
+  const down = meetingDialogs(PARTNER, { meetings: [meeting()], tasks: [venue()] }, { write: async () => false });
+  assert.equal(await edit(down, EDITED), false);
+  assert.deepEqual(down.sent, []);
+  // the meeting is saved but the task write fails: the dialog closes and says so
+  const failing = meetingDialogs(PARTNER, { meetings: [meeting()], tasks: [venue()] });
+  const doc0 = failing.state.db.doc;
+  failing.state.db.doc = (p) => (p.startsWith('tasks/') ? { update: async () => { failing.sent.push(['failed', p]); throw new Error('Could not save'); } } : doc0(p));
+  assert.equal(await edit(failing, EDITED), true, 'the meeting is saved: the dialog closes');
+  assert.deepEqual(failing.sent.map((x) => [x[0], x[1]]), [['update', 'meetings/g1'], ['failed', 'tasks/ma2ok1evyio6']]);
+  assert.deepEqual(failing.toasts, ["Meeting saved, but the task of an edited action item didn't follow it: Could not save"]);
+  const dlgSrc = block('function openMeetingDialog(m, preset)');
+  assert.match(dlgSrc, /if \(!await write\(\(\)=>state\.db\.doc\('meetings\/'\+m\.id\)\.update\(body\), "Meeting saved"\)\) return false;\n\s*for \(const f of follow\)/, 'tasks follow only after the meeting is saved');
+});
+
 test('board Make task: only a task made from an action line uses create; every other new task keeps add', () => {
   const dlg = block('function openTaskDialog(t, preset)');
   assert.match(dlg, /if \(isNew && t\.action && body\.meeting === t\.meeting\) body\.action = t\.action;\n\s*if \(isNew\)\{\n\s*body\.created = stamp\(\);\n\s*if \(body\.action\) return makeActionTask\(body\);[^\n]*\n\s*return write\(\(\)=>state\.db\.collection\('tasks'\)\.add\(body\), preset\.parent \? "Subtask added" : "Task added"\);/);
@@ -466,7 +646,7 @@ const treeText = (el) => (typeof el === 'string' ? [el] : [el.textContent, ...Ob
 const treeFind = (el, fn, out = []) => { if (typeof el !== 'string') { if (fn(el)) out.push(el); el.kids.forEach((k) => treeFind(k, fn, out)); } return out; };
 
 /** openMeetingRead and openMeetingDialog from the page, for a role with these page levels. */
-function meetingDialogs(pages, { meetings, decisions = [], tasks = [] }) {
+function meetingDialogs(pages, { meetings, decisions = [], tasks = [] }, extra = {}) {
   const level = (p) => pages[p] || 'none';
   const N = names([{ nickname: 'Jai', aliases: [] }, { nickname: 'Kiak', aliases: [] }]);
   const state = Object.assign(N.state, { meetings, decisions, tasks, meName: 'Kiak' });
@@ -480,7 +660,7 @@ function meetingDialogs(pages, { meetings, decisions = [], tasks = [] }) {
     state, str, lines, isDate, h: fakeH, $: () => null, memberByName: N.memberByName, hasOwner: N.hasOwner, ownersOf: N.ownersOf,
     canView: (p) => level(p) !== 'none', canEdit: (p) => level(p) === 'edit', stamp: () => 'now', todayISO: () => '2026-12-02',
     meetingById: (id) => state.meetings.find((m) => m.id === id) || null,
-    write: async (fn) => { await fn(); return true; }, toast: (m) => toasts.push(m),
+    write: extra.write || (async (fn) => { await fn(); return true; }), toast: (m) => toasts.push(m),
     modal: (title, fields, onSave, opts) => shown.push({ title, fields, onSave, opts: opts || {} }),
     STATUS: { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done' }, DSTATUS: { open: 'Open', agreed: 'Agreed', dropped: 'Dropped' },
     avatar: (n) => fakeH('span', { title: n }), icon: () => fakeH('svg'), fmtDate: (s) => s, isOverdue: () => false,
@@ -491,8 +671,9 @@ function meetingDialogs(pages, { meetings, decisions = [], tasks = [] }) {
     field: (label, el) => fakeH('div', { 'data-field': label }, el), pickField: (label) => fakeH('div', { 'data-field': label }),
   };
   const src = [
-    block('const sameText = (a,b) =>') + ';', block('function parseAction(line, fromLine)'), block('function splitNames(s)'),
-    block('function decOfMeeting(d, m)'), block('function meetingLinks(m)'), block('function cleanTime(v)'),
+    block('const sameText = (a,b) =>') + ';', lineOf('const actionKey ='), block('function parseAction(line, fromLine)'), block('function splitNames(s)'),
+    block('function decOfMeeting(d, m)'), block('function meetingLinks(m)'), block('function alike(a, b)'), block('function sameItem(a, b)'), block('function editedActions(m, actions)'),
+    block('function cleanTime(v)'),
     'const recording = new Set(); let meetPanel = null;',
     block('function openMeetingRead(m0)'), block('function openMeetingDialog(m, preset)'),
   ].join('\n');

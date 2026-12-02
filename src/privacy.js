@@ -4,23 +4,123 @@
 //   - every group send:  Line.reply / Line.push (src/line.js) pass the messages through maskForGroup()
 // 1:1 chats, the Sheet and the board keep what was typed. Voice notes and photos can't be
 // masked: they go to the AI as they are (see README).
-// The pattern covers emails, Thai phone formats and "+country" numbers. It does not know LINE ids
-// or numbers spelled in words.
+// Emails, Thai phone numbers however they are grouped, and "+country" numbers. It does not know
+// LINE ids or numbers spelled in words.
 
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-// Never starts inside a longer number, needs 9+ digits, so task ids, dates, times, amounts like
-// 12000 and postback strings are left alone. A bare run of 9-10 digits is masked on purpose.
-const PHONE = new RegExp([
-  String.raw`(?<![\d+])(?:\+?66|\(?0)[\s-]?\d{1,2}\)?[\s-]?\d{3}[\s-]?\d{4}(?!\d)`, // 081-234-5678, 02 123 4567, +66 81 234 5678, (081) 234-5678
-  String.raw`(?<![\d+])(?:\+?66[\s-]?|0)\d[\s-]\d{4}[\s-]\d{4}(?!\d)`,             // 08 1234 5678, +66 8 1234 5678
-  String.raw`(?<![\d+.])0\d{1,2}\.\d{3}\.\d{4}(?!\d)`,                              // 081.234.5678
-  String.raw`\+(?!66)\d{1,3}(?:[\s-]?\d{2,4}){2,4}(?!\d)`,                           // +1 415 555 2671
-  String.raw`(?<![\w.,/=+-])\d{9,10}(?![\w]|[.,]\d|-[A-Za-z])`,                      // a bare run of 9-10 digits
-].join('|'), 'g');
+// (The look-behind only makes the search start once per word, so a long run of letters or digits is not read again and again.)
+const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+
+// ---- phone numbers -----------------------------------------------------------------------
+// No list of groupings: a candidate is a lead ("0", "66", "+66", "0066", "(+66)", "+66 (0)") and then
+// digits with up to three separator characters (space . - – — _ / ( )) between any two of them. The
+// separators are taken out and the digits decide:
+//   Thai:   0 + 8 or 9 more digits, or 66 + 8 or 9 more; the digit after the 0 / 66 is 2-9
+//   other:  "+" country code and 10-15 digits in all ("+1 415 555 2671")
+// So "053-123456", "0-2123-4567", "0812-345-678", "081/234/5678" and "+66 (0) 81 234 5678" are one rule.
+// What keeps dates, times and amounts whole:
+//   - a candidate never starts inside a number or after "+", and a short first group never right
+//     after "12-" / "12/" (the middle of a date: "2026-12-08 1900-2100")
+//   - once the area / operator code is written (3 digits), every later group has 3+ digits:
+//     "06/12/2026 12" and the paper code "0620 31 2024" are not phone numbers
+//   - a written date inside ("2026-12-05", "06/12/2026"), a clock time right after ("09:00") and
+//     "08 1900-2100" (a day and two clock times or years) are left alone
+//   - "+" directly after a letter or digit is arithmetic or a time zone ("50000+12000", "UTC+7")
+//   - a plain "66" that stands alone is a country code only before a mobile number ("66 2500 3000" is amounts)
+// A candidate is at most 17 digits long (no number is longer), so a page of digits costs no more
+// time than its length.
+// A bare run of 9-10 digits is masked on purpose (BARE), whatever it starts with.
+// Not covered: numbers written in pairs ("08 12 34 56 78"), over several lines, with letters for
+// digits ("O81…"), and foreign numbers without "+".
+const DASH = String.raw`\-‐-―−`;
+const SEP = String.raw`[ \t ._/()${DASH}]{0,3}`;
+const THAI = new RegExp(String.raw`(?<![\d+])\(?(?:(?:\+|00)?66\)?(?:[ \t ]{0,2}\(0\))?|0(?![.,]\d))(?:${SEP}\d){1,16}`, 'g');
+const MID_DATE = new RegExp(String.raw`\d[/.${DASH}]$`);
+const INTL = new RegExp(String.raw`(?<![\w+])\(?\+(?!66)\d{1,3}\)?(?:${SEP}\d){1,16}`, 'g');
+const BARE = /(?<![\w.,/=+-])\d{9,10}(?![\w]|[.,]\d|-[A-Za-z])/g;
+const HAS_DATE = /(?<!\d)(?:19|20|25)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.]\d{1,2}[-/.](?:19|20|25)\d{2}(?!\d)/;
+const isClock = (g) => Number(g.slice(0, 2)) < 24 && Number(g.slice(2)) < 60 && Number(g.slice(2)) % 5 === 0;
+const isYear = (g) => /^(?:19|20|21|25)\d{2}$/.test(g);
+
+/** The digit groups of a Thai candidate read as one phone number? `country`: it starts with 66; `marked`: written "+66" or "(66)". */
+function thaiNumber(groups, country, marked = false) {
+  const digits = groups.join('');
+  let national; // without the 0 / 66
+  let parts;    // its groups
+  if (country) {
+    const code = groups[0].startsWith('00') ? 4 : 2;
+    parts = [groups[0].slice(code), ...groups.slice(1)].filter(Boolean);
+    if (parts[0] === '0') parts.shift(); // "+66 (0) 81 …", "+66 0 81 …"
+    else if (parts[0]?.[0] === '0') parts[0] = parts[0].slice(1);
+    national = parts.join('');
+  } else {
+    if (digits.startsWith('00')) return false; // "0066 …" is read by the country rule
+    national = digits.slice(1);
+    parts = [groups[0].slice(1), ...groups.slice(1)].filter(Boolean);
+    // "08 1900-2100", "06 2026-2027": a day and two clock times or years.
+    if (groups.length === 3 && groups[0].length === 2 && groups[1].length === 4 && groups[2].length === 4
+      && ((isClock(groups[1]) && isClock(groups[2])) || (isYear(groups[1]) && isYear(groups[2])))) return false;
+  }
+  if (!/^[2-9]\d{7,8}$/.test(national)) return false;
+  // A plain "66" (no "+", "00" or brackets) that stands alone is a country code only in front of a
+  // mobile number ("66 81 234 5678"); "66 2500 3000" is three amounts. "662-123-4567" is fine.
+  if (country && !marked && groups[0] === '66' && !/^[689]\d{8}$/.test(national)) return false;
+  if (parts.length > 3 && parts.every((g) => g.length === 1)) return true; // digit by digit: "0 8 1 2 3 4 5 6 7 8"
+  let seen = 1; // the 0 (or the 66 that stands for it)
+  for (const g of parts) {
+    if (seen >= 3 && g.length < 3) return false;
+    seen += g.length;
+  }
+  return true;
+}
+/** A "+country" candidate: 10-15 digits; written in groups, the country code is 1-3 digits and at least two groups follow. */
+function otherNumber(groups) {
+  const n = groups.join('').length;
+  if (n < 10 || n > 15) return false;
+  return groups.length === 1 || (groups.length >= 3 && groups[0].length <= 3);
+}
+
+/** Where the phone numbers are: [[from, to], …] in order, never overlapping. */
+function phoneSpans(text) {
+  const s = text.replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))); // Thai digits, same length
+  const spans = [];
+  const scan = (re, ok) => {
+    re.lastIndex = 0;
+    for (let m; (m = re.exec(s));) {
+      const groups = [...m[0].matchAll(/\d+/g)];
+      // The middle of a date ("2026-12-08 1900-2100"): a short first group right after "12-" or "12/".
+      // Not when that digit ends the number before ("0812345678/0898765432").
+      if (re === THAI && groups[0][0].length <= 2 && MID_DATE.test(s.slice(Math.max(0, m.index - 2), m.index)) && !(spans.length && spans.at(-1)[1] >= m.index - 1)) { re.lastIndex = m.index + 1; continue; }
+      // The longest run of whole groups that reads as a number: "081 234 5678 (0900-1700)" ends after 5678.
+      let hit = 0;
+      for (let n = groups.length; n >= 1 && !hit; n--) {
+        const end = groups[n - 1].index + groups[n - 1][0].length;
+        const piece = m[0].slice(0, end);
+        const next = s.slice(m.index + end, m.index + end + 2);
+        if (/^\d|^:\d/.test(next) || HAS_DATE.test(piece)) continue; // inside a longer number, "… 09:00", a written date
+        if (ok(groups.slice(0, n).map((g) => g[0]), piece)) hit = end;
+      }
+      if (!hit) { re.lastIndex = m.index + 1; continue; }
+      // "(0812345678)": a bracket that is not closed inside the number is not part of it.
+      const from = m.index + (m[0][0] === '(' && !m[0].slice(0, hit).includes(')') ? 1 : 0);
+      spans.push([from, m.index + hit]);
+      re.lastIndex = m.index + hit;
+    }
+  };
+  scan(THAI, (groups, piece) => thaiNumber(groups, /^\(?(?:\+|00)?66/.test(piece), /^(?:\(|\+|00)/.test(piece)));
+  scan(INTL, (groups) => otherNumber(groups));
+  scan(BARE, () => true);
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const out = [];
+  for (const sp of spans) { if (!out.length || sp[0] >= out.at(-1)[1]) out.push(sp); else out.at(-1)[1] = Math.max(out.at(-1)[1], sp[1]); }
+  return out;
+}
 
 /** Mask emails and phone numbers in free text: "[email]", "[phone]". Safe to run twice. */
 export function scrub(s) {
-  return String(s ?? '').replace(EMAIL, '[email]').replace(PHONE, '[phone]');
+  const v = String(s ?? '').replace(EMAIL, '[email]');
+  let out = ''; let at = 0;
+  for (const [from, to] of phoneSpans(v)) { out += v.slice(at, from) + '[phone]'; at = to; }
+  return out + v.slice(at);
 }
 
 /** Does the text hold something scrub() would mask? */
@@ -34,10 +134,18 @@ export function cut(s, n) {
   const v = String(s ?? '');
   if (v.length <= n) return v;
   let at = n;
-  for (const re of [EMAIL, PHONE]) {
-    for (const m of v.matchAll(re)) if (m.index < at && m.index + m[0].length > at) at = m.index;
-  }
+  for (const m of v.matchAll(EMAIL)) if (m.index < at && m.index + m[0].length > at) at = m.index;
+  for (const [from, to] of phoneSpans(v)) if (from < at && to > at) at = from;
   return v.slice(0, at);
+}
+
+/**
+ * A button label (LINE: 1-20 characters, never empty). cut() can leave nothing when the text
+ * starts with a contact longer than the limit; then the masked text is used ("[email]: send the…"),
+ * and a fixed word when even that is empty.
+ */
+export function label(s, n = 20, fallback = 'Task') {
+  return cut(s, n).trim() || scrub(s).trim().slice(0, n).trim() || fallback;
 }
 
 const TEXT_TYPES = new Set(['text', 'textV2', 'span']);

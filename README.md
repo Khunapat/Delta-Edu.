@@ -20,13 +20,15 @@ cards with buttons rather than long text.
 
 **Team group** (the AI only runs when someone calls `@Delta`: a real LINE mention of the
 bot, or text that starts with `@Delta`. A sentence that just starts with the word
-"Delta", like "Delta Edu flyer looks great", is normal chat: no AI, no reply.)
+"Delta", like "Delta Edu flyer looks great", is normal chat: no AI, no reply.
+`@Delta, team` and `@Delta: my tasks` are the same commands as without the comma, and
+a bare `@Delta` gets the help card: none of them calls the AI.)
 
 | Type | What happens |
 | --- | --- |
 | `@Delta Kiak and Pure: Thermo I slides by Friday, Uni` | A task card with owners, due date and brand tag, with **Confirm · Due date · Who · Title · Brand · Cancel**. Nothing is saved until someone taps Confirm. Unknown names and unclear dates ("next week") are asked about; the bot never guesses an owner or a date, and a name or day the AI adds that you didn't type is dropped. |
 | `@Delta make a meeting for me, Jai and Kiak from 10 Dec to 11 Dec at 9 pm` | Just type it: a **meeting, class, decision, milestone or note** comes back as a card with **Save · Date · Time · People · Cancel**; Save puts it on the board (see **Type it, Delta does it**). |
-| `@Delta mark Pure's flyer done` · `@Delta give the flyer to Kiak` | Updates any open task. Your own: at once. Someone else's: only its creator or a partner, and first a **Yes / Cancel** card. Handing a task over always asks first. |
+| `@Delta mark Pure's flyer done` · `@Delta give the flyer to Kiak` | Updates any open task. Your own: at once. Someone else's: only its creator or a partner, and first a **Yes / Cancel** card. Handing a task over always asks first. A new day is taken only from the words that give it ("to next Friday"): a day elsewhere in the message ("the call on 10 Dec was cancelled, so postpone my sheet") or a vague one ("next month", "a bit later") is asked, with the date picker. A blocker's reason is yours, not the AI's: when it names someone you didn't name, or shares no word with your message, Delta asks "What's blocking …?" before anything is saved or sent to the group. |
 | `@Delta why is Pure blocked?` · `@Delta what did Best do today?` | A real answer from the **activity log**: who did it, when, on the board or in LINE, and the reason if one was recorded (if not, Delta says so). When the AI gives no answer, Delta answers from the log and the task list itself. |
 | `@Delta activity` | The last 10 changes: who · what · when · where. No AI. Also `history`, `log`, `recent`, `updates`, `what happened`, `what's new`. |
 | `@Delta meetings` | Planned meetings in the next 14 days (`my meetings`: only the ones you are listed in). No AI. |
@@ -122,18 +124,26 @@ same checks. Each nickname links to one LINE account.
 This is done in two places only, so no message can skip it (`src/privacy.js`):
 
 - every AI call: all text is masked (`[phone]`, `[email]`) right before it is sent
-  (`Ai.extract`). When your message had one, Delta says so once in its reply. What
+  (`Ai.extract`). When your message had one, Delta says so once in its reply (before
+  the question with buttons, so the buttons stay). What
   the AI writes back then has the mask too ("Call the printer [phone]"): type the
   real thing with the **Title** button or on the board if the task needs it.
 - every message to the group (replies and pushes): masked in the text people read
   (cards, alt text, button labels, the text a button posts); links, button data and
-  @mentions are left alone. Texts are never cut through the middle of a number.
+  @mentions are left alone. Texts are never cut through the middle of a number, and a
+  button label is never left empty.
 - **Not masked**: 1:1 chats, the Sheet and the board keep what was typed.
 - **Can't be masked**: a voice note or a photo (meeting notes, a photo you reply to)
   goes to the AI as it is. Don't record or photograph contact details. The AI is told
   to leave them out, and what it returns is still masked in the group.
-- The pattern knows emails, Thai phone formats and `+country` numbers (any run of
-  9 to 10 digits counts). It does not know LINE ids or numbers spelled in words.
+- What counts as a phone number: a Thai number **however it is grouped or separated**
+  (`081-234-5678`, `0812-345-678`, `053-123456`, `0-2123-4567`, `081/234/5678`,
+  `+66 (0) 81 234 5678`, `(66) 81 234 5678`, Thai digits), a `+country` number of 10
+  to 15 digits, and any plain run of 9 to 10 digits. The digits decide, not the
+  grouping. Left alone: dates, clock times, amounts (`+15000`, `1500000`), `UTC+7`,
+  and a day followed by two times (`Mon 07 1900-2100`).
+- **Not recognised**: LINE ids, numbers spelled in words, numbers written in pairs
+  (`08 12 34 56 78`) or over several lines, and foreign numbers without a `+`.
 
 ## Roles (who sees what)
 
@@ -172,7 +182,10 @@ Timeline, `classes`, `finance` + `settings/budget` + `settings/pay` → Finance,
   in a `decisions` field, and a member without Decisions view never gets it: not in
   the board data, not in the answer to a save, not in what the AI is told (in the
   group: the least access), and not on the LINE meeting card shown to them (it says
-  "2 decided lines kept for the partners"). When such a member edits a meeting, the
+  "2 decided lines kept for the partners"). In the team group the card shows the
+  decided lines only when everyone there may see Decisions; else it counts them and
+  says so ("not shown here… to read them first, tap Cancel and send the notes in our
+  1:1 chat"), and Save still records them. When such a member edits a meeting, the
   stored decisions stay as they are. Words about a decision typed into a meeting's
   notes or summary can't be told apart and stay visible.
 - The AI only uses what the asker's role may see. In the group everyone reads the answer, so
@@ -211,10 +224,17 @@ Rules (the AI only suggests, like for tasks):
   says when ("on Friday", "tomorrow 3 pm", at the end), never as part of the topic
   ("the Monday post"); tasks follow the same rule. A day that has passed ("last
   Friday", "yesterday") is left empty and said; a last day before the first is left
-  out and said. The AI's own date is used only for words the parser can't read at all.
+  out and said.
   The day, last-day, time and due words the AI says it copied count only when they
   really are in your message (case, spaces and punctuation aside; Thai too); else
-  they are ignored and Delta reads the message itself or asks.
+  they are ignored and Delta reads the message itself or asks. What stands around the
+  copied words comes along, so a shortened copy can't change the day ("tomorrow" from
+  "the day after tomorrow", "Friday" from "Friday next week").
+- **Words that are no day are asked**: "next month", "soon", "asap", "a bit later",
+  "mid December", "after the exam" get 'Which day is "next month"?' (a task draft:
+  "When is … due?"). The AI's own date is used only when the words pin one day by
+  themselves and its date is that day ("the 20th"). "in two weeks" and "nine pm" are
+  read by the parser, not by the AI. "3 Dec 10 am" is 3 Dec at 10:00, not the year 2010.
 - **A day that just passed is asked, never moved to next year**: "on 1 Dec" typed on
   2 Dec gets "1 Dec has passed. Do you mean 1 Dec 2027?" (**Yes** / pick a date), for
   meetings, classes, milestones, tasks and postponing (with or without the AI). A
@@ -223,14 +243,19 @@ Rules (the AI only suggests, like for tasks):
 - **Times** too (`parseTime`: "9 pm", "21:00", "9.30 pm", "noon", "3 ทุ่ม", "บ่าย 2",
   "9-11 pm", "10 am-2 pm"; also "9 tonight", "8 in the evening"). A bare "at 9" is
   asked: **9 am / 9 pm / Pick time / No time yet**; am or pm is never taken from the
-  AI. The AI's time is used only for a clock time written in words ("nine pm").
+  AI. "nine pm" / "nine thirty pm" are read by the parser; the AI's time is used only
+  for a clock time in words the parser can't turn into digits ("สามทุ่ม").
+  When the AI copied no time words, a time in the message counts only where it says
+  when ("Friday 7 pm", "at 7 pm", at the start or end), never as part of the topic
+  ("about the 7 pm class"): then "What time?" is asked.
 - **Missing things are asked, not guessed**: the day (date picker), a class's tutor
   and brand, a meeting's people, and once "What time?" (**Pick time / No time yet**).
 - **Who is in a meeting**: only the people named. If you ask for "a meeting with Best"
   and are not on it yourself, Delta says so (tap **People**). With nobody on the list
   Delta asks "Who is in it?" before it saves: tap names, or **Whole team** (everyone
   on the team list now, written out by name; someone who joins later is not added).
-  "Nobody picked" is never read as "everyone".
+  "Nobody picked" is never read as "everyone". Typing "with the whole team" or "with
+  everyone" fills in nobody either: Delta asks, and **Whole team** is one tap.
 - **Adding only**: moving or cancelling a meeting, class, decision, milestone or note
   that already exists is done on the board. Delta says so, and warns when a planned
   meeting with the same name already exists.
@@ -272,7 +297,8 @@ gave it, or just as "a note"). Three ways to read it:
   person you named (**What the history says**) plus how that task stands now; with no
   log line, what the task shows now; and when nothing matches, it says so. Titles
   and people are matched as whole words, never days ("SAT" is not "Sat 21 Nov").
-  Never the Team card, and a real ask (a task, a note) is never taken over.
+  Never the Team card, a task list or the day card, and a real ask (a task, a note)
+  is never taken over.
 - The board: `GET /api/board/activity` feeds the Dashboard's **Recent activity**.
 
 Each line belongs to a page (tasks, meetings, decisions, classes, timeline, team,
@@ -445,7 +471,12 @@ count up only on the first page of a visit). Pages:
   **+ Add task from this meeting**. **Make task** gives the task an id worked out from
   the meeting and the line and saves it with `create`, so two people (or the board and
   a task card confirmed in LINE) make **one** task: the second gets "Someone already
-  made this a task". A task made from an action line keeps that line
+  made this a task". An action line reworded in the board's Edit meeting dialog keeps
+  its task while it is still the same item (a typo, a date, the owner, a few words
+  added or removed); a line replaced by something else is a new item. A line changed
+  or removed while someone has its Make task dialog open gets "This action item was
+  changed in the meeting…" and nothing is saved. Only the first 300 characters of a
+  line are kept on the task. A task made from an action line keeps that line
   (task field `action`, in the Sheet's `extra` column), so the line counts as done even
   after the title is changed on the LINE card or in the dialog; otherwise a task covers
   one line with the same title (and owners). A decision line counts as recorded when
@@ -465,7 +496,8 @@ The page never writes on its own: every write comes from a button someone taps.
 board with made-up data (fictional people and numbers) kept in the browser tab
 only; `&role=tutor` shows what a tutor sees. In demo mode the page never calls
 `/api/board/*` or LINE (the server sends the `?demo=1` page without the LINE sign-in
-script and without the LIFF id), nothing is saved, and a ribbon says so. Real data
+script and without the LIFF id), nothing is saved, and a bar at the top of the page says so (above the logo on a
+wide screen). Real data
 always needs the LINE sign-in below.
 
 - A task made in LINE shows on the board within ~8 seconds; a task made or edited
@@ -476,7 +508,9 @@ always needs the LINE sign-in below.
   their name once (same rules as in the chat), which also links them for the
   bot's messages. The session is a signed cookie that holds a keyed hash and an
   expiry, never the LINE user id; unlinking or re-linking someone ends their old
-  session. The board gets a read-only
+  session. Sessions from before this change (their cookie held the LINE id) are
+  refused: after the update everyone signs in again once. Opening the board from
+  LINE does that by itself; a tab that was left open shows "Signed out". The board gets a read-only
   member list (`members/m-<nick>`: nickname, aliases, label, role, LINE name and picture,
   linked) and never sees LINE user ids, phone numbers or emails. What else it gets
   depends on the role (see Roles).
@@ -606,7 +640,7 @@ are skipped, and the test name says so.
 - `src/classes.js`: classes, decisions and the progressive pay ladder (pure helpers)
 - `src/scheduler.js`: daily digest, overdue tag, weekly posts, evening round-up
 - `src/flex.js`: cards in the δelta Edu. style; `scripts/cards/`: sample cards + a LINE-like preview
-- `src/dates.js`: English and Thai dates ("next fri", "20 Nov", "ศุกร์หน้า"), date ranges and clock times ("9 pm", "3 ทุ่ม"); ambiguous ones and days that just passed become questions; `saidIn` checks that words the AI "copied" are in the message; "SAT" is never Saturday
+- `src/dates.js`: English and Thai dates ("next fri", "20 Nov", "ศุกร์หน้า"), date ranges and clock times ("9 pm", "3 ทุ่ม"); ambiguous ones and days that just passed become questions; `saidIn` checks that words the AI "copied" are in the message, `pinsDay` that its own date is used only for words like "the 20th"; a day or time in a whole message counts only where it says when (`parseDateInMessage`, `parseTimesInMessage`); "SAT" is never Saturday
 - `src/rules.js`: commands and update phrases that need no AI
 - `src/ai/`: Gemini / Claude providers, model fallback, usage counter, prompts + JSON schemas (`brain.js`, `meeting.js`)
 - `src/knowledge.js`, `knowledge/delta-edu.md`: what the AI knows for questions

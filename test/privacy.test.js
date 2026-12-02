@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, flat, postbacks } from './helpers.js';
 import { GeminiProvider } from '../src/ai/gemini.js';
-import { scrub, cut, maskForGroup, hasContact } from '../src/privacy.js';
+import { scrub, cut, label, maskForGroup, hasContact } from '../src/privacy.js';
 import { scrub as scrubFromKnowledge } from '../src/knowledge.js';
 import * as F from '../src/flex.js';
 
@@ -47,11 +47,30 @@ test('scrub: emails and phone shapes are masked; ids, dates, times, amounts and 
   const must = ['081-234-5678', '0812345678', '081 234 5678', '+66 81 234 5678', '+66812345678', '66812345678', '02-123-4567', '02 123 4567', '021234567',
     '08 1234 5678', '+66 8 1234 5678', '(081) 234-5678', '081.234.5678', '+1 415 555 2671', '+44 20 7946 0958', 'tel:0812345678', 'โทร0812345678', 'call 081-234-5678.', 'a.b@example.com'];
   for (const s of must) assert.doesNotMatch(scrub(s), /\d{4}|@/, `masked: ${s}`);
+  // No list of groupings: any way a Thai number is grouped or separated, landlines and country forms.
+  const shapes = ['053-123456', '053-123-456', '053 123 456', '(053) 123456', '074 123456', 'Tel.053-123456',
+    '0812-345-678', '0812 345 678', '081 2345 678', '081-2345-678', '08-12345678', '0987 654 321', '081  234  5678', '081 - 234 - 5678', '081-234 -5678', '0 8 1234 5678',
+    '081–234–5678', '081—234—5678', '081/234/5678', '(+66) 81 234 5678', '+66 (0) 81 234 5678', '(66) 81 234 5678', '+66(0)2 123 4567', '+66-81-234-5678', '+66 2 123 4567',
+    '0-2123-4567', '0 2123 4567', '0-5312-3456', '662-123-4567', '0066 81 234 5678', '081_234_5678', '081‑234‑5678', '0 8 1 2 3 4 5 6 7 8',
+    '๐๘๑-๒๓๔-๕๖๗๘', '+65 6123 4567', '+14155552671', '(0812345678)', '12 081-234-5678', '12/081-234-5678'];
+  for (const s of shapes) assert.doesNotMatch(scrub(s), /\d{3}/, `masked: ${s} -> ${scrub(s)}`);
+  assert.equal(scrub('(0812345678)'), '([phone])', 'a bracket around the number stays whole');
+  assert.equal(scrub('081-234-5678,082-345-6789'), '[phone],[phone]');
+  assert.equal(scrub('0812345678/0898765432'), '[phone]/[phone]', 'two numbers with a slash between them');
+  assert.equal(scrub('081-234-5678 / 089-876-5432 / 053-123456'), '[phone] / [phone] / [phone]');
+  assert.equal(scrub('call 081-234-5678 (0900-1700) or 053-123456 ext 12'), 'call [phone] (0900-1700) or [phone] ext 12', 'what follows a number is kept');
   const never = ['2026-11-20', '2026-12-10 to 2026-12-11', '20 Nov 2026 19:00-21:00', '09:00', '0900', '10 Dec 2026 0900', '06-12-2026', '06/12/2026 0900',
     '12000', '120000 THB', '1200000', '12,000,000', '12000000', 'pay 10 students 10h 300', 'a=tu&t=q3x9k2ab', 'a=dsd&d=abc12345&i=0&v=2026-11-20', 'a=its&k=ab12cd34&v=09:00',
     '08123456 | all-digit id | Kiak', '66123456 | id | x', 'https://liff.line.me/2000000000-abcdefgh', '1700000000000', 'created 1731722400000', '10 12 345 6789',
     'IGCSE 0620 31 2024 paper', '2026-11-16 Mon (today)', 'NOW: 09:00 (Bangkok time, 24 h)', '300 THB x 10 h x 12 students', 'room 302 0900-1030'];
   for (const s of never) assert.equal(scrub(s), s, `unchanged: ${s}`);
+  // Amounts with a plus sign, time zones, and a day followed by clock times or years are not numbers to hide.
+  const whole = ['+12000', 'profit +15000 THB', 'budget +1500000', '50000+12000', '+12000 15000', '+5000', 'Chapters 1+2 12 13 Dec', 'GMT+7 09 00', 'UTC+7 2026-12-05', 'Thermo +1 2026-12-05',
+    'Mon 07 1900-2100', 'Mon 08 1900-2100', '2026-12-07 1900-2100', '2026-12-08 1900-2100', 'Dec 07 1900 2100', '05 2026-2027', '06 2026-2027',
+    '06/12/2026 09:00', '06/12/2026 12 students', '08/12/2026 1900-2100', '08/12/2569 10', '06-12-26 1900', '08 Dec 2026 19:00', '0900-1030 12 students', '09.00-10.30', '07.30',
+    '0.5 12000', '66 2500 3000', '66 12 345 6789', '2026-12-08 0900', '12/08 1900-2100', '2026-11-16T02:00:00.000Z', 'Wed 02 Dec 17:02', '12 / 300', 'due 2026-12-05 | 0 open', 'x+1 415 555 2671'];
+  for (const s of whole) assert.equal(scrub(s), s, `unchanged: ${s}`);
+  for (const s of ['note: ads budget +15000 for December', 'Revenue is +12000 THB this week; the meeting is Mon 07 1900-2100.']) assert.equal(hasContact(s), false, `no false hint: ${s}`);
   assert.equal(scrub('mail a@b.co or call +66 81 234 5678'), 'mail [email] or call [phone]');
   assert.equal(scrub(scrub(CONTACT)), scrub(CONTACT), 'running it twice changes nothing more');
   assert.equal(hasContact('see you at 9'), false);
@@ -63,6 +82,21 @@ test('cut: a text is never shortened through the middle of a phone number or ema
   assert.equal(cut('Ask the printer 081-234-5678 about it', 20), 'Ask the printer ', 'the number is whole or gone');
   assert.equal(cut(`${'x'.repeat(40)} accounts.${EMAIL} more`, 60), `${'x'.repeat(40)} accounts.`.slice(0, 41));
   assert.equal(cut('no contact here, just a long line of words', 10), 'no contact');
+  assert.equal(cut('Ask the shop 0812-345-678 about it', 20), 'Ask the shop ', 'any grouping');
+});
+
+test('label: a button label is never empty and never shows part of a contact', () => {
+  const title = `${EMAIL}: send the invoice`; // starts with a 24-character email
+  assert.equal(cut(title, 20), '', 'cut() alone leaves nothing');
+  assert.equal(label(title), '[email]: send the in');
+  assert.equal(label('0812-345-678 0812-345-678'), '0812-345-678', 'a whole number (masked later in the group), never half of the next');
+  assert.equal(label(''), 'Task');
+  assert.equal(label('   '), 'Task');
+  assert.equal(label('Print flyers'), 'Print flyers');
+  for (const a of [F.postback(title, 'a=x', title), F.say(title, 'my tasks')]) {
+    assert.ok(a.label.length >= 1 && a.label.length <= 20, `1-20 characters: "${a.label}"`);
+    assert.doesNotMatch(a.label, /somchai|example/);
+  }
 });
 
 test('maskForGroup: only what people read is masked; the input is not changed; limits hold', () => {
@@ -312,4 +346,93 @@ test('no half numbers: the "Which task?" button and a note\'s automatic title ne
   assert.match(note[0].altText, /^New note to confirm/);
   assert.doesNotMatch(flat(note), LEAK);
   assert.doesNotMatch(note[0].altText, /somchai|accounts\.s/);
+});
+
+// ---------------------------------------------------------------- round 2: any grouping, both exits
+test('both exits: a landline "053-123456" and a 4-3-3 mobile "0812-345-678" reach neither the AI nor the group', async () => {
+  const SHAPES = /053[\s-]?123[\s-]?456|0812[\s-]?345[\s-]?678/;
+  for (const number of ['053-123456', '0812-345-678', '081 2345 678', '(+66) 81 234 5678', '+66 (0) 81 234 5678', '081–234–5678', '081/234/5678']) {
+    const w = await makeWorld();
+    const [t] = await w.team.createTasks([{ title: 'Flyers', owners: ['Kiak'], due: '2026-11-20' }], 'Jai');
+    // 1:1, no AI: the blocker goes to the group as a push.
+    await w.dm('Kiak', `flyers blocked, call the printer ${number}`);
+    assert.equal((await w.team.task(t.id)).blocker.includes(number), true, 'the Sheet keeps what was typed');
+    const push = w.client.pushes.find((p) => p.to === 'Cteam');
+    assert.ok(push, 'the group is asked who can help');
+    assert.doesNotMatch(flat(push), /\d{3}[\s\-–/)]{1,3}\d{3}/, `the FINAL group push: ${number}`);
+    assert.match(flat(push), /call the printer \[phone\]/);
+    // Group, with the AI: the question, the stored blocker and the Log row all hold the number.
+    const sent = realProvider(w, [{ intent: 'question', answer: `The printer is at ${number}` }]);
+    const r = await w.say('Jai', `why is Kiak blocked? the printer is ${number}`);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].all.includes(number), false, `the FINAL AI request: ${number}`);
+    assert.doesNotMatch(sent[0].all, SHAPES);
+    assert.match(sent[0].text, /MESSAGE:\nwhy is Kiak blocked\? the printer is \[phone\]/);
+    assert.equal(flat(r).includes(number), false, `the FINAL group reply: ${number}`);
+    assert.match(flat(r), /The printer is at \[phone\]/);
+  }
+});
+
+test('amounts and times are not hidden: no "[phone]" for "+15000" or "Mon 07 1900-2100", and no false hint', async () => {
+  const w = await makeWorld();
+  const sent = realProvider(w, [{ intent: 'other', answer: 'ok' }, { intent: 'other', answer: 'Revenue is +12000 THB this week; the meeting is Mon 07 1900-2100.' }]);
+  const r = await w.dm('Jai', 'what about an ads budget of +15000 for December, and UTC+7 2026-12-05?');
+  assert.match(sent[0].text, /MESSAGE:\nwhat about an ads budget of \+15000 for December, and UTC\+7 2026-12-05\?/);
+  assert.doesNotMatch(flat(r), /hid a phone number/);
+  const g = await w.say('Jai', 'how was the week?');
+  assert.match(flat(g), /Revenue is \+12000 THB this week; the meeting is Mon 07 1900-2100\./);
+});
+
+test('the "I hid a phone number" hint and a queued ✓ notice never take the quick-reply buttons away (they stay on the LAST message)', async () => {
+  const w = await makeWorld();
+  const quick = (msgs) => msgs.map((m) => (m.quickReply ? m.quickReply.items.length : 0));
+  const hint = (m) => /hid a phone number or email/.test(m.text || '');
+  // 1:1: a new task with nobody on it -> the owner picker must be last.
+  w.provider.next({ intent: 'create_tasks', tasks: [{ title: 'Call the printer', owners: [], due_text: '', due_date: '', stream: '', priority: 'med' }] });
+  let r = await w.dm('Jai', 'new task: call the printer 081-234-5678');
+  assert.equal(r.filter(hint).length, 1, 'the hint is there, once');
+  assert.match(r.at(-1).text, /Who does "Call the printer"\?/);
+  assert.ok(r.at(-1).quickReply.items.length >= 3, `the picker is on the last message: ${quick(r)}`);
+  assert.ok(r.findIndex(hint) < r.length - 1);
+  // 1:1: a meeting with no day -> the date picker must be last.
+  w.provider.next({ intent: 'add_item', item: { kind: 'meeting', title: 'Vendor call', people: ['@me'], date_text: '', date: '', end_date_text: '', end_date: '', time_text: '', time: '', end_time: '', brand: '', state: '', detail: '' } });
+  r = await w.dm('Jai', 'meeting: vendor call with me, their mail is a.b@example.com');
+  assert.equal(r.filter(hint).length, 1);
+  assert.match(r.at(-1).text, /Which day/);
+  assert.ok(r.at(-1).quickReply, 'the date picker is on the last message');
+  // Group: "Which task is blocked?" has no other way to answer than its buttons; a ✓ notice is queued too.
+  await w.team.createTasks([{ title: 'Print flyers', owners: ['Kiak'] }, { title: 'Book the room', owners: ['Kiak'] }, { title: 'Old thing', owners: ['Jai'] }], 'Jai');
+  await w.dm('Jai', 'old thing done'); // queues a ✓ line for the group
+  w.provider.next({ intent: 'update_task', update: { task_id: '', candidates: [], action: 'blocked', date_text: '', date: '', reason: '', people: [] } });
+  r = await w.say('Kiak', 'one of mine is blocked, the printer 081-234-5678 does not answer');
+  assert.equal(r.length, 3, 'question + hint + notices');
+  assert.equal(r.filter(hint).length, 1);
+  assert.match(flat(r), /Team updates/);
+  assert.match(r.at(-1).text, /Which task is blocked\?/);
+  assert.deepEqual(quick(r), [0, 0, 2], 'only the last message has quick replies, and it has them');
+  // Nothing to add: the reply is as before.
+  w.provider.next({ intent: 'update_task', update: { task_id: '', candidates: [], action: 'done', date_text: '', date: '', reason: '', people: [] } });
+  r = await w.say('Kiak', 'one of mine is finished');
+  assert.deepEqual(quick(r), [2]);
+});
+
+test('"Which task?" buttons: a title that starts with a long email still gives a label LINE accepts', async () => {
+  for (const where of ['direct', 'group']) {
+    const w = await makeWorld();
+    await w.team.createTasks([{ title: `${EMAIL}: send the invoice`, owners: ['Kiak'] }, { title: 'Print flyers', owners: ['Kiak'] }], 'Jai');
+    let r;
+    if (where === 'direct') r = await w.dm('Kiak', 'done'); // no AI
+    else {
+      w.provider.next({ intent: 'update_task', update: { task_id: '', candidates: [], action: 'done', date_text: '', date: '', reason: '', people: [] } });
+      r = await w.say('Kiak', 'one of mine is done');
+    }
+    assert.match(r.at(-1).text, /Which task is done\?/);
+    const labels = r.at(-1).quickReply.items.map((i) => i.action.label);
+    assert.equal(labels.length, 2);
+    for (const l of labels) {
+      assert.ok(l.trim().length >= 1 && l.length <= 20, `${where}: 1-20 characters, got "${l}"`);
+      assert.doesNotMatch(l, /somchai|example|@/, `${where}: no part of the address on a button`);
+    }
+    if (where === 'group') assert.doesNotMatch(flat(r), LEAK);
+  }
 });

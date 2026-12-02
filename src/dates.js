@@ -108,7 +108,7 @@ const MONTH_RE = MONTH_WORDS.map(([w]) => esc(w)).join('|');
  */
 function dayMonth(today, d, m, y) {
   if (y) {
-    if (y < 100) y += 2000;
+    if (y < 100) { const now = Number(today.slice(0, 4)); y = [2000 + y, 1957 + y].find((v) => v >= now - 1 && v <= now + 10) || 2000 + y; } // "20/11/69" = 2569
     if (y > 2400) y -= 543;
     return validDate(y, m, d) ? { date: makeKey(y, m, d), passed: '' } : null;
   }
@@ -138,6 +138,18 @@ function dayOrAsk(r, word, today) {
   }
   return { date: r.date, word };
 }
+/**
+ * Two digits after "3 Dec": the year they stand for, or 0 when they are not a year. A year only when
+ *   - it is near (last year to ten years ahead; "69" is the Buddhist 2569), and
+ *   - nothing after it makes it a time or a count: the end, punctuation, or a word like "at" / "from"
+ *     may follow; "am", "โมง" or any other word ("slides", "min", "copies") may not.
+ */
+function shortYear(yy, today, rest) {
+  const now = Number(today.slice(0, 4));
+  const y = [2000 + yy, 1957 + yy].find((v) => v >= now - 1 && v <= now + 10);
+  if (!y) return 0;
+  return /^\s*(?:$|[,;!?)\]]|\.(?!\d)|(?:at|on|from|until|till|to|and|or|for|with|about|by)(?![a-z])|ตอน|เวลา|ถึง)/.test(rest) ? y : 0;
+}
 /** "1 Dec 2027" */
 export function dayMonthYear(k) { const [y, m, d] = k.split('-').map(Number); return `${d} ${EN_MON_SHORT[m - 1]} ${y}`; }
 /** The question for a day that is not clear: 'Which day is "next week"?' or '1 Dec has passed. Do you mean 1 Dec 2027?' */
@@ -153,7 +165,8 @@ export function dayQuestion(p) {
  * Latin words and numbers must stand alone ("fri" is not in "friend", "9 pm" not in "19 pm").
  * Returns the AI's words plus what the message has right around them, so a shortened copy can't
  * change the day: "friday" copied from "next friday" -> "next friday", "5 Jan" from "5 Jan 2028"
- * -> "5 Jan 2028".
+ * -> "5 Jan 2028", "tomorrow" from "the day after tomorrow" -> "day after tomorrow", "Friday"
+ * from "Friday next week" -> "Friday next week".
  */
 export function saidIn(words, message) {
   const norm = (s) => arabic(String(s || '').normalize('NFKC')).toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, '');
@@ -162,11 +175,31 @@ export function saidIn(words, message) {
   if (!tokens) return '';
   const gap = '[^\\p{L}\\p{M}\\p{N}]*';
   const re = new RegExp(
-    '(?<pre>(?<![a-z0-9])(?:next|this|coming|last|previous)\\s+)?'
+    '(?<pre>(?<![a-z0-9])(?:(?:next|this|coming|last|previous)\\s+|day\\s+after\\s+|(?:next|this)\\s+week(?:\'s)?\\s+(?:on\\s+)?|(?:an?|one|two|three|four|\\d+)\\s+weeks?\\s+(?:from|after)\\s+)+)?'
     + (/^[a-z0-9]/.test(tokens[0]) ? '(?<![a-z0-9])' : '') + tokens.map(esc).join(gap) + (/[a-z0-9]$/.test(tokens.at(-1)) ? '(?![a-z0-9])' : '')
-    + '(?<post>(?:นี้|หน้า|ถัดไป|ที่แล้ว|ที่ผ่านมา)?(?:,?\\s*(?:20|25)\\d{2}(?![\\d:])|/\\d{2,4}(?![\\d:/]))?)', 'u');
+    + '(?<post>(?:นี้|หน้า|ถัดไป|ที่แล้ว|ที่ผ่านมา)?(?:\\s+(?:of\\s+)?(?:next|this)\\s+week(?![a-z])|\\s+after\\s+next(?![a-z]))?(?:,?\\s*(?:20|25)\\d{2}(?![\\d:])|/\\d{2,4}(?![\\d:/]))?)', 'u');
   const m = re.exec(norm(message));
   return m ? `${m.groups.pre || ''}${own}${m.groups.post || ''}` : '';
+}
+
+const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const NUMBER_RE = NUMBER_WORDS.join('|');
+/** Lower case, Arabic digits, and "two weeks" / "a week" / "three days" with the number as a digit. */
+function dayWords(text) {
+  return arabic(String(text)).toLowerCase()
+    .replace(new RegExp(`\\b(an?|${NUMBER_RE})(?=\\s+(?:days?|weeks?)\\b)`, 'g'), (w) => String(NUMBER_WORDS.indexOf(w) + 1 || 1));
+}
+/**
+ * Do these words pin one day by themselves, and is `date` that day? Only words with one day number
+ * ("the 20th", "20th of next month", "วันที่ 20") whose number is the day of `date`, and only inside
+ * the calendar the AI was given. "next month", "soon", "asap", "mid December", "after the exam"
+ * pin nothing: the AI's own date for them is a guess, so the caller asks for the day.
+ */
+export function pinsDay(words, date, today) {
+  if (!isDayKey(date) || !isDayKey(today) || date < today || diffDays(today, date) > 62) return false;
+  const s = arabic(String(words || '')).toLowerCase();
+  const nums = [...s.matchAll(/(?<![\d:./-])(\d{1,2})(?:st|nd|rd|th)?(?![\d:./-]|\s*(?:days?|weeks?|months?|years?|hours?|hrs?|mins?|minutes?|[ap]\.?m\b|วัน|สัปดาห์|อาทิตย์|เดือน|ปี|โมง|ทุ่ม|น\.|นาฬิกา))/g)];
+  return nums.length === 1 && Number(nums[0][1]) === Number(date.slice(8));
 }
 
 function nextWeekday(today, wd) {
@@ -183,7 +216,7 @@ function nextWeekday(today, wd) {
  */
 export function parseThaiDate(text, today) {
   if (!text) return null;
-  const s = arabic(String(text)).toLowerCase();
+  const s = dayWords(text);
   let m;
 
   if ((m = /(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s))) {
@@ -199,18 +232,29 @@ export function parseThaiDate(text, today) {
     if (k) return k;
   }
   // "10 Dec", "10th December", "10 of December", "20 พ.ย."
-  const reDm = new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MONTH_RE})(?![a-z])(?:\\s*(\\d{4}|\\d{2}(?!:)))?`);
+  // A year after the month: four digits (20xx, or 25xx Buddhist), or two digits only when they can
+  // be nothing else: "3 Dec 10 am", "3 Dec 19.00", "5 Dec 20 slides", "3 Dec 30 min" have no year.
+  const reDm = new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MONTH_RE})(?![a-z])(?:\\s*((?:20|25)\\d{2}(?!\\d)|\\d{2}(?![\\d:])(?!\\.\\d)))?`);
   if ((m = reDm.exec(s))) {
     const mon = MONTH_WORDS.find(([w]) => w === m[2])?.[1];
-    const k = mon && dayOrAsk(dayMonth(today, +m[1], mon, m[3] ? +m[3] : 0), m[0], today);
+    let year = m[3] ? +m[3] : 0;
+    let word = m[0];
+    if (m[3]?.length === 2) {
+      year = shortYear(+m[3], today, s.slice(m.index + m[0].length));
+      if (!year) word = m[0].slice(0, -2).trimEnd();
+    }
+    const k = mon && dayOrAsk(dayMonth(today, +m[1], mon, year), word, today);
     if (k) return k;
   }
-  const reMd = new RegExp(`\\b(${EN_MON.filter((w) => w !== 'may').join('|')})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*(\\d{4}))?`);
+  const reMd = new RegExp(`\\b(${EN_MON.filter((w) => w !== 'may').join('|')})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*((?:20|25)\\d{2})(?!\\d))?`);
   if ((m = reMd.exec(s))) {
     const k = dayOrAsk(dayMonth(today, +m[2], enMonth(m[1]), m[3] ? +m[3] : 0), m[0], today);
     if (k) return k;
   }
 
+  if ((m = /(\d+)\s+(day|week)s?\s+from\s+(today|now|tomorrow)\b/.exec(s))) {
+    return { date: addDays(today, Number(m[1]) * (m[2] === 'week' ? 7 : 1) + (m[3] === 'tomorrow' ? 1 : 0)), word: m[0] };
+  }
   // Past days stay in the past ("yesterday", "3 days ago", "last friday" below): callers ask for another day.
   if ((m = /เมื่อวาน(?:นี้)?|\byesterday\b/.exec(s))) return { date: addDays(today, -1), word: m[0] };
   if ((m = /(\d+)\s+days?\s+ago\b|(\d+)\s*วัน(?:ที่แล้ว|ก่อน)/.exec(s))) return { date: addDays(today, -Number(m[1] ?? m[2])), word: m[0] };
@@ -228,6 +272,24 @@ export function parseThaiDate(text, today) {
     let [y, mo] = today.split('-').map(Number);
     if (m[1] || m[2]) { mo += 1; if (mo > 12) { mo = 1; y += 1; } }
     return { date: makeKey(y, mo, daysInMonth(y, mo)), word: m[0] };
+  }
+
+  // A weekday of a named week is one day: "Friday next week", "Friday of this week", "next week on Friday".
+  const EN_WD = WEEKDAYS.filter(([w]) => /^[a-z]/.test(w));
+  const WD_RE = EN_WD.map(([w]) => w).join('|');
+  const wdNum = (w) => EN_WD.find(([n]) => n === w)[1];
+  if ((m = new RegExp(`\\b(${WD_RE})\\s+(?:of\\s+)?(this|next)\\s+week\\b|\\b(this|next)\\s+week(?:'s)?\\s+(?:on\\s+)?(${WD_RE})\\b`).exec(s))) {
+    const mon = addDays(weekStart(today), (m[2] || m[3]) === 'next' ? 7 : 0);
+    return { date: addDays(mon, (wdNum(m[1] || m[4]) + 6) % 7), word: m[0] };
+  }
+  // "a week from Friday", "2 weeks after Monday": counted from the coming one.
+  if ((m = new RegExp(`(\\d+)\\s+weeks?\\s+(?:from|after)\\s+(${WD_RE})\\b`).exec(s))) {
+    return { date: addDays(nextWeekday(today, wdNum(m[2])), 7 * Number(m[1])), word: m[0] };
+  }
+  // "Friday after next": people mean different Fridays by it, so it is asked.
+  if ((m = new RegExp(`\\b(${WD_RE})\\s+after\\s+next\\b`).exec(s))) {
+    const first = nextWeekday(today, wdNum(m[1]));
+    return { ambiguous: true, word: m[0], options: [7, 14].map((n) => addDays(first, n)).map((d) => ({ date: d, label: formatDay(d, today) })) };
   }
 
   // "อาทิตย์หน้า" / "สัปดาห์หน้า" without "วัน": next Sunday, or sometime next week?
@@ -274,7 +336,7 @@ export const parseDate = parseThaiDate;
 export function parseDateInMessage(text, today) {
   const p = parseThaiDate(text, today);
   if (!p) return null;
-  const s = arabic(String(text)).toLowerCase();
+  const s = dayWords(text);
   const word = p.word.trim();
   const at = s.indexOf(word);
   if (at < 0) return null;
@@ -287,6 +349,21 @@ export function parseDateInMessage(text, today) {
   // "next week at 9": a bare hour right after the day, at the end, still says when (the hour is asked).
   if (/^\s*(?:,|at|@|ตอน|เวลา)\s*\d{1,2}(?:[:.]\d{2})?[\s.!,]*$/.test(after)) return p;
   if (/^\s*(?:,|at|@|from|ตอน|เวลา)?\s*(?:\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\b|น\.|โมง|ทุ่ม|นาฬิกา)|\d{1,2}:\d{2}|noon\b|midday\b|midnight\b|เที่ยง|บ่าย|ตี\s*\d)/.test(after)) return p;
+  return null;
+}
+
+/**
+ * A day that directly follows "to / into / until / till" ("move it to friday", "shift it into next
+ * week"), for a postpone whose day the AI did not copy. It is only ever OFFERED as a button on the
+ * "which day?" question, never applied: "I am away Monday to Friday" has the same shape.
+ */
+export function parseDayAfterTo(text, today) {
+  const s = dayWords(text || '');
+  for (const m of s.matchAll(/(?<![\p{L}\p{M}\d])(?:to|into|until|till)\s+(?:the\s+)?|(?:ไปเป็น|ไปวัน|เป็นวัน|ไป|เป็น)\s*(?:วัน)?/gu)) {
+    const tail = s.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    const p = parseThaiDate(tail, today);
+    if (p?.word && tail.startsWith(p.word.trim())) return p;
+  }
   return null;
 }
 
@@ -342,7 +419,16 @@ const TIME_READERS = [
  */
 export function parseTimes(text) {
   if (!text) return [];
-  const s = arabic(String(text)).toLowerCase();
+  return timeSpans(clockWords(text)).flatMap((f) => f.times);
+}
+/** Lower case, Arabic digits, and a clock time in English words as digits: "nine pm" -> "9 pm", "nine thirty pm" -> "9:30 pm". */
+function clockWords(text) {
+  return arabic(String(text)).toLowerCase()
+    .replace(new RegExp(`\\b(${NUMBER_RE})(\\s+(?:thirty|fifteen|forty[\\s-]five))?(?=\\s*[ap]\\.?m\\b)`, 'g'),
+      (_, w, min) => `${NUMBER_WORDS.indexOf(w) + 1}${min ? (/thirty/.test(min) ? ':30' : /fifteen/.test(min) ? ':15' : ':45') : ''}`);
+}
+/** Every clock time in `s` with where it stands: [{ from, to, times }], in the order written. */
+function timeSpans(s) {
   const found = [];
   for (const [re, read] of TIME_READERS) {
     re.lastIndex = 0;
@@ -353,7 +439,45 @@ export function parseTimes(text) {
       if (v && v.length) found.push({ from, to, times: Array.isArray(v) ? v : [v] });
     }
   }
-  return found.sort((a, b) => a.from - b.from).flatMap((f) => f.times);
+  return found.sort((a, b) => a.from - b.from);
+}
+/**
+ * The clock time(s) of a whole message (when the AI copied no time words), like parseDateInMessage
+ * for days: a time counts only where it says when: after at / @ / from … to, right after or right
+ * before the day ("Friday 7 pm", "7 pm on Friday"), or at the start or end of the message.
+ * "about the 7 pm class" and "moving the 9 pm session" are topics: [] so the bot asks "What time?".
+ */
+export function parseTimesInMessage(text, today) {
+  if (!text) return [];
+  const s = clockWords(text);
+  const words = (v) => v.trim().split(/\s+/).filter(Boolean);
+  // "19:00-21:00", "7 pm until 21:00": two times with a joiner between them are one span.
+  const spans = [];
+  for (const f of timeSpans(s)) {
+    const last = spans.at(-1);
+    if (last && last.times.length === 1 && f.times.length === 1 && /^\s*(?:-|–|—|to|until|till|ถึง)\s*$/.test(s.slice(last.to, f.from))) { last.to = f.to; last.times.push(f.times[0]); } else spans.push({ ...f, times: [...f.times] });
+  }
+  for (const f of spans) {
+    const before = s.slice(0, f.from); const after = s.slice(f.to);
+    if (/^\s*$/.test(before) || /^[\s.!,?]*$/.test(after)) return f.times;
+    if (/(?:\b(?:at|around|starts?|starting|begins?|beginning)\s+|@\s*|ตอน\s*|เวลา\s*)$/.test(before)) return f.times;
+    if (f.times.length > 1 && /\b(?:from|between)\s+$/.test(before)) return f.times;
+    // Right after the day: "on Friday 7 pm", "10 Dec, 19:00", "พรุ่งนี้ 3 ทุ่ม".
+    const left = words(before.replace(/[\s,]+$/, ''));
+    for (let n = 1; n <= Math.min(4, left.length); n++) {
+      const tail = left.slice(-n).join(' ');
+      const p = parseThaiDate(tail, today);
+      if (p?.word && tail.endsWith(p.word.trim())) return f.times;
+    }
+    // Right before the day: "7 pm on Friday", "9 pm tomorrow".
+    const right = words(after.replace(/^[\s,]*(?:on\s+)?/, ''));
+    for (let n = 1; n <= Math.min(4, right.length); n++) {
+      const head = right.slice(0, n).join(' ');
+      const p = parseThaiDate(head, today);
+      if (p?.word && head.startsWith(p.word.trim())) return f.times;
+    }
+  }
+  return [];
 }
 /** The first clock time in `text` as 'HH:MM', or '' when there is none (or it is unclear). */
 export function parseTime(text) { return parseTimes(text)[0] || ''; }

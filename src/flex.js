@@ -12,7 +12,7 @@
 
 import { formatDay, relDays, diffDays, formatStamp, formatWhen, isDayKey, isTime } from './dates.js';
 import { ownersOf, STATUS_LABEL } from './team.js';
-import { cut } from './privacy.js';
+import { cut, label as btnLabel } from './privacy.js';
 
 // δelta Edu. tokens: deep green #0B5C03, light green #C8E88D, cream #FDFCF4, gold #D4A017 (LITE).
 export const C = {
@@ -59,7 +59,8 @@ const sep = (margin = 'md') => ({ type: 'separator', color: C.line, margin });
 const filler = () => ({ type: 'filler' });
 const dot = (color, size = '8px') => box('vertical', [filler()], { width: size, height: size, cornerRadius: 'xxl', backgroundColor: color, flex: 0 });
 
-export const postback = (label, data, displayText) => ({ type: 'postback', label: cut(label, 20), data, ...(displayText ? { displayText: cut(displayText, 300) } : {}) });
+// Button labels go through label(): shortened like cut(), but never empty (LINE refuses an empty label).
+export const postback = (label, data, displayText) => ({ type: 'postback', label: btnLabel(label, 20), data, ...(displayText ? { displayText: cut(displayText, 300) } : {}) });
 export const datePicker = (label, data, { initial, min } = {}) => ({
   type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'date',
   ...(initial ? { initial } : {}), ...(min ? { min } : {}),
@@ -72,7 +73,7 @@ export const timePicker = (label, data, { initial } = {}) => ({
  * Tap = the user "types" this text (free, no AI). In a group it needs @Delta in front.
  * `text` must be a fixed command, never a title or other free text: it is not masked in the group.
  */
-export const say = (label, text) => ({ type: 'message', label: cut(label, 20), text });
+export const say = (label, text) => ({ type: 'message', label: btnLabel(label, 20), text });
 
 export function quickReply(actions) {
   return { items: actions.slice(0, 13).map((action) => ({ type: 'action', action })) };
@@ -289,7 +290,17 @@ export function createdMessage(tasks, today, by) {
  * showDecisions false (a reader whose role may not view Decisions): the decided lines are not
  * shown, only that they are kept for the partners.
  */
-export function meetingMessage(m, today, { saved = false, showDecisions = true } = {}) {
+/**
+ * The meeting card. Without `showDecisions` the decided lines are counted, not shown.
+ * `hiddenForGroup`: the reader's own role may see them, but not everyone in this group may.
+ * `recorded` (saved card): the lines were also put on the Decisions page.
+ */
+export function meetingMessage(m, today, { saved = false, showDecisions = true, hiddenForGroup = false, recorded = false } = {}) {
+  const n = m.decisions.length;
+  const decided = `${n} decided ${n === 1 ? 'line' : 'lines'}`;
+  const hiddenLine = !hiddenForGroup ? `${decided} kept for the partners to record on the board.`
+    : saved ? `${decided} saved${recorded ? ' (Decisions page on the board)' : ''}. Not shown here: not everyone in this group may see decisions.`
+      : `${decided} not shown here: not everyone in this group may see decisions. Save puts ${n === 1 ? 'it' : 'them'} on the board; to read ${n === 1 ? 'it' : 'them'} first, tap Cancel and send the notes in our 1:1 chat.`;
   const sectionRows = (items, mark, color) => items.slice(0, 8).map((x, i) => box('horizontal', [
     box('vertical', [t(mark, { size: 'xxs', weight: 'bold', align: 'center', color: C.onAccent })], {
       width: '20px', height: '20px', cornerRadius: 'xxl', backgroundColor: color, justifyContent: 'center', flex: 0,
@@ -317,7 +328,7 @@ export function meetingMessage(m, today, { saved = false, showDecisions = true }
     m.summary ? t(m.summary, { size: 'sm', color: C.muted }) : null,
     showDecisions && m.decisions.length ? head('✓ Decided', m.decisions.length, C.done) : null,
     ...(showDecisions ? sectionRows(m.decisions, '✓', C.done) : []),
-    !showDecisions && m.decisions.length ? t(`${m.decisions.length} decided ${m.decisions.length === 1 ? 'line' : 'lines'} kept for the partners to record on the board.`, { size: 'xs', color: C.muted, margin: 'md' }) : null,
+    !showDecisions && n ? t(hiddenLine, { size: 'xs', color: C.muted, margin: 'md' }) : null,
     m.actions.length ? head('→ To do', m.actions.length, C.accent) : null,
     ...actionRows,
     m.questions.length ? head('? Open questions', m.questions.length, C.warn) : null,

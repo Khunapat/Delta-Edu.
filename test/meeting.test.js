@@ -26,10 +26,10 @@ const media = (w, who, kind, id = 'm1', where = 'direct') => w.bot.handle({
 test('typed meeting notes -> meeting card + task cards; save puts it on the board, confirm makes the tasks', async () => {
   const w = await makeWorld();
   w.provider.next(AI_MEETING);
-  const r = await w.dm('Jai', 'meeting notes: agreed to start Thermo I in January. Kiak does lesson 1 slides by friday, Best posts the schedule tomorrow. Price still open.');
+  const r = await w.dm('Jai', 'meeting notes: with Kiak and Pim. Agreed to start Thermo I in January. Kiak does lesson 1 slides by friday, Best posts the schedule tomorrow. Price still open.');
   const call = w.provider.calls.at(-1);
   assert.ok(call.schema.properties.is_meeting, 'meeting reader, not the chat reader');
-  assert.match(call.text, /agreed to start Thermo I/);
+  assert.match(call.text, /Agreed to start Thermo I/);
   assert.match(call.system, /Always write in English/);
   assert.match(r[0].altText, /^Meeting summary · to save: Thermo I launch/);
   assert.match(flat(r[0]), /Start Thermo I in January/);

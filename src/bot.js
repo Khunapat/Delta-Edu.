@@ -7,7 +7,7 @@
 import { understand } from './ai/brain.js';
 import { AiOff, AiResting } from './ai/index.js';
 import { command, detectUpdate, matchTasks, namesTask, ownUpdate } from './rules.js';
-import { addDays, clock12, clockNow, diffDays, formatDay, formatStamp, formatWhen, isDayKey, isTime, looseTime, normalizeDate, dayQuestion, saidIn, parseDateInMessage, parseDateRange, parseThaiDate, parseTimes, saysClockInWords } from './dates.js';
+import { addDays, clock12, clockNow, diffDays, formatDay, formatStamp, formatWhen, isDayKey, isTime, looseTime, normalizeDate, dayQuestion, saidIn, pinsDay, parseDateInMessage, parseDayAfterTo, parseDateRange, parseThaiDate, parseTimes, parseTimesInMessage, saysClockInWords } from './dates.js';
 import { newId, ownersOf, byDue, normName, normBrand, BRANDS, DEFAULT_BRAND, STATUS_LABEL } from './team.js';
 import * as F from './flex.js';
 import { mentionText } from './line.js';
@@ -78,6 +78,12 @@ const COMMON = new Set(('the and for with from what why who when how got did was
 const NO_ANSWER = "Sorry, I couldn't get an answer for that. Try asking it another way.";
 /** Said once, in the same reply, when a typed message held a phone number or email on its way to the AI. */
 const HID_CONTACT = "I hid a phone number or email before reading that: those never go to the AI or the group. If it is needed, add it on the board.";
+/** "the whole team", "everyone": not a list of names. A meeting typed that way gets its people asked (the "Whole team" button), never the sender alone. */
+const WHOLE_TEAM = /\b(?:whole|entire|full|all)\s+(?:the\s+)?team\b|\b(?:every(?:one|body)|all of us|all (?:the )?partners|with the team)\b|ทุกคน|ทั้งทีม/i;
+const WHOLE_TEAM_NAME = /^(?:the\s+)?(?:(?:whole|entire|full|all)\s+(?:the\s+)?)?(?:team|every(?:one|body)|all|all of us|(?:all\s+)?(?:the\s+)?partners|ทุกคน|ทั้งทีม)$/i;
+/** Words that say "blocked" but not why (not counted when a reason is compared with the message). */
+const REASON_FILLER = new Set(('the and for with from that this has have had not yet are was were still task tasks blocked stuck waiting wait need needs '
+  + 'because cannot can\'t until before after will been being some any they them she him her his its our their you your').split(' '));
 const NEED_CODE = 'Setting up? Admin: send the setup code shown at the end of setup.sh in Cloud Shell, like "admin 1a2b3c4d". Teammates: wait until the admin has set up the team group.';
 
 export class Bot {
@@ -140,12 +146,15 @@ export class Bot {
 
   async reply(c, messages) {
     const list = (Array.isArray(messages) ? messages : [messages]).flat().filter(Boolean).slice(0, 5);
+    // LINE shows quick-reply buttons only from the LAST message of a reply, so anything added here
+    // goes in before a last message that has them (the owner / day / "which task" pickers stay).
+    const add = (msg) => { if (list.at(-1)?.quickReply) list.splice(list.length - 1, 0, msg); else list.push(msg); };
     // The AI read this message with a phone number or email masked: say so once, in this reply (no push).
-    if (c.hidContact && list.length < 5) { c.hidContact = false; list.push(F.textMsg(HID_CONTACT)); }
+    if (c.hidContact && list.length < 5) { c.hidContact = false; add(F.textMsg(HID_CONTACT)); }
     if (c.chat === 'group' && c.isTeamGroup && list.length < 5) {
       // Piggy-back queued ✓ lines on a free reply instead of a paid push.
       const notices = await this.takeNotices();
-      if (notices) list.push(F.noticesMessage(notices));
+      if (notices) add(F.noticesMessage(notices));
     }
     try {
       // A group reply is masked at the LINE boundary (src/line.js); only a 1:1 chat is sent as built.
@@ -206,6 +215,8 @@ export class Bot {
     if (!c.member) return this.reply(c, F.textMsg(`We haven't met yet 🙂 Open a 1:1 chat with ${this.name} and send "I am <nickname>" first.`));
 
     if (cmd) return this.onCommand(c, cmd);
+    // A bare "@Delta" (nothing asked, no photo replied to): the help card, never an AI call on an empty message.
+    if (!text && !msg.quotedMessageId) return this.reply(c, F.helpMessage(c.chat, this.name));
     // "@Delta <notes>" right after "@Delta meeting" from the same person = the meeting notes
     if ((await this.peekAwait(c))?.type === 'meeting') {
       await this.db.kvDel('await:' + c.uid);
@@ -555,8 +566,11 @@ export class Bot {
         if (asksWhy) return out.answer ? this.reply(c, F.textMsg(out.answer)) : history();
         return this.reply(c, F.teamMessage({ members, tasks, today }));
       case 'my_tasks':
+        // Like team_status: a why / who / when / what-happened question never gets a list card.
+        if (asksWhy) return out.answer ? this.reply(c, F.textMsg(out.answer)) : history();
         return this.reply(c, F.taskListMessage(myTasks || tasks.filter((x) => x.status !== 'done' && ownersOf(x).includes(c.member.nickname)).sort(byDue), today));
       case 'brief':
+        if (asksWhy) return out.answer ? this.reply(c, F.textMsg(out.answer)) : history();
         return this.reply(c, await this.brief(c.member, c));
       case 'update_task':
         if (asksWhy && !said && !UPDATE_ACTIONS[out.update?.action]) return history();
@@ -657,10 +671,17 @@ export class Bot {
         return this.reply(c, F.textMsg(`${r.unknown.length ? `${r.unknown.join(', ')} ${r.unknown.length > 1 ? 'are' : 'is'} not on the team list. ` : ''}Who should take ${task ? `"${task.title}"` : 'it'}? Name someone on the team list.`));
       }
     }
-    // The new day: the AI's words only when they are in the message, else a day our own parser finds
-    // there, else nothing (then the day is asked). The AI's date only goes with words that are there.
-    const day = action === 'postpone' ? saidIn(u.date_text, text) || parseDateInMessage(text, this.today())?.word || '' : '';
-    const opts = { text: action === 'postpone' ? day : u.reason || '', aiDate: day ? u.date : '', reason: u.reason, people };
+    // The new day: the AI's words, and only when they are in the message. No such words: the day is
+    // asked. A day somewhere else in the message is never taken ("the client call on 10 Dec was
+    // cancelled, so postpone my budget sheet" names no new day). The AI's own date only goes with
+    // words that are there, and is used only when those words pin one day (applyUpdate).
+    const day = action === 'postpone' ? saidIn(u.date_text, text) : '';
+    // A blocker's reason is the sender's, never the AI's: see reasonSaid.
+    const reason = action === 'blocked' ? this.reasonSaid(u.reason, text, members) : '';
+    // No day from the AI's words, but one stands right after "to / into / until" in the message: it
+    // is offered as a button on the "which day?" question, never applied by itself.
+    const offer = action === 'postpone' && !day ? parseDayAfterTo(text, this.today()) : null;
+    const opts = { text: action === 'postpone' ? day : reason, aiDate: day ? u.date : '', reason, people, offer };
     if (!task) {
       // "move the pricing sync to Friday" about a planned meeting is not a task update: say where to
       // change it instead of offering tasks to pick from.
@@ -692,11 +713,30 @@ export class Bot {
         if (!await this.canEdit(c, only)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
         return this.confirmUpdate(c, only, action, opts);
       }
-      return this.askWhichTask(c, pool.slice(0, 12), action, opts.text, { people, aiDate: opts.aiDate, reason: opts.reason, whose });
+      return this.askWhichTask(c, pool.slice(0, 12), action, opts.text, { people, aiDate: opts.aiDate, reason: opts.reason, offer, whose });
     }
     if (action !== 'assign' && ownersOf(task).includes(me)) return this.applyUpdate(c, task, action, opts);
     if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
     return this.confirmUpdate(c, task, action, opts);
+  }
+
+  /**
+   * The blocker reason the AI gives, kept only when it is what the sender typed: every teammate it
+   * names is in the message, and (for a message in Latin script) it shares at least one real word
+   * with it. Otherwise '' and the bot asks "What's blocking X?": a made-up reason would be saved,
+   * logged and pushed to the group, naming someone the sender never named.
+   */
+  reasonSaid(reason, text, members) {
+    const r = String(reason || '').trim();
+    if (!r) return '';
+    for (const m of members) {
+      const names = [m.nickname, ...m.aliases].filter(Boolean);
+      if (names.some((n) => saidIn(n, r)) && !names.some((n) => saidIn(n, text))) return '';
+    }
+    if (/[\u0E00-\u0E7F]/.test(text)) return r; // Thai message, English reason: the words can't be compared
+    const words = (v) => (String(v).toLowerCase().match(/[a-z][a-z'’]{2,}|\d+/g) || []).filter((w) => !REASON_FILLER.has(w)).map((w) => w.slice(0, 5));
+    const typed = new Set(words(text));
+    return words(r).some((w) => typed.has(w)) ? r : '';
   }
 
   /** The upcoming planned meeting whose title is in the message, or null (also when this chat may not see meetings). */
@@ -727,9 +767,9 @@ export class Bot {
     const lines = [];
     let title;
     if (action === 'postpone') {
-      // Same rule as applyUpdate: our parser decides; the AI's day only for words ours cannot read at all.
+      // Same rule as applyUpdate: our parser decides; the AI's day only for words that pin one day ("the 20th").
       const p = parseThaiDate(text, today);
-      const picked = p ? p.date || '' : (text && isDayKey(aiDate) ? aiDate : '');
+      const picked = p ? p.date || '' : (pinsDay(text, aiDate, today) ? aiDate : '');
       const date = picked >= today ? picked : '';
       title = date ? `Move ${name} to ${formatDay(date, today)}?` : `Move ${name} to another day?`;
       if (!date) lines.push("I'll ask for the day next.");
@@ -774,6 +814,11 @@ export class Bot {
     // People: only names on the team list; others are listed back and left out.
     const who = k.people ? this.resolvePeople(it.people, members, c.member.nickname, text) : { names: [], unknown: [] };
     let people = who.names;
+    // "sync with the whole team" / "with everyone": not names we can check, and never a meeting for
+    // the sender alone. Nobody is filled in; the bot asks, and "Whole team" is one tap.
+    const wholeTeam = kind === 'meeting' && WHOLE_TEAM.test(text);
+    who.unknown = who.unknown.filter((n) => !WHOLE_TEAM_NAME.test(n.trim()));
+    if (wholeTeam) { people = []; notes.push('I did not fill in the people: tap "Whole team" (everyone on the team list now) or pick the names.'); }
     if (kind === 'class' && people.length > 1) { people = []; notes.push('A class has one tutor: tap "Tutor" to pick who teaches.'); }
     if (who.unknown.length) notes.push(`${who.unknown.join(', ')} ${who.unknown.length > 1 ? 'are' : 'is'} not on the team list, so I left ${who.unknown.length > 1 ? 'them' : 'that name'} out. Tap "${kind === 'class' ? 'Tutor' : 'People'}" to pick from the list.`);
     // "meeting with Best": people are never added by guessing, so say when the asker is not in it.
@@ -794,7 +839,11 @@ export class Bot {
       const p = parseThaiDate(said, today) || inText;
       if (p?.date) date = p.date;
       else if (p?.ambiguous) dateOptions = { word: p.word, options: p.options, ...(p.passed ? { passed: p.passed } : {}) };
-      else if (said && isDayKey(it.date) && it.date >= today) date = it.date;
+      // Words our parser can't read: the AI's date only when the words pin that one day ("the 20th").
+      // "next month", "soon", "mid December", "after the exam" are no day: 'Which day is "next month"?'
+      else if (pinsDay(said, it.date, today)) date = it.date;
+      else if (said && k.needsDate) dateOptions = { word: said.slice(0, 30), options: [] };
+      else if (said && kind === 'decision') notes.push(`"${said.slice(0, 30)}" is not a day I can read, so "Decide by" is empty. Tap "Date" to pick one.`);
       if (kind === 'meeting' && ((date && date >= today) || p?.ambiguous)) {
         // A last day: the AI's words, or what follows "to / until" after the first day in the text.
         const src = said || (inText ? text : '');
@@ -807,7 +856,9 @@ export class Bot {
         if (endWords && !date) laterEnd = endWords.trim().slice(0, 40);
         else if (endWords) {
           const e = parseThaiDate(endWords, date);
-          const last = e?.date || e?.passed || (!e && saidEnd && isDayKey(it.end_date) ? it.end_date : '');
+          const last = e?.date || e?.passed || (!e && pinsDay(saidEnd, it.end_date, today) ? it.end_date : '');
+          // Last-day words that are no day ("end of next month") are said, not guessed; a piece of the first day's words ("10" of "10 Dec") is just dropped.
+          if (!last && !e && saidEnd && !said.toLowerCase().includes(saidEnd.toLowerCase())) notes.push(`I couldn't tell which day the last day ("${saidEnd.trim().slice(0, 30)}") is, so I left it out. Type the days again, e.g. "10 Dec to 12 Dec".`);
           if (last > date && diffDays(date, last) <= 60) end = last;
           else if (last && last !== date) {
             // Never dropped silently: "from 11 Dec to 10 Dec".
@@ -831,7 +882,9 @@ export class Bot {
       // "at 9" is dropped). Then the message itself is read; a bare "at 9" at its end is asked am / pm.
       const saidTime = saidIn(it.time_text, text);
       const ours = parseTimes(saidTime);
-      const found = ours.length ? ours : saidTime ? [] : parseTimes(text);
+      // No time words from the AI: a time in the message counts only where it says when ("Friday 7 pm",
+      // "at 7 pm"), never as part of the topic ("about the 7 pm class"): then "What time?" is asked.
+      const found = ours.length ? ours : saidTime ? [] : parseTimesInMessage(text, today);
       [time = '', endTime = ''] = found;
       const bare = !time && !saidTime ? /(?:^|\s)(?:at|@)\s*(\d{1,2}(?:[:.][0-5]\d)?)[\s.!,?]*$/i.exec(text)?.[1] : '';
       const words = saidTime || (bare ? `at ${bare}` : '');
@@ -1087,8 +1140,8 @@ export class Bot {
       }
       if (!owners.length && mentioned.length) owners.push(...mentioned);
 
-      // Date: our parser decides; the AI's date is only used when our parser
-      // could not read words that the AI also saw.
+      // Date: our parser decides; the AI's date is only used for words our parser can't read that
+      // still pin one day by themselves.
       let due = '';
       let dueOptions = null;
       // The due words count only when the message has them (an invented "Friday" is dropped).
@@ -1098,7 +1151,9 @@ export class Bot {
       const parsed = parseThaiDate(said, today) || (!said && aiTasks.length === 1 ? parseDateInMessage(text, today) : null);
       if (parsed?.date) due = parsed.date >= today ? parsed.date : '';
       else if (parsed?.ambiguous) dueOptions = parsed.options;
-      else if (said && isDayKey(a.due_date) && a.due_date >= today) due = a.due_date;
+      // Words our parser can't read ("asap", "soon", "next month"): the AI's date only when the words
+      // pin that one day ("the 20th"); else no due date yet, and "When is … due?" is asked.
+      else if (pinsDay(said, a.due_date, today)) due = a.due_date;
 
       const stream = normBrand(a.stream) || streams.find((s) => normName(s) === normName(a.stream)) || DEFAULT_BRAND;
       const task = { title: cut(String(a.title || '').trim(), 120), owners, due, stream, priority: a.priority || 'med' };
@@ -1228,7 +1283,7 @@ export class Bot {
     return !!task && (ownersOf(task).includes(c.member.nickname) || c.member.admin || task.created_by === c.member.nickname);
   }
 
-  async applyUpdate(c, task, action, { text = '', aiDate = '', reason = '', people = [] } = {}) {
+  async applyUpdate(c, task, action, { text = '', aiDate = '', reason = '', people = [], offer = null } = {}) {
     if (!can(c.member, 'tasks', 'edit')) return this.reply(c, F.textMsg(NO_TASK_EDIT));
     if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg(NOT_YOURS));
     const today = this.today();
@@ -1275,8 +1330,14 @@ export class Bot {
             F.datePicker('Pick a date', `a=tp&t=${task.id}`, { min: today }),
           ])));
         }
-        if (isDayKey(aiDate) && aiDate >= today && text) return this.postpone(c, task, aiDate);
-        return this.reply(c, F.textMsg(`Move "${task.title}" to which day?`, F.quickReply([
+        // Words our parser can't read: the AI's day only when the words pin that one day ("the 20th").
+        // "next month", "a bit later", "more time" are no day: asked, never moved on a guess.
+        if (pinsDay(text, aiDate, today)) return this.postpone(c, task, aiDate);
+        // `offer`: a day our parser found right after "to / into" in the message. A button, not a move.
+        const offered = (offer?.ambiguous ? offer.options || [] : isDayKey(offer?.date) ? [{ date: offer.date, label: formatDay(offer.date, today) }] : [])
+          .filter((o) => isDayKey(o.date) && o.date >= today).slice(0, 3);
+        return this.reply(c, F.textMsg(offer?.ambiguous ? dayQuestion(offer) : `Move "${task.title}" to which day?`, F.quickReply([
+          ...offered.map((o) => F.postback(o.label, `a=tps&t=${task.id}&v=${o.date}`, o.label)),
           F.datePicker('Pick a date', `a=tp&t=${task.id}`, { initial: task.due && task.due > today ? task.due : today, min: today }),
         ])));
       }
@@ -1290,9 +1351,9 @@ export class Bot {
     }
   }
 
-  async askWhichTask(c, tasks, action, text, { people = [], aiDate = '', reason = '', whose = '' } = {}) {
+  async askWhichTask(c, tasks, action, text, { people = [], aiDate = '', reason = '', offer = null, whose = '' } = {}) {
     const label = { done: 'is done', postpone: 'should move', blocked: 'is blocked', unblock: 'is unblocked', start: whose ? 'is started' : 'did you start', assign: `goes to ${people.join(', ') || 'them'}` }[action] || action;
-    await this.db.kvSet('pendingtext:' + c.uid, { text, people, aiDate, reason, at: Date.now() });
+    await this.db.kvSet('pendingtext:' + c.uid, { text, people, aiDate, reason, offer, at: Date.now() });
     return this.reply(c, F.textMsg(whose ? `Which of ${whose}'s tasks ${label}?` : `Which task ${label}?`, F.quickReply(
       tasks.slice(0, 12).map((x) => F.postback(x.title, `a=pick&t=${x.id}&x=${action}`, x.title)), // F.postback shortens the label safely
     )));
@@ -1395,10 +1456,15 @@ export class Bot {
     }
     c.hidContact = !!text && hasContact(text); // typed notes reached the AI masked: say so once
     if (!out.isMeeting) return this.reply(c, F.textMsg(`That doesn't look like meeting notes. If it is, type a short summary: what you discussed, who does what. ${planHint(c, this.name)}`));
-    const nick = (raw) => {
-      const n = normName(raw);
-      return members.find((x) => normName(x.nickname) === n || x.aliases.some((al) => normName(al) === n))?.nickname || String(raw).trim();
-    };
+    const memberOf = (raw) => { const n = normName(raw); return members.find((x) => normName(x.nickname) === n || x.aliases.some((al) => normName(al) === n)); };
+    const isMe = (raw) => /^@?(?:me|myself|i)$/i.test(String(raw).trim());
+    const nick = (raw) => (isMe(raw) ? c.member.nickname : memberOf(raw)?.nickname || String(raw).trim());
+    // Typed notes: a person the AI lists counts only when the notes name them (nickname or alias),
+    // like the day words: an invented attendee or owner is dropped (an action then shows "?" and the
+    // task card asks who). The sender, who wrote the notes, counts like "@me" (the same rule as the
+    // task card). A voice note or photo has no text to compare with.
+    const named = (raw) => !text || nick(raw) === c.member.nickname
+      || (memberOf(raw) ? [memberOf(raw).nickname, ...memberOf(raw).aliases] : [String(raw)]).some((name) => saidIn(name, text));
     // The meeting already happened: a weekday means the latest one up to today.
     // ("on 20 Nov" typed on 2 Dec comes back from the parser as a passed day: that is the day meant here.)
     const heldOn = (words) => { const p = parseThaiDate(words, today); const d = p?.passed || p?.date; return d && d <= today ? d : parseThaiDate(words, addDays(today, -6))?.date || ''; };
@@ -1410,19 +1476,21 @@ export class Bot {
     const m = {
       id: newId(), chat: c.chatId, by: c.member.nickname, created: Date.now(),
       title: out.title || 'Team meeting', date: said && said <= today ? said : today,
-      attendees: [...new Set(out.attendees.map(nick))], summary: out.summary,
+      attendees: [...new Set(out.attendees.filter(named).map(nick))], summary: out.summary,
       decisions: out.decisions.slice(0, 15), questions: out.questions.slice(0, 10),
       actions: out.actions.slice(0, 10).map((a) => {
         const words = copied(a.due_text);
         const p = parseThaiDate(words, today);
-        const due = p ? (p.date >= today ? p.date : '') : (words && isDayKey(a.due_date) && a.due_date >= today ? a.due_date : '');
-        return { title: cut(String(a.title).trim(), 120), owners: [...new Set((a.owners || []).map(nick))], due };
+        // "next month", "soon": no day. The AI's date only for words that pin one day ("the 20th").
+        const due = p ? (p.date >= today ? p.date : '') : (pinsDay(words, a.due_date, today) ? a.due_date : '');
+        return { title: cut(String(a.title).trim(), 120), owners: [...new Set((a.owners || []).filter(named).map(nick))], due };
       }),
     };
     await this.db.kvSet('meeting:' + m.id, m);
     await this.db.log(c.member.nickname, c.chat, 'meeting_read', scrub(`${m.title} (${media || 'text'})`));
-    // The card repeats what the sender just sent; the decided lines only for a sender who may view Decisions.
-    const card = F.meetingMessage(m, today, { showDecisions: can(c.member, 'decisions') });
+    // The decided lines only where every reader may view Decisions: the sender's role, and in the
+    // group everyone's there (the same rule as "@Delta decisions" and the AI's knowledge).
+    const card = F.meetingMessage(m, today, await this.decisionsOnCard(c));
     if (!out.actions.length) return this.reply(c, card);
     // Action items become task cards to confirm, with the usual questions about people and dates.
     // Each task also keeps its action line as the board will show it, so the line counts as made
@@ -1474,9 +1542,20 @@ export class Bot {
     await this.db.log(c.member.nickname, c.chat, 'meeting_saved', scrub(m.title));
     const liffId = this.cfg.board?.liffId;
     return this.reply(c, [
-      F.meetingMessage(m, this.today(), { saved: true, showDecisions: can(c.member, 'decisions') }),
+      F.meetingMessage(m, this.today(), { saved: true, ...(await this.decisionsOnCard(c)), recorded: addDecisions }),
       liffId ? F.textMsg(addDecisions ? 'See it on the board: Meetings and Decisions pages.' : 'See it on the board: Meetings page.', F.quickReply([{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }])) : null,
     ]);
+  }
+
+  /**
+   * May the meeting card in this chat show the decided lines? { showDecisions, hiddenForGroup }.
+   * 1:1: the member's own role. Group: also everyone there (a tutor in the group never gets the
+   * lines); `hiddenForGroup` = this member may see them, the group may not, so the card says where to read them.
+   */
+  async decisionsOnCard(c) {
+    const own = can(c.member, 'decisions');
+    const all = own && await this.groupMay(c, 'decisions');
+    return { showDecisions: all, hiddenForGroup: own && !all };
   }
 
   /** In the group everyone reads the reply: may everyone there see this page? (1:1: true) */
@@ -1738,7 +1817,7 @@ export class Bot {
       case 'pick': {
         const pending = await this.db.kvGet('pendingtext:' + c.uid, null);
         await this.db.kvDel('pendingtext:' + c.uid);
-        const opts = { text: pending?.text || '', people: pending?.people || [], aiDate: pending?.aiDate || '', reason: pending?.reason || '' };
+        const opts = { text: pending?.text || '', people: pending?.people || [], aiDate: pending?.aiDate || '', reason: pending?.reason || '', offer: pending?.offer || null };
         const x = UPDATE_ACTIONS[p.get('x')];
         if (!x) return;
         // Their own task: the tap is the yes. Someone else's: the confirm card first (as when typed).
@@ -1782,7 +1861,8 @@ export function stripMentions(text, mentionees, botName, nickByUid = {}) {
   }
   // Only a typed "@Delta" is cut: after a real mention, "Delta Edu LITE price?" keeps its first word.
   s = s.replace(typedMention(botName), '');
-  return s.trim();
+  // "@Delta, team" / "@Delta: my tasks": what is left starts with the command, not with ", ".
+  return s.replace(/^[\s,:;.!\-–—]+/, '').trim();
 }
 
 export function addToken(list, token) {

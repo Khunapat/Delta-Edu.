@@ -218,6 +218,8 @@ test('board timeline on a phone: Earlier / Later go grey and off at the ends, an
 
 test('board toast on a phone: never on the Select-tasks bar (demo or not), and never takes a tap', () => {
   assert.match(CSS, /\n\.toast\{position:fixed;bottom:18px;[^}]*pointer-events:none\}/);
+  // a long message ("This action item was changed in the meeting. …") takes up to 90% of the screen before it wraps, not half of it
+  assert.match(CSS, /\n\.toast\{[^}]*left:50%;transform:translateX\(-50%\);[^}]*width:max-content;max-width:90vw;[^}]*\}/);
   const rule = 'body.bulk-on .toast,body:has(#overlay) .toast{bottom:auto;top:calc(10px + env(safe-area-inset-top, 0px))}';
   const at = CSS.indexOf(rule);
   assert.ok(at > 0, 'the rule is there');

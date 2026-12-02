@@ -28,7 +28,8 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   to the AI: masked at the two exits only (`src/privacy.js`: `Ai.extract` for every AI
   call, `Line.reply` / `Line.push` for every group message), never per call site. 1:1,
   the Sheet and the board keep what was typed; voice notes and photos can't be masked.
-  LINE user ids never reach the browser (the board cookie holds a keyed hash, not the id).
+  LINE user ids never reach the browser (the board cookie holds a keyed hash, not the id;
+  cookies from before that are refused, so after that update everyone signs in again once).
 - LINE free plan: 300 pushes a month; a group push costs one per member. Prefer
   replies over pushes; keep the push counter and its limits (`src/line.js`).
 - Save AI quota: no AI for commands and buttons; in the group the AI runs only on
@@ -108,6 +109,22 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   Log and the tasks (`activityAbout`: whole title words and people, never days), and says
   so when nothing matches; the prompt has one rule for team facts (DATA, KNOWLEDGE,
   RECENT ACTIVITY).
+- Second review round (tests in `test/round2.test.js`, `test/privacy.test.js`):
+  the phone mask goes by the digits, not by a list of groupings (`phoneSpans` in
+  `src/privacy.js`: any Thai grouping or separator, "+country" 10 to 15 digits; dates, times,
+  "+15000", "UTC+7", "Mon 07 1900-2100" stay whole; candidates are length-bound so it stays
+  linear); the "I hid a phone number" hint and the ✓ notices go in BEFORE a last message with
+  quick replies (LINE shows them only from the last message); button labels are never empty
+  (`label` in `src/privacy.js`); a postpone takes a day only from the AI's copied words that are
+  in the message (a day after "to" is at most a button on the "which day?" question); the AI's
+  own date only for words that pin that one day (`pinsDay`: "the 20th", never "next month" /
+  "soon"); typed meeting notes drop attendees and owners the notes don't name; "whole team" /
+  "everyone" for a meeting asks who (never the sender alone); a blocker reason from the AI
+  counts only when it is the sender's (`reasonSaid`); a time in a whole message counts only
+  where it says when (`parseTimesInMessage`); a why question never gets the my-tasks or day
+  card; "@Delta, team" is a command and a bare "@Delta" the help card (no AI); "3 Dec 10 am"
+  is not the year 2010 (`shortYear`); in the group the meeting card shows decided lines only
+  when everyone there may view Decisions (`decisionsOnCard`).
 - More guards (tests in `test/assistfix.test.js`): the 1:1 no-AI update
   shortcut only fires for a plain update of the sender's own task (`ownUpdate` in
   `src/rules.js`; questions, other people, "note: …", long text go to the AI); a bare

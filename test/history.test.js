@@ -26,6 +26,8 @@ const EMPTY = {
   question: { intent: 'question', answer: '' },
   other: { intent: 'other', answer: '' },
   team_status: { intent: 'team_status', answer: '' },
+  my_tasks: { intent: 'my_tasks', answer: '' },
+  brief: { intent: 'brief', answer: '' },
   'update_task (no action)': { intent: 'update_task', update: NO_UPDATE },
   'create_tasks (no tasks)': { intent: 'create_tasks', tasks: [] },
   'add_item (no kind)': { intent: 'add_item', item: item({}) },

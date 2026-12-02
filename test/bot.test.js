@@ -359,7 +359,7 @@ test('group: text that merely starts with the word "Delta" is ordinary chat: no 
   assert.match(w.provider.calls[0].text, /MESSAGE:\nhello there$/);
   w.provider.next({ intent: 'other', answer: 'hi' });
   await w.say('Jai', '@Delta, are you there', false);
-  assert.match(w.provider.calls[1].text, /MESSAGE:\n, are you there$/);
+  assert.match(w.provider.calls[1].text, /MESSAGE:\nare you there$/, 'the comma after the name is not part of the message');
   await w.say('Jai', '@Deltas are greek letters', false);
   assert.equal(w.provider.calls.length, 2, '"@Deltas" is not the bot');
 

@@ -262,7 +262,8 @@ a.btn,.kpi a.go{text-decoration:none;color:var(--ink)}
 .field textarea{min-height:64px;resize:vertical}
 .modal-actions{display:flex;gap:8px;flex-wrap:wrap}
 .modal-actions .right{display:flex;gap:8px;margin-left:auto}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13.5px;z-index:70;max-width:90vw;pointer-events:none}
+/* a long message uses the screen's width (up to 90%) before it wraps: without a width it would wrap at half the screen */
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:20px;font-size:13.5px;z-index:70;width:max-content;max-width:90vw;text-align:center;pointer-events:none}
 
 .tcard .period{font-size:12px;color:var(--muted);font-weight:600}
 .tcard .period .left{color:var(--accent);font-weight:600}
@@ -1490,6 +1491,9 @@ select:disabled{background-image:none !important;padding-right:11px !important}
           onclick:(e)=>{ e.stopPropagation(); openMeetingRead(m); }}, h("span",null,"📝 "+m.title))
       : h("span",{class:"mchip",title:"From meeting: "+meetLabel(m)}, h("span",null,"📝 "+m.title));
   }
+  /** What a task keeps of the action line it was made from (task.action): the first 300 characters. Every check of "is this
+      line that task's line" cuts the line the same way, so a longer line still counts as made. */
+  const actionKey = (line) => str(line).slice(0,300);
   /** An action item line ("Jai, Kiak: Make the flyer (2026-12-05)") -> { title, owner (team nicknames only), due }.
       fromLine: the bot wrote it, always "owners: title" ("?" = nobody), so the part before the first ": " is people
       even when they aren't on the team list. A line typed on the board loses its prefix only when every part of it
@@ -1517,7 +1521,8 @@ select:disabled{background-image:none !important;padding-right:11px !important}
   function decOfMeeting(d, m){ return d.meeting === m.id || (!d.meeting && d.id.startsWith(m.id+"-") && /^\d+$/.test(d.id.slice(m.id.length+1))); }
   /** What came out of a meeting: linked tasks and decisions, decision lines not recorded yet, action items not made into tasks yet.
       Each decision covers at most one decision line and each task at most one action line: first by the id/line they were
-      made from (so an edited title still counts), then by title (a task's owners must include the line's team owners). */
+      made from (so an edited title still counts), then by title (a task's owners must include the line's team owners).
+      lines: every action line in order, with the task that covers it (by) or null. */
   function meetingLinks(m){
     const tasks = state.tasks.filter(t=>t.meeting===m.id);
     const decs = state.decisions.filter(d=>decOfMeeting(d, m));
@@ -1529,7 +1534,7 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     const fromLine = m.source === "line";
     const al = lines(m.actions).map(line => Object.assign({ line, by: null }, parseAction(line, fromLine)));
     const usedT = new Set();
-    al.forEach(a => { const t = tasks.find(t => !usedT.has(t) && t.action && sameText(t.action, a.line)); if (t){ a.by = t; usedT.add(t); } });
+    al.forEach(a => { const t = tasks.find(t => !usedT.has(t) && t.action && sameText(t.action, actionKey(a.line))); if (t){ a.by = t; usedT.add(t); } });
     al.forEach(a => {
       if (a.by) return;
       const want = a.owner ? a.owner.split(", ") : [];
@@ -1537,7 +1542,53 @@ select:disabled{background-image:none !important;padding-right:11px !important}
       if (t){ a.by = t; usedT.add(t); }
     });
     const actions = al.filter(a => !a.by).map(({ by, ...a }) => a);
-    return { tasks, decs, decLines, actions };
+    return { tasks, decs, decLines, actions, lines: al };
+  }
+  /** How alike two texts are, 0 to 1 (case and spacing aside): 1 less the share of letters to add, drop or change; an empty
+      text is like nothing. Only the part a task keeps (actionKey) is read, so a pasted page of text costs no more than a line. */
+  function alike(a, b){
+    a = actionKey(a).toLowerCase().replace(/\s+/g," "); b = actionKey(b).toLowerCase().replace(/\s+/g," ");
+    if (!a || !b) return 0;
+    let row = Array.from({ length: b.length+1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++){
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]+1, next[j-1]+1, row[j-1]+(a[i-1] === b[j-1] ? 0 : 1));
+      row = next;
+    }
+    return 1 - row[b.length]/Math.max(a.length, b.length);
+  }
+  /** Is an action item still the same item after an edit? The spelling was fixed (three quarters of the letters stay), or
+      words were only added or only taken away. Anything else reads as another item. */
+  function sameItem(a, b){
+    if (alike(a, b) >= 0.75) return true;
+    const words = (s) => str(s).toLowerCase().split(/\s+/).filter(Boolean);
+    let few = words(a), many = words(b);
+    if (few.length > many.length) [few, many] = [many, few];
+    return few.length > 0 && few.every(w => { const i = many.indexOf(w); if (i >= 0) many[i] = null; return i >= 0; });
+  }
+  /** The meeting's action items were edited: which tasks follow their line. Returns [{ task, action }], the task that covered
+      an old line and the line it became (to keep as task.action), so the edited line still counts as made.
+      Lines that stayed pair off first, wherever they moved. A line that is gone then takes the new line most like it, and
+      only when it is still the same item (sameItem, owner and date aside): a line replaced by something else is a new
+      item and keeps its Make task, and its old task stays in the meeting's task list. */
+  function editedActions(m, actions){
+    const fromLine = m.source === "line";
+    const fresh = lines(actions).map(line => ({ line, title: parseAction(line, fromLine).title }));
+    const gone = [];
+    meetingLinks(m).lines.forEach(a => {
+      const i = fresh.findIndex(n => sameText(actionKey(n.line), actionKey(a.line)));
+      if (i >= 0) fresh.splice(i, 1); else gone.push(a);
+    });
+    const pairs = [];
+    gone.forEach((a, i) => fresh.forEach((n, j) => { if (sameItem(a.title, n.title)) pairs.push({ a, n, s: alike(a.title, n.title), whole: alike(a.line, n.line), i, j }); }));
+    pairs.sort((x, y) => y.s - x.s || y.whole - x.whole || x.i - y.i || x.j - y.j);
+    const out = [], usedA = new Set(), usedN = new Set();
+    pairs.forEach(p => {
+      if (usedA.has(p.a) || usedN.has(p.n)) return;
+      usedA.add(p.a); usedN.add(p.n);
+      if (p.a.by && !sameText(p.a.by.action, actionKey(p.n.line))) out.push({ task: p.a.by, action: actionKey(p.n.line) });
+    });
+    return out;
   }
   /** The id of the task made from a meeting's action line: "ma" + 10 letters and digits, worked out from the meeting id and the
       line (case and spacing don't count), so every browser gets the same id for the same line. n > 0: a second task for a
@@ -1551,13 +1602,18 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     return "ma" + ((h2 >>> 0).toString(36).padStart(7, "0") + (h1 >>> 0).toString(36).padStart(7, "0")).slice(-10);
   }
   const ACTION_TAKEN = "Someone already made this a task";
+  const ACTION_CHANGED = "This action item was changed in the meeting. Cancel to see the meeting as it is now.";
   /** Make task, saved: one task per action line, whoever saves first. The task gets the line's own id (actionTaskId) and is
       written with "create", which the server refuses when that id exists: two people saving the same line make one task. */
   async function makeActionTask(body){
     if (!writable()){ toast("The board isn't connected yet."); return false; }
     const m = meetingById(body.meeting);
-    // the list may be newer than this dialog: the line already has its task, so nothing is sent
-    if (m && !meetingLinks(m).actions.some(a => sameText(a.line.slice(0,300), body.action))){ toast(ACTION_TAKEN); return true; }
+    if (m){
+      // the meeting may be newer than this dialog. The line was edited or taken out: no task exists for it, so say that and
+      // keep what was typed; the line already has its task: nothing is sent
+      if (!lines(m.actions).some(l => sameText(actionKey(l), body.action))){ toast(ACTION_CHANGED); return false; }
+      if (!meetingLinks(m).actions.some(a => sameText(actionKey(a.line), body.action))){ toast(ACTION_TAKEN); return true; }
+    }
     let n = 0; while (state.tasks.some(t => t.id === actionTaskId(body.meeting, body.action, n))) n++;
     try { await state.db.doc('tasks/'+actionTaskId(body.meeting, body.action, n)).create(body); toast("Task added"); return true; }
     catch(e){
@@ -3599,7 +3655,7 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     t = t || {title:preset.title||"",stream:preset.stream || (BRANDS.includes(state.f.stream) ? state.f.stream : "Uni"),
       owner:preset.owner != null ? preset.owner : (preset.parent ? "" : state.meName||""),
       status:"todo",due:isDate(preset.due) ? preset.due : "",start:preset.start != null ? (isDate(preset.start) ? preset.start : "") : (preset.parent ? "" : todayISO()),priority:"med",blocker:"",notify:true,parent:preset.parent||"",
-      meeting:preset.meeting||"", action:preset.meeting && preset.action ? str(preset.action).slice(0,300) : ""};
+      meeting:preset.meeting||"", action:preset.meeting && preset.action ? actionKey(preset.action) : ""};
     // "From meeting": only for roles that can see meetings; otherwise the saved link is kept as it is
     const iMeet = canView("meetings") ? meetingSelect(t.meeting) : null;
     const iTitle = inputEl("text", t.title, {required:true,maxlength:"140",placeholder:"What needs doing?"});
@@ -3840,7 +3896,15 @@ select:disabled{background-image:none !important;padding-right:11px !important}
       if (body.end_time && !body.time){ iTime.focus(); toast("Add the start time too"); return false; }
       if (body.end_time && !body.end && body.end_time <= body.time){ iUntil.focus(); toast("Until is before the start time"); return false; }
       if (isNew){ body.created = stamp(); body.source = "board"; return write(()=>state.db.collection('meetings').add(body), "Meeting added"); }
-      return write(()=>state.db.doc('meetings/'+m.id).update(body), "Meeting saved");
+      // an action item reworded here keeps its task: the task remembers the new wording, so the line is not "not yet a task" again
+      // (worked out from the meeting as it is stored now, which is what the tasks were made from)
+      const follow = canEdit("tasks") ? editedActions(meetingById(m.id) || m, body.actions) : [];
+      if (!await write(()=>state.db.doc('meetings/'+m.id).update(body), "Meeting saved")) return false;
+      for (const f of follow){
+        try { await state.db.doc('tasks/'+f.task.id).update({ action: f.action }); }
+        catch(e){ console.warn(e); toast("Meeting saved, but the task of an edited action item didn't follow it"+(e && e.message ? ": "+e.message : ". Check your connection.")); break; }
+      }
+      return true;
     }, { onDelete: isNew ? null : () => write(()=>state.db.doc('meetings/'+m.id).delete(), "Meeting deleted") });
   }
   function openNoteDialog(n){
