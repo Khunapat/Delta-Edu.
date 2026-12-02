@@ -216,8 +216,9 @@ test('item days: topic words, "last friday" and a last day before the first are 
   for (const it of reversed) {
     w.provider.next({ intent: 'add_item', item: it });
     r = await w.dm('Jai', 'retreat for me from 11 Dec to 10 Dec at 9 pm');
-    assert.match(r[0].altText, /Retreat · Fri 11 Dec · 21:00$/);
-    assert.match(flat(r), /The last day \(\\"10 Dec[^)]*\) is before the first day, so I left it out/);
+    // Changed in round 3: a last day before the first is asked (no day until it is answered), never dropped.
+    assert.match(r[0].altText, /Retreat · 21:00$/);
+    assert.match(flat(r), /The end is before the start\. Which is right\?/);
   }
   w.provider.next({ intent: 'add_item', item: item({ kind: 'milestone', title: 'Open house', date_text: '10 Nov' }) });
   // Changed with the fix: this used to be taken as 10 Nov of NEXT year with only a remark. Now it is asked.
@@ -408,7 +409,7 @@ test('meeting drafts: the asker is told when they are not in it; a planned meeti
   assert.match(flat(r), /There is already a planned meeting \\"Pricing sync\\" on Thu 19 Nov · 15:00\. To move or cancel it, edit it on the board/);
   assert.equal(r.length, 2, 'the card and one message with the remarks');
   w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Tutor sync', people: ['@me', 'Best'], date_text: 'Friday', time_text: '4pm' }) });
-  assert.equal((await w.dm('Jai', 'tutor sync with Best on Friday 4pm')).length, 1, 'nothing to remark');
+  assert.equal((await w.dm('Jai', "let's do a tutor sync with Best on Friday 4pm")).length, 1, 'nothing to remark');
   // "move the pricing sync ..." read as a task update with no task: no task picker, the board is named.
   await w.team.createTasks([{ title: 'Price list', owners: ['Jai'], due: '2026-11-22' }], 'Jai');
   w.provider.next(upd({ action: 'postpone', date_text: 'Friday', date: '2026-11-20' }));
@@ -416,7 +417,7 @@ test('meeting drafts: the asker is told when they are not in it; a planned meeti
   assert.match(moved[0].text, /^"Pricing sync" \(Thu 19 Nov · 15:00\) is a planned meeting\. I can't move or cancel meetings from chat yet: edit it on the board, Meetings page\.$/);
   assert.equal((await w.team.tasks())[0].due, '2026-11-22');
   const p = systemPrompt({ botName: 'Delta', chat: 'group' });
-  assert.match(p, /includes the sender: people = \["@me", "X"\]/);
+  assert.match(p, /"meeting with Best" or "a meeting for Jai and Kiak" lists only the people named/);
   assert.match(p, /cannot be done from chat yet: intent other/);
   assert.match(p, /Never use add_item or update_task for it/);
 });

@@ -6,7 +6,8 @@
 //            today; later days of a long meeting are listed but never a reason to push)
 //            + one gentle group tag for tasks overdue >= 2 days
 //            + everyone's LINE name and picture for the board (no pushes)
-//   monday   plan for the week + milestones + this week's classes and planned meetings (group)
+//   monday   plan for the week + milestones + this week's classes and planned meetings (group;
+//            each block only when everyone in the group may see its page)
 //   friday   done / late / blocked            (group)
 //   evening  ✓ round-up, if nothing carried it earlier (group). Low priority:
 //            when the push budget is ahead of pace the lines wait for the next
@@ -110,6 +111,11 @@ export class Scheduler {
     return n;
   }
 
+  /** What a post to this group may show: for each page the least access of everyone there (team.groupPages). */
+  async groupPages(group, members = null) {
+    return this.team.groupPages({ members, groupSize: await this.line.groupSize(group) });
+  }
+
   async boardDocs() {
     if (!this.bot?.store) return {};
     return (await this.bot.store.snapshot().catch(() => ({ docs: {} }))).docs;
@@ -119,6 +125,7 @@ export class Scheduler {
   async overdueTag(members, tasks, today) {
     const group = await this.db.kvGet('team_group', '');
     if (!group) return 0;
+    if (!atLeast((await this.groupPages(group, members)).tasks, 'view')) return 0; // task titles: only where everyone may see Tasks
     const late = tasks.filter((t) => t.status !== 'done' && t.status !== 'blocked' && t.due && !t.overdue_tagged
       && diffDays(t.due, today) >= this.cfg.overdueTagAfterDays);
     if (!late.length) return 0;
@@ -147,16 +154,20 @@ export class Scheduler {
     const mon = weekStart(today);
     const sun = addDays(mon, 6);
     const [tasks, milestones, members, docs] = await Promise.all([this.team.tasks(), this.team.milestones(), this.team.members(), this.boardDocs()]);
-    // The group post is read by everyone: each part only if every linked member's role may see it.
-    const pages = await this.team.groupPages({ members, groupSize: await this.line.groupSize(group) });
-    const classes = atLeast(pages.classes, 'view') ? classesBetween(docs, mon, sun) : [];
-    const meetings = atLeast(pages.meetings, 'view') ? plannedMeetings(docs, today, sun) : [];
-    const research = this.research && atLeast(pages.feedback, 'view') ? await this.research.progressLine(today, addDays(today, -6)).catch(() => '') : '';
-    const open = tasks.filter((t) => t.status !== 'done');
+    // The group post is read by everyone: each block only if every member there may see its page
+    // (the same least-access rule as the group AI): tasks need Tasks, milestones the Timeline.
+    const pages = await this.groupPages(group, members);
+    const see = (page) => atLeast(pages[page], 'view');
+    const classes = see('classes') ? classesBetween(docs, mon, sun) : [];
+    const meetings = see('meetings') ? plannedMeetings(docs, today, sun) : [];
+    const research = this.research && see('feedback') ? await this.research.progressLine(today, addDays(today, -6)).catch(() => '') : '';
+    const open = see('tasks') ? tasks.filter((t) => t.status !== 'done') : [];
     const week = open.filter((t) => t.due && t.due >= mon && t.due <= sun).sort(byDue);
     const late = open.filter((t) => t.due && t.due < mon);
     const blocked = open.filter((t) => t.status === 'blocked');
-    const ms = milestones.filter((m) => !m.done && m.date && m.date >= mon && m.date <= sun);
+    const ms = see('timeline') ? milestones.filter((m) => !m.done && m.date && m.date >= mon && m.date <= sun) : [];
+    // Nothing everyone there may see: no post (and no push spent).
+    if (!see('tasks') && !ms.length && !classes.length && !meetings.length && !research) return { sent: false, skipped: 'nothing everyone may see' };
     const byPerson = members.map((m) => {
       const mine = week.filter((t) => ownersOf(t).includes(m.nickname));
       return mine.length ? `${m.nickname}: ${mine.map((t) => `${t.title} (${formatDay(t.due, today)})`).join(', ')}` : null;
@@ -165,14 +176,14 @@ export class Scheduler {
       title: "This week's plan 💪",
       subtitle: `${formatDay(mon, today)} – ${formatDay(sun, today)}`,
       today,
-      stats: [
+      stats: see('tasks') ? [
         { label: 'Due this week', value: week.length, color: '#0B5C03' },
         { label: 'Carried over', value: late.length, color: '#B7791F' },
         { label: 'Blocked', value: blocked.length, color: '#C8462F' },
-      ],
+      ] : [],
       sections: [
-        { label: `📅 Due this week (${week.length})`, lines: byPerson },
-        { label: '🏁 Milestone', lines: ms.map((m) => `${m.title} · ${formatDay(m.date, today)}`) },
+        ...(see('tasks') ? [{ label: `📅 Due this week (${week.length})`, lines: byPerson }] : []),
+        ...(see('timeline') ? [{ label: '🏁 Milestone', lines: ms.map((m) => `${m.title} · ${formatDay(m.date, today)}`) }] : []),
         ...(classes.length ? [{ label: `📚 Classes this week (${classes.length})`, lines: classes.map((c) => `${formatDay(c.date, today)}${c.time ? ' ' + c.time : ''} · ${c.course}${c.brand ? ` (${c.brand})` : ''}${c.tutor ? ' · ' + c.tutor : ''}`) }] : []),
         ...(meetings.length ? [{ label: `🗓 Meetings this week (${meetings.length})`, lines: meetings.map((m) => `${formatWhen(m, today)} · ${m.title} · ${m.attendees || 'nobody picked yet'}`) }] : []),
         ...(late.length ? [{ label: `🔴 Carried over (${late.length})`, color: '#C8462F', lines: late.map((t) => `${t.title} (${ownersOf(t).join(', ')})`) }] : []),
@@ -187,6 +198,8 @@ export class Scheduler {
   async friday() {
     const group = await this.db.kvGet('team_group', '');
     if (!group) return { skipped: 'no group' };
+    // A tasks-only post: none when someone in the group may not see Tasks.
+    if (!atLeast((await this.groupPages(group))?.tasks, 'view')) return { sent: false, skipped: 'tasks not for everyone there' };
     const today = this.team.today();
     const mon = weekStart(today);
     const tasks = await this.team.tasks();
@@ -218,7 +231,7 @@ export class Scheduler {
   async evening() {
     const group = await this.db.kvGet('team_group', '');
     if (!group) return { skipped: 'no group' };
-    const text = await this.bot.takeNotices();
+    const text = await this.bot.takeNotices(group);
     if (!text) return { sent: false };
     const ok = await this.line.push(group, F.noticesMessage(text, 'Done today 🎉'), { kind: 'evening', low: true });
     if (!ok) await this.bot.queueNotice(text);

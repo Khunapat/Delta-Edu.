@@ -98,8 +98,8 @@ test('decisions: open ones first; saved meeting decisions land on the Decisions 
   assert.match(flat(r), /Thermo I price/);
   assert.match(flat(r), /decide by Wed 25 Nov/);
 
-  w.provider.next({ is_meeting: true, title: 'Partner meeting', date_text: '', attendees: ['Best', 'Jai'], summary: 'Pricing.', decisions: ['Max 12 students per group'], action_items: [], open_questions: [] });
-  const card = await w.dm('Jai', 'meeting notes: we agreed max 12 students per group');
+  w.provider.next({ is_meeting: true, title: 'Partner meeting', date_text: 'today', attendees: ['Best', 'Jai'], summary: 'Pricing.', decisions: ['Max 12 students per group'], action_items: [], open_questions: [] });
+  const card = await w.dm('Jai', 'meeting notes: today we agreed max 12 students per group');
   await w.tap('Jai', postbacks(card).find((d) => d.startsWith('a=mok')));
   const { agreed, open } = decisionLists((await w.store.snapshot()).docs);
   assert.equal(open.length, 2);

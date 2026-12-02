@@ -358,8 +358,8 @@ test('bot: a tutor (Meetings view only) can\'t use the meeting-notes flow: refus
   assert.equal(w.client.contentCalls || 0, 0, 'nothing downloaded');
 
   // 3. A partner's card in the group: the tutor can neither cancel nor save it, from the group or from 1:1.
-  w.provider.next({ is_meeting: true, title: 'Partner sync', date_text: '', attendees: ['Jai'], summary: 'Synced.', decisions: ['Use the new worksheet'], action_items: [], open_questions: [] });
-  const card = await w.say('Jai', 'meeting notes: we agreed to use the new worksheet');
+  w.provider.next({ is_meeting: true, title: 'Partner sync', date_text: 'today', attendees: ['Jai'], summary: 'Synced.', decisions: ['Use the new worksheet'], action_items: [], open_questions: [] });
+  const card = await w.say('Jai', 'meeting notes: today we agreed to use the new worksheet');
   const save = postbacks(card).find((d) => d.startsWith('a=mok'));
   const cancel = postbacks(card).find((d) => d.startsWith('a=mx'));
   const id = new URLSearchParams(save).get('m');

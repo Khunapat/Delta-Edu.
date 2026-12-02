@@ -152,8 +152,12 @@ function shortYear(yy, today, rest) {
 }
 /** "1 Dec 2027" */
 export function dayMonthYear(k) { const [y, m, d] = k.split('-').map(Number); return `${d} ${EN_MON_SHORT[m - 1]} ${y}`; }
-/** The question for a day that is not clear: 'Which day is "next week"?' or '1 Dec has passed. Do you mean 1 Dec 2027?' */
+/**
+ * The question for a day that is not clear: 'Which day is "next week"?', '1 Dec has passed. Do you
+ * mean 1 Dec 2027?', or the question the caller wrote (`question`: "Which day: Fri 4 Dec or Mon 7 Dec?").
+ */
 export function dayQuestion(p) {
+  if (p?.question) return p.question;
   if (p?.passed && p.options?.[0]?.date) return `${dayMonthYear(p.passed).replace(/ \d{4}$/, '')} has passed. Do you mean ${dayMonthYear(p.options[0].date)}?`;
   return `Which day is "${p?.word || ''}"?`;
 }
@@ -352,6 +356,159 @@ export function parseDateInMessage(text, today) {
   return null;
 }
 
+// "not Monday", "instead of Monday", "except Monday", "no Monday", "ไม่ใช่วันจันทร์": the day is the one NOT meant.
+// Also "any day but Monday", "without / skip / avoid Monday", "Kiak can't do Monday".
+const NEGATED = /(?<![\p{L}\p{M}\d])(?:not|instead\s+of|except(?:\s+for)?|rather\s+than|no|without|skip|avoid|(?:any\s*(?:day|time|one)|every\s*day|anything|all)\s+but|(?:can['’]?t|cannot|can\s+not)\s+(?:do|make))\s+(?:on\s+|the\s+|at\s+)?|ไม่ใช่\s*|ไม่เอา\s*/giu;
+// After a day or a time: "Monday doesn't work", "Monday is out", "7 pm is no good", "วันจันทร์ไม่ได้".
+const NEGATED_AFTER = /^\s*(?:(?:(?:doesn|don|didn|won|wouldn)['’]?t|(?:does|do|will|would)\s+not)\s+work(?:\s+for\s+\S+)?|(?:is|are)\s+(?:out|bad|full|busy|no\s+good|not\s+(?:ok|okay|good|possible))|(?:is|are)n['’]t\s+(?:ok|okay|good|possible)|no\s+good|not\s+possible)(?![\p{L}\p{M}])|^\s*(?:ไม่ได้|ไม่สะดวก|ไม่ว่าง)/iu;
+const DAY_TAIL = 25;
+/** The day phrase that starts `s` (cut at punctuation), or null. */
+function dayAtStart(s, today) {
+  let tail = s.slice(0, DAY_TAIL).split(/[,;!?]|\.(?!\d)/)[0];
+  // The parser takes the first kind of day it knows, not the first one written ("friday or monday"
+  // reads Monday): shorten the words from the end until the day found is the one at the start.
+  for (let n = 0; n < 6 && tail.trim(); n++) {
+    const p = parseThaiDate(tail, today);
+    if (!p) return null;
+    if (p.word && tail.startsWith(p.word.trim())) return p;
+    const cut = tail.trimEnd().search(/\s\S*$/);
+    if (cut <= 0) return null;
+    tail = tail.slice(0, cut);
+  }
+  return null;
+}
+/** Lower case and Arabic digits, same length as the text when it can be (so positions match). */
+function sameLength(text) {
+  const low = arabic(String(text || '')).toLowerCase();
+  return low.length === String(text || '').length ? low : null;
+}
+/**
+ * The message with every negated day blanked out (same length): "on Friday, not Monday" ->
+ * "on Friday,           ". A day the sender says is NOT meant never counts, whoever copied it.
+ */
+export function unsaidDays(text, today = '2000-01-03') {
+  const src = String(text || '');
+  const low = sameLength(src) ?? arabic(src).toLowerCase();
+  let out = sameLength(src) ? src : low;
+  for (const m of low.matchAll(NEGATED)) {
+    const end = m.index + m[0].length;
+    const p = dayAtStart(low.slice(end), today);
+    if (!p) continue;
+    const to = end + p.word.trim().length;
+    out = out.slice(0, m.index) + ' '.repeat(to - m.index) + out.slice(to);
+  }
+  // "<day> doesn't work", "<day> is out", "วันจันทร์ไม่ได้": the day before it is not meant either.
+  if (/work|out|bad|full|busy|good|possible|ok|ไม่ได้|ไม่สะดวก|ไม่ว่าง/i.test(low)) {
+    for (let i = 0; i < Math.min(low.length, 2000); i++) {
+      if (!/[฀-๿]/.test(low[i]) && (!/[a-z0-9]/.test(low[i]) || /[a-z0-9]/.test(low[i - 1] || ''))) continue;
+      const p = dayAtStart(low.slice(i), today);
+      if (!p) continue;
+      const to = i + p.word.trim().length;
+      const neg = NEGATED_AFTER.exec(low.slice(to));
+      if (neg) out = out.slice(0, i) + ' '.repeat(to + neg[0].length - i) + out.slice(to + neg[0].length);
+      i = to - 1;
+    }
+  }
+  return out;
+}
+/**
+ * The message with every clock time it rules out blanked (same length): "on Friday, not at 7 pm",
+ * "7 pm doesn't work", "except 9 pm". A time the sender says is NOT meant never counts.
+ */
+export function unsaidTimes(text) {
+  const src = String(text || '');
+  const low = sameLength(src);
+  if (!low) return src;
+  let out = src;
+  for (const f of joinedSpans(low)) {
+    const before = low.slice(0, f.from);
+    const neg = /(?<![\p{L}\p{M}\d])(?:not|instead\s+of|except(?:\s+for)?|rather\s+than|no|without|skip|avoid|(?:any\s*time|anything)\s+but|(?:can['’]?t|cannot|can\s+not)\s+(?:do|make))\s+(?:at\s+|the\s+)?$|ไม่ใช่\s*$|ไม่เอา\s*$/iu.exec(before);
+    const after = NEGATED_AFTER.exec(low.slice(f.to));
+    if (neg) out = out.slice(0, neg.index) + ' '.repeat(f.to - neg.index) + out.slice(f.to);
+    else if (after) out = out.slice(0, f.from) + ' '.repeat(f.to + after[0].length - f.from) + out.slice(f.to + after[0].length);
+  }
+  return out;
+}
+/**
+ * Every different day a message names (negated days left out first by the caller), in the order
+ * written: [{ date, word }] (a day that needs asking: { ambiguous, word, options }). Not counted:
+ * a possessive ("Monday's post") or "the <weekday> <thing>" ("the Monday post"): those are topics.
+ */
+export function dayMentions(text, today) {
+  const s = String(text || '').slice(0, 600);
+  const low = arabic(s).toLowerCase();
+  const out = [];
+  for (let i = 0; i < low.length; i++) {
+    const ch = low[i];
+    const thai = /[฀-๿]/.test(ch);
+    if (!thai && (!/[a-z0-9]/.test(ch) || /[a-z0-9]/.test(low[i - 1] || ''))) continue;
+    const p = dayAtStart(low.slice(i), today);
+    if (!p) continue;
+    const word = p.word.trim();
+    const before = low.slice(0, i); const after = low.slice(i + word.length);
+    const topic = /^['’]s?(?![a-z])/.test(after)
+      || (/\bthe\s+$/.test(before) && /^[a-z]+$/.test(word) && /^\s+[a-z]/.test(after) && !/^\s+(?:at|on|from|to|until|morning|afternoon|evening|night|next|this)\b/.test(after));
+    if (!topic) {
+      const key = p.date || `?${word}`;
+      if (!out.some((x) => (x.date || `?${x.word}`) === key)) out.push(p.date ? { date: p.date, word } : { ...p, word });
+    }
+    i += word.length - 1;
+  }
+  return out;
+}
+/**
+ * "Which day: Fri 4 Dec or Mon 7 Dec?" with those days as options, when a message names two or
+ * more different days (null otherwise). Days that have passed are left out of the buttons; `skip`:
+ * days that are no choice (a task's current due day when it is moved).
+ */
+export function whichOfDays(text, today, { skip = [] } = {}) {
+  const days = dayMentions(text, today).filter((d) => d.date && !skip.includes(d.date));
+  if (days.length < 2) return null;
+  const labels = days.map((d) => formatDay(d.date, today));
+  return {
+    ambiguous: true, word: days.map((d) => d.word).join(' / ').slice(0, 30),
+    question: `Which day: ${labels.slice(0, -1).join(', ')} or ${labels.at(-1)}?`,
+    options: days.filter((d) => d.date >= today).slice(0, 4).map((d) => ({ date: d.date, label: formatDay(d.date, today) })),
+  };
+}
+
+/**
+ * The days a history question is about, read by our own parser ({ from, to, label } in day keys,
+ * Bangkok days), or null when it names none: "today", "yesterday", "this week", "last week", or a
+ * day where it says when ("on 1 Dec", "last Friday"; a weekday means the latest one up to today).
+ * "the Monday post" is a topic, not a day.
+ */
+export function historyRange(text, today) {
+  const s = arabic(String(text || '')).toLowerCase();
+  // Where it says when, not a due day: "moved the flyer to today", "the task due today", "moved it
+  // from yesterday" name the task's day (the same rule as the weekday branch below).
+  const find = (re) => {
+    for (const m of s.matchAll(new RegExp(re.source, 'g'))) {
+      if (/^['’]s?(?![a-z])/.test(s.slice(m.index + m[0].length))) continue;
+      if (/\b(?:to|into|until|till|from|due|by|for|before|after)\s+(?:the\s+)?$|(?:เป็น|ถึง|ภายใน|จาก)\s*$/.test(s.slice(0, m.index))) continue;
+      return true;
+    }
+    return false;
+  };
+  if (find(/\b(?:today|tonight)\b|วันนี้/)) return { from: today, to: today, label: 'today' };
+  if (find(/\byesterday\b|เมื่อวาน/)) { const y = addDays(today, -1); return { from: y, to: y, label: 'yesterday' }; }
+  if (find(/\bthis week\b|(?:สัปดาห์|อาทิตย์)นี้/)) return { from: weekStart(today), to: today, label: 'this week' };
+  if (find(/\blast week\b|(?:สัปดาห์|อาทิตย์)(?:ที่แล้ว|ก่อน)/)) { const mon = addDays(weekStart(today), -7); return { from: mon, to: addDays(mon, 6), label: 'last week' }; }
+  // A day only where it says when the thing happened: "on 1 Dec", "since Monday", "last Friday".
+  // "who moved the SAT plan to Friday" names the new due day, not when it was moved.
+  for (const p of dayMentions(s, today)) {
+    const at = s.indexOf(p.word);
+    const before = at >= 0 ? s.slice(0, at) : '';
+    const since = /\bsince\s+(?:the\s+)?$|ตั้งแต่\s*$/.test(before);
+    if (!since && !/\bon\s+(?:the\s+)?$|เมื่อ\s*(?:วัน)?$/.test(before) && !/^(?:last|previous)\s|ที่แล้ว$|ที่ผ่านมา$/.test(p.word)) continue;
+    let d = p.passed || p.date || '';
+    if (d > today) d = parseThaiDate(p.word, addDays(today, -6))?.date || '';
+    if (!isDayKey(d) || d > today) continue;
+    return since ? { from: d, to: today, label: `since ${formatDay(d, today)}` } : { from: d, to: d, label: `on ${formatDay(d, today)}` };
+  }
+  return null;
+}
+
 /**
  * A day that directly follows "to / into / until / till" ("move it to friday", "shift it into next
  * week"), for a postpone whose day the AI did not copy. It is only ever OFFERED as a button on the
@@ -447,18 +604,14 @@ function timeSpans(s) {
  * before the day ("Friday 7 pm", "7 pm on Friday"), or at the start or end of the message.
  * "about the 7 pm class" and "moving the 9 pm session" are topics: [] so the bot asks "What time?".
  */
-export function parseTimesInMessage(text, today) {
+export function parseTimesInMessage(text, today, { kind = '' } = {}) {
   if (!text) return [];
   const s = clockWords(text);
   const words = (v) => v.trim().split(/\s+/).filter(Boolean);
-  // "19:00-21:00", "7 pm until 21:00": two times with a joiner between them are one span.
-  const spans = [];
-  for (const f of timeSpans(s)) {
-    const last = spans.at(-1);
-    if (last && last.times.length === 1 && f.times.length === 1 && /^\s*(?:-|–|—|to|until|till|ถึง)\s*$/.test(s.slice(last.to, f.from))) { last.to = f.to; last.times.push(f.times[0]); } else spans.push({ ...f, times: [...f.times] });
-  }
-  for (const f of spans) {
+  for (const f of joinedSpans(s)) {
     const before = s.slice(0, f.from); const after = s.slice(f.to);
+    // "about the 7 pm class", "the 9 am session": the time names the topic, not when.
+    if (isTopicTime(before, after, kind)) continue;
     if (/^\s*$/.test(before) || /^[\s.!,?]*$/.test(after)) return f.times;
     if (/(?:\b(?:at|around|starts?|starting|begins?|beginning)\s+|@\s*|ตอน\s*|เวลา\s*)$/.test(before)) return f.times;
     if (f.times.length > 1 && /\b(?:from|between)\s+$/.test(before)) return f.times;
@@ -478,6 +631,46 @@ export function parseTimesInMessage(text, today) {
     }
   }
   return [];
+}
+/** "19:00-21:00", "7 pm until 21:00": two times with a joiner between them are one span. */
+function joinedSpans(s) {
+  const spans = [];
+  for (const f of timeSpans(s)) {
+    const last = spans.at(-1);
+    if (last && last.times.length === 1 && f.times.length === 1 && /^\s*(?:-|–|—|to|until|till|ถึง)\s*$/.test(s.slice(last.to, f.from))) { last.to = f.to; last.times.push(f.times[0]); } else spans.push({ ...f, times: [...f.times] });
+  }
+  return spans;
+}
+const TOPIC_NOUN = /^\s*(?:class(?:es)?|sessions?|lessons?|meetings?|slots?|groups?|courses?|calls?)(?![a-z])/;
+const TOPIC_BEFORE = /(?:\b(?:about|regarding|re)\s+(?:the\s+)?|\bfor\s+the\s+|\bthe\s+)$/;
+// "set up a 7 pm meeting", "plan the 9 pm session": for a meeting being added, that is its own time.
+const MEETING_NOUN = /^\s*(?:meetings?|calls?|sessions?|syncs?|catch[\s-]?ups?|chats?)(?![a-z])/;
+const PLAN_THE = /\b(?:plan|set\s*up|book|schedule|arrange|make|add|have|hold|organi[sz]e|put|create)\s+the\s+$/;
+/**
+ * A time that describes a topic, not when: directly followed by a noun ("the 7 pm class", "9 am
+ * session") or after about / regarding / for the / the. For a class being added, "Friday 7 pm class"
+ * is its own time: a class word after the time counts there unless the time follows about / the.
+ * The same for a meeting being added: "a 7 pm meeting", "9 pm call", "plan the 9 pm session" (but
+ * "about the 7 pm meeting" and "moving the 9 pm session" are topics).
+ */
+function isTopicTime(before, after, kind = '') {
+  if (kind === 'meeting' && MEETING_NOUN.test(after) && !/\b(?:about|regarding|re|for)\s+(?:the\s+)?$/.test(before)
+    && (!/\bthe\s+$/.test(before) || PLAN_THE.test(before))) return false;
+  if (TOPIC_BEFORE.test(before)) return true;
+  if (!TOPIC_NOUN.test(after)) return false;
+  return !(kind === 'class' && /^\s*(?:class(?:es)?|sessions?|lessons?)(?![a-z])/.test(after));
+}
+/**
+ * Are these time words (the AI's copy) in the message only as a topic ("about the 7 pm class")?
+ * true when every place the message has that time is a topic; false when one says when, or when
+ * the words are not found as a time at all (the caller's other checks decide then).
+ */
+export function timeSaidAsTopic(text, words, { kind = '' } = {}) {
+  const want = parseTimes(words);
+  if (!text || !want.length) return false;
+  const s = clockWords(text);
+  const hits = joinedSpans(s).filter((f) => f.times[0] === want[0]);
+  return hits.length > 0 && hits.every((f) => isTopicTime(s.slice(0, f.from), s.slice(f.to), kind));
 }
 /** The first clock time in `text` as 'HH:MM', or '' when there is none (or it is unclear). */
 export function parseTime(text) { return parseTimes(text)[0] || ''; }

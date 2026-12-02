@@ -34,21 +34,94 @@ export function command(text) {
  * "pay 10 students 10h 300" / "pay 10 10 300" / "pay" (show how) -> numbers for the
  * tutor pay calculator: students, hours, price per student-hour. Never guesses a
  * missing number: missing ones come back empty and the bot asks.
+ *   - labelled: "6 students", "2h" / "2 hours", the price as "300 baht", "฿300", "thb 300",
+ *     "price 300", "at 300", "@300", "x300"
+ *   - unlabelled numbers fill the fields in order (students, hours, price) only when there is
+ *     exactly one for each field still empty ("pay 10 10 300", "pay 6 students 2h 300"); with
+ *     no label at all, the first ones in that order ("pay 10 10" = 10 students, 10 h)
+ *   - a number that belongs to another word ("cohort 12", "week 3", "room 4", "3 weeks") or is
+ *     part of a range ("300-400") never fills a field
+ *   - zero, a negative number or part of a student: that field stays empty and `problem` says
+ *     why ("The price must be more than 0.")
+ *   - a clock time ("at 7pm", "19:00") is never a number here; "1h30" / "1h 30m" is 1.5 hours
+ *   - never a guess between two numbers: "300 or 350", a label said twice with different numbers
+ *     ("300 baht 350 baht", two groups of students), or a weak price label ("at 2", "x 2") next
+ *     to another bare number ("300 x 2") leave that field empty, so the bot asks
  */
+const PAY_NUM = String.raw`(-?\d+(?:\.\d+)?)`;
+// The weak price labels ("at", "x", "@", "×") are kept apart: they lose to a bare number left over.
+const PAY_LABELS = {
+  students: [new RegExp(String.raw`${PAY_NUM}\s*(?:students?|ppl|people|kids|learners)(?![\p{L}])`, 'gdu')],
+  hours: [new RegExp(String.raw`${PAY_NUM}\s*(?:h|hrs?|hours?)(?![\p{L}])`, 'gdu')],
+  price: [
+    new RegExp(String.raw`(?<![\p{L}])(?:thb|price)\s*[:=]?\s*${PAY_NUM}`, 'gdu'),
+    new RegExp(String.raw`(?<![\p{L}])(?:at|x)\s*[:=]?\s*${PAY_NUM}`, 'gdu'),
+    new RegExp(String.raw`(?:[฿])\s*${PAY_NUM}`, 'gdu'),
+    new RegExp(String.raw`(?:[@×])\s*${PAY_NUM}`, 'gdu'),
+    new RegExp(String.raw`${PAY_NUM}\s*(?:thb|baht|บาท|฿|\/\s*h(?:r|our)?|per)(?![\p{L}])`, 'gdu'),
+  ],
+};
+const WEAK_PRICE = new Set([PAY_LABELS.price[1], PAY_LABELS.price[3]]);
+// Words that may stand right before / after a bare number without owning it.
+const PAY_FREE_BEFORE = new Set(['and', 'for', 'then', 'so', 'pay']);
+const PAY_FREE_AFTER = new Set(['and', 'for', 'please', 'pls', 'thanks', 'thx', 'then']);
+const PAY_NAMES = { students: 'number of students', hours: 'hours', price: 'price' };
+const blank = (s, from, to) => `${s.slice(0, from)} ?${' '.repeat(Math.max(0, to - from - 2))}${s.slice(to)}`;
+
 export function parsePay(s) {
   const m = /^(?:pay|tutor pay|calc(?:ulate)? pay)\b(.*)$/.exec(s);
   if (!m) return null;
-  let rest = m[1].replace(/,/g, '');
-  const take = (re) => { const x = re.exec(rest); if (!x) return null; rest = rest.replace(x[0], ' '); return Number(x[1]); };
-  let students = take(/(\d+)\s*(?:students?|ppl|people|kids|learners)\b/);
-  let hours = take(/(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)\b/);
-  let price = take(/(?:thb|฿|price|at|@)\s*(\d+(?:\.\d+)?)/) ?? take(/(\d+(?:\.\d+)?)\s*(?:thb|baht|฿|\/h|per\b)/);
-  // Unlabelled numbers fill the gaps in order: students, hours, price.
-  const bare = rest.match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
-  if (students == null && bare.length) students = bare.shift();
-  if (hours == null && bare.length) hours = bare.shift();
-  if (price == null && bare.length) price = bare.shift();
-  return { students, hours, price };
+  // Thousands commas go ("1,500"); other commas and the minus sign become plain separators.
+  let rest = ` ${m[1].replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/[−–](?=\d)/g, '-').replace(/[,;]/g, ' ')} `;
+  // A clock time is no number here: "at 7pm", "7 p.m.", "19:00", "7 o'clock".
+  rest = rest.replace(/(?:\b(?:at|from|until|till|to|by)\s*)?(?:\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o['’]?clock)(?![\p{L}])|\b\d{1,2}:\d{2}\b)/gu, ' ? ');
+  // "1h30", "1h 30m", "2 hours 15 min": hours and minutes are one number of hours.
+  rest = rest.replace(/(\d+)\s*h(?:rs?|ours?)?(?:(\d{1,2})(?!\d)|\s*(\d{1,2})\s*m(?:ins?|inutes?)?(?![\p{L}\d]))/gu, (all, h, m1, m2) => {
+    const min = Number(m1 ?? m2);
+    return min < 60 ? ` ${Number(h) + Math.round((min / 60) * 100) / 100}h ` : ' ? ';
+  });
+  // A range or a choice is not one number: "300-400", "300 - 400", "300~400", "300 to 400",
+  // "300 or 350" (but "10 -300" is a minus).
+  rest = rest.replace(/\d+(?:\.\d+)?(?:-|\s+-\s+|\s*~\s*|\s+(?:to|or|หรือ)\s+)\d+(?:\.\d+)?/g, ' ? ');
+  const out = { students: null, hours: null, price: null };
+  let labelled = false; let weak = false;
+  for (const [field, list] of Object.entries(PAY_LABELS)) {
+    // Every place the label is said (by any of its forms), by where its number stands.
+    const found = new Map();
+    for (const re of list) {
+      re.lastIndex = 0;
+      for (const x of rest.matchAll(re)) {
+        const at = x.indices[1][0];
+        if (!found.has(at)) found.set(at, { n: Number(x[1]), from: x.index, to: x.index + x[0].length, weak: WEAK_PRICE.has(re) });
+      }
+    }
+    if (!found.size) continue;
+    labelled = true;
+    const hits = [...found.values()];
+    // The same number twice is fine; two different ones: which? asked.
+    if (new Set(hits.map((h) => h.n)).size === 1) { out[field] = hits[0].n; weak = field === 'price' && hits.every((h) => h.weak); }
+    for (const h of hits.sort((a, b) => b.from - a.from)) rest = blank(rest, h.from, h.to);
+  }
+  // What is left: bare numbers that no other word owns.
+  const words = rest.trim().split(/\s+/).filter(Boolean);
+  const isNum = (w) => /^-?\d+(?:\.\d+)?$/.test(w);
+  const owns = (w, free) => w != null && /\p{L}/u.test(w) && !free.has(w.toLowerCase());
+  const bare = words.filter((w, i) => isNum(w) && !owns(words[i - 1], PAY_FREE_BEFORE) && !owns(words[i + 1], PAY_FREE_AFTER)).map(Number);
+  // "300 x 2": a weak price label next to a bare number left over: the price is not clear.
+  if (weak && bare.length) { out.price = null; bare.length = 0; }
+  const gaps = Object.keys(out).filter((k) => out[k] == null);
+  if (labelled ? bare.length === gaps.length : bare.length <= gaps.length) {
+    for (const k of gaps) if (bare.length) out[k] = bare.shift();
+  }
+  let problem;
+  for (const k of Object.keys(out)) {
+    const v = out[k];
+    if (v == null) continue;
+    const why = !(v > 0) ? `The ${PAY_NAMES[k]} must be more than 0.`
+      : k === 'students' && !Number.isInteger(v) ? 'The number of students must be a whole number.' : '';
+    if (why) { out[k] = null; problem ??= why; }
+  }
+  return problem ? { ...out, problem } : out;
 }
 
 /**
@@ -70,7 +143,15 @@ export function detectUpdate(text) {
 // ---- is this a plain update of the sender's own task? --------------------------
 // The 1:1 shortcut (no AI) is only for "slides done" / "push to monday" / "blocked, waiting for
 // Best". Questions, other people's tasks, things to add and long messages go to the AI.
-const QUESTION = /[?？]|^(?:(?:hey|hi|so|and|ok(?:ay)?|please|pls|delta)[\s,]+)*(?:why|who|whom|whose|what|when|where|which|how|is|are|was|were|do|does|did|can|could|will|would|should|shall|may|any(?:one|body)?|tell|show|list|explain)\b|\bhow come\b|\bwhat happened\b|ทำไม|ใคร|เมื่อไ[หร]|อะไร|ไหม|มั้ย|หรือยัง|รึยัง|หรือเปล่า|ยังไง/i;
+const QUESTION = /[?？]|^(?:(?:hey|hi|so|and|ok(?:ay)?|please|pls|delta)[\s,]+)*(?:why|who|whom|whose|what|when|where|which|how|is|are|was|were|has|have|had|do|does|did|can|could|will|would|should|shall|may|any(?:one|body)?|tell|show|list|explain)\b(?!['’]t)|\bhow come\b|\bwhat happened\b|ทำไม|ใคร|เมื่อไ[หร]|อะไร|ไหม|มั้ย|หรือยัง|รึยัง|หรือเปล่า|ยังไง/i;
+/** A question (a "?", a question word first, or Thai หรือยัง / ไหม / เมื่อไหร่ …): asked, never an order to change something. */
+export const isQuestion = (text) => QUESTION.test(clean(text));
+/**
+ * A polite request phrased as a question ("can you move the flyer to Friday?", "could you mark it
+ * done"): an order, not a question. "can you tell me / check if …" stays a question.
+ */
+const POLITE = /^(?:(?:hey|hi|so|and|ok(?:ay)?|please|pls|delta|@delta)[\s,]+)*(?:(?:can|could|would|will)\s+(?:you|u|someone|somebody|anyone|we|i)|would you mind)\b(?!\s+(?:please\s+)?(?:tell|check|say|confirm|see|let me know)\b)/i;
+export const asksOnly = (text) => isQuestion(text) && !POLITE.test(clean(text));
 const ADD_OR_HAND_OVER = /^(?:(?:please|pls|let'?s|we|i|to)\s+)*(?:make|add|plan|create|set\s?up|schedule|book|arrange|organi[sz]e|new|record|log|save|write|remember|remind|meeting|class|decision|milestone|notes?|appointment|give|assign|reassign|hand|pass|transfer)\b|^(?:นัด|ประชุม|เพิ่ม|จด|โน้ต|บันทึก|มอบ|ฝาก)/i;
 const POSSESSIVE = /(?<![\p{L}\d])(?!(?:it|that|this|there|here|what|who|he|she|let|everything|all|one)['’]s)\p{L}[\p{L}\d]*['’]s(?![\p{L}])|ของ/iu;
 const BLOCK_WORD = /\bblocked\b|\bstuck\b|\bwaiting (?:for|on)\b|ติด(?!ต่อ|ตั้ง|ตาม)/i;

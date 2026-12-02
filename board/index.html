@@ -910,7 +910,7 @@ select:disabled{background-image:none !important;padding-right:11px !important}
   .mpick{width:100%}
   .mpick b{flex:1}
 }
-@media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}body::before{animation:none}}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{transition:none !important;animation:none !important}body::before{animation:none}}
 </style>
 </head>
 <body>
@@ -1528,7 +1528,7 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     const decs = state.decisions.filter(d=>decOfMeeting(d, m));
     const usedD = new Set();
     const dl = lines(m.decisions).map((text, i) => ({ text, i, by: null }));
-    dl.forEach(x => { const d = decs.find(d => d.id === m.id+"-"+x.i); if (d){ x.by = d; usedD.add(d); } });
+    dl.forEach(x => { const ids = DEC_TRIES.map(n => decisionId(m, x, n)); const d = decs.find(d => ids.includes(d.id) || d.id === m.id+"-"+x.i); if (d){ x.by = d; usedD.add(d); } });
     dl.forEach(x => { if (x.by) return; const d = decs.find(d => !usedD.has(d) && sameText(d.title, x.text.slice(0,160))); if (d){ x.by = d; usedD.add(d); } });
     const decLines = dl.filter(x => !x.by).map(x => ({ text: x.text, i: x.i }));
     const fromLine = m.source === "line";
@@ -1600,6 +1600,13 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return "ma" + ((h2 >>> 0).toString(36).padStart(7, "0") + (h1 >>> 0).toString(36).padStart(7, "0")).slice(-10);
+  }
+  /** The id for a meeting's decision line: try n = 0 (the bot's <meeting>-<line> when it fits), then 1, 2, ... (see recordDecision). */
+  const DEC_TRIES = [0, 1, 2, 3, 4];
+  function decisionId(m, x, n){
+    const plain = m.id+"-"+x.i;
+    if (!n && /^[A-Za-z0-9_-]{1,80}$/.test(plain)) return plain;
+    return "md"+actionTaskId(m.id+"|decision|"+x.i, x.text.slice(0,160), n).slice(2);
   }
   const ACTION_TAKEN = "Someone already made this a task";
   const ACTION_CHANGED = "This action item was changed in the meeting. Cancel to see the meeting as it is now.";
@@ -1827,8 +1834,7 @@ select:disabled{background-image:none !important;padding-right:11px !important}
   $("theme-btn").addEventListener("click", (e) => {
     const next = currentUi()==="dark" ? "light" : "dark";
     const apply = () => { document.documentElement.setAttribute("data-ui", next); setThemeIcon(); try { localStorage.setItem("delta-board-ui", next); } catch(_){} };
-    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!document.startViewTransition || reduce){ apply(); return; }
+    if (!document.startViewTransition || REDUCE){ apply(); return; }
     const r = e.currentTarget.getBoundingClientRect();
     const x = r.left + r.width/2, y = r.top + r.height/2;
     const end = Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y));
@@ -1840,7 +1846,19 @@ select:disabled{background-image:none !important;padding-right:11px !important}
   });
 
   // ---------- motion ----------
-  const REDUCE = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  // Reduced motion is followed live: turned on mid-visit, the script's own motion (count-up, bars, pills, the theme reveal)
+  // jumps to its end at once and stays off; CSS motion stops through the stylesheet's reduced-motion rule.
+  const reduceMq = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  let REDUCE = !!(reduceMq && reduceMq.matches);
+  function setReduce(on){
+    REDUCE = !!on;
+    if (!REDUCE || !document.getAnimations) return;
+    document.getAnimations().forEach(a => {
+      if ((window.CSSAnimation && a instanceof CSSAnimation) || (window.CSSTransition && a instanceof CSSTransition)) return;
+      try { a.finish(); } catch(_){ try { a.cancel(); } catch(_){} }
+    });
+  }
+  if (reduceMq){ const on = (e) => setReduce(e.matches); if (reduceMq.addEventListener) reduceMq.addEventListener("change", on); else if (reduceMq.addListener) reduceMq.addListener(on); }
   const EASE = "cubic-bezier(.2,.7,.2,1)";
   const anim = (el, kf, opt) => { try { return el.animate(kf, opt); } catch(_) { return null; } };
 
@@ -1851,6 +1869,9 @@ select:disabled{background-image:none !important;padding-right:11px !important}
   function slidePill(target, instant){
     const pill = $("nav-pill"); const box = pill.parentElement;
     if (!target || !box.offsetWidth) return;
+    // measured with the pill back at the menu's own width: a pill left wide by the phone strip would
+    // otherwise keep the desktop sidebar scrolling sideways after a resize
+    pill.style.width = ""; pill.style.right = "";
     const to = { l: target.offsetLeft, t: target.offsetTop,
       r: box.scrollWidth - (target.offsetLeft + target.offsetWidth),
       b: box.offsetHeight - (target.offsetTop + target.offsetHeight) };
@@ -1889,6 +1910,7 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     let written = fmt(0);
     const step = (now) => {
       if (el.textContent !== written) return; // a re-render set a newer value: stop
+      if (REDUCE){ el.textContent = txt; return; } // reduced motion turned on: the real number at once
       const p = Math.min(1, (now - t0) / dur); const e = 1 - Math.pow(1 - p, 3);
       written = p < 1 ? fmt(Math.round(target * e)) : txt;
       el.textContent = written;
@@ -1899,21 +1921,32 @@ select:disabled{background-image:none !important;padding-right:11px !important}
 
   // A freshly shown view: one quick fade for the whole page (no blur, no staggered reveal),
   // then the bars grow in place. Numbers count up only on the first page of a visit; after that
-  // a page switch shows the real numbers from the first frame.
+  // a page switch shows the real numbers from the first frame. A bar grows only the first time it is shown in a visit,
+  // or when its value changed since: coming back to a page shows the bars as they are.
   let counted = false;
+  const barSeen = new Map();
+  function freshBars(root, sel){
+    return [...root.querySelectorAll(sel)].filter((el, i) => {
+      const key = root.id+"|"+sel+"|"+i, val = el.getAttribute("style")+"|"+el.getAttribute("stroke-dasharray");
+      if (barSeen.get(key) === val) return false;
+      barSeen.set(key, val); return true;
+    });
+  }
   function enter(root){
+    const BARS = [
+      [".tstat .pbar i, .qbar .fill, .li .pbar i", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]],
+      [".hbar-fill", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]],
+      [".ffill", [{transform:"scaleY(0)"},{transform:"scaleY(1)"}]],
+      [".proj .bar, .person .bar .bar, .mrow .load .bar .bar", [{clipPath:"inset(0 100% 0 0 round 999px)"},{clipPath:"inset(0 0 0 0 round 999px)"}]],
+      [".gauge-seg", null]].map(([sel, kf]) => [freshBars(root, sel), kf]); // seen now, even with motion off
     if (REDUCE) return;
     anim(root, [{opacity:.35, transform:"translateY(4px)"},{opacity:1, transform:"none"}], {duration:MOTION.enter, easing:"ease-out"});
     if (!counted){ counted = true; root.querySelectorAll(".kpi .value:not(.fin-v), .kpi .fin-v .n, .tstat .v, .sum-tiles .v, .donut-wrap .center").forEach((el) => countUp(el, MOTION.count)); }
-    const grow = (sel, kf) => root.querySelectorAll(sel).forEach((el) => anim(el, kf, {duration:MOTION.bars, easing:EASE}));
-    grow(".tstat .pbar i, .qbar .fill, .li .pbar i", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]);
-    grow(".hbar-fill", [{transform:"scaleX(0)"},{transform:"scaleX(1)"}]);
-    grow(".ffill", [{transform:"scaleY(0)"},{transform:"scaleY(1)"}]);
-    grow(".proj .bar, .person .bar .bar, .mrow .load .bar .bar", [{clipPath:"inset(0 100% 0 0 round 999px)"},{clipPath:"inset(0 0 0 0 round 999px)"}]);
-    root.querySelectorAll(".gauge-seg").forEach((el) => {
+    BARS.forEach(([els, kf]) => els.forEach((el) => {
+      if (kf){ anim(el, kf, {duration:MOTION.bars, easing:EASE}); return; }
       const fin = el.getAttribute("stroke-dasharray"); const C = fin.split(" ")[1];
       anim(el, [{strokeDasharray:"0 "+C},{strokeDasharray:fin}], {duration:MOTION.bars, easing:EASE});
-    });
+    }));
   }
 
   // ---------- live status ----------
@@ -3738,6 +3771,23 @@ select:disabled{background-image:none !important;padding-right:11px !important}
       return write(()=>state.db.doc('classes/'+c.id).update(body), "Class saved");
     }, roOpts("classes", { onDelete: isNew ? null : () => write(()=>state.db.doc('classes/'+c.id).delete(), "Class deleted") }));
   }
+  /** An agreed decision -> a new task: the Add task dialog with the decision's title and its meeting in "From meeting".
+      Tasks have no decision column, so the task links back through that meeting only. */
+  function decisionTask(d, back){
+    if (!canEdit("tasks") || d.status !== "agreed") return;
+    const m = state.meetings.find(x => decOfMeeting(d, x));
+    openTaskDialog(null, { title: str(d.title).slice(0,140), meeting: m ? m.id : "", back });
+  }
+  /** first (optional, async): runs before the task dialog opens and gives the decision to use, or null to stop
+      (the decision dialog saves typed edits this way, so Make task never throws them away). */
+  function decTaskBtn(d, back, first){
+    if (!canEdit("tasks") || d.status !== "agreed") return null;
+    let busy = false;
+    return h("button",{class:"btn sm",type:"button",title:"Make this decision a task",
+      onclick:async (e)=>{ e.stopPropagation(); if (busy) return; busy = true;
+        try { const cur = first ? await first() : d; if (cur) decisionTask(cur, back); } finally { busy = false; } },
+      onkeydown:(e)=>e.stopPropagation()}, "Make task");
+  }
   /** preset: { meeting } for a new one; preset.back: opened again when this dialog closes. */
   function openDecDialog(d, preset){
     const isNew = !d;
@@ -3750,14 +3800,31 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     const iOut = areaEl(d.outcome, 3, "What was agreed");
     const fields = h("div",{class:"fields"}, field("What do we need to decide?",iTitle,true), field("Area",iArea), field("Status",iStatus), field("Owner",iOwner), field("Decide by",iDue), field("Outcome",iOut,true),
       iMeet ? field("From meeting",iMeet.el,true) : null);
-    modal(isNew?"Add decision":(canEdit("decisions")?"Edit decision":"Decision"), fields, async () => {
+    const save = async () => {
       const body = { title:iTitle.value.trim(), area:iArea.value, status:iStatus.value, owner:iOwner.value, due:iDue.value, outcome:iOut.value.trim(), updated:stamp(),
         meeting: iMeet && (isNew || iMeet.get() !== iMeet.shown) ? iMeet.get() : (d.meeting||"") };
       if (!body.title){ toast("Add a title first"); return false; }
       if (isNew){ body.created = stamp(); body.source = "board"; return write(()=>state.db.collection('decisions').add(body), "Decision added"); }
       return write(()=>state.db.doc('decisions/'+d.id).update(body), "Decision saved");
-    }, roOpts("decisions", { onClose: (preset && preset.back) || null, onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
-         extra: !isNew && d.status==="open" ? h("button",{class:"btn",type:"button",onclick:()=>openAgreeDialog(d)},"✓ Mark agreed") : null }));
+    };
+    const opts = roOpts("decisions", { onClose: (preset && preset.back) || null, onDelete: isNew ? null : () => write(()=>state.db.doc('decisions/'+d.id).delete(), "Decision deleted"),
+         extra: !isNew && d.status==="open" ? h("button",{class:"btn",type:"button",onclick:()=>openAgreeDialog(d)},"✓ Mark agreed") : null });
+    // Make task: for whoever can edit Tasks, also with Decisions on view only (roOpts takes "extra" away then).
+    // Closing the task dialog opens this decision again.
+    const again = () => { const cur = state.decisions.find(x => x.id === d.id); if (cur && !$("overlay")) openDecDialog(cur, preset); };
+    // Typed edits are saved first (a failed save keeps this dialog open); unchanged, nothing is written.
+    const typed = () => JSON.stringify([iTitle.value, iArea.value, iStatus.value, iOwner.value, iDue.value, iOut.value, iMeet ? iMeet.get() : ""]);
+    const atOpen = typed();
+    const saveFirst = async () => {
+      if (typed() === atOpen) return d;
+      if (!(await save())) return null;
+      const cur = state.decisions.find(x => x.id === d.id);
+      if (!cur || cur.status !== "agreed"){ toast("Saved. Only an agreed decision can become a task."); return null; }
+      return cur;
+    };
+    const mk = isNew ? null : decTaskBtn(d, again, saveFirst);
+    if (mk){ mk.classList.remove("sm"); opts.extra = [opts.extra, mk]; }
+    modal(isNew?"Add decision":(canEdit("decisions")?"Edit decision":"Decision"), fields, save, opts);
   }
   /** Moving a task to Blocked: the bot asks the team group who can help, so say what is in the way. */
   function openBlockedDialog(t){
@@ -3802,11 +3869,11 @@ select:disabled{background-image:none !important;padding-right:11px !important}
       const decItems = !seeDec ? []
         : L.decs.map(d => h("li",{class:"mi click","data-dec":d.id,role:"button",tabindex:"0",title:"Open decision",onclick:()=>openDecDialog(d, {back}),
               onkeydown:(e)=>{ if (e.key==="Enter"){ e.preventDefault(); openDecDialog(d, {back}); } }},
-            h("span",{class:"tag "+d.status}, DSTATUS[d.status]), h("span",{class:"mt wrap-any"}, d.title)))
+            h("span",{class:"tag "+d.status}, DSTATUS[d.status]), h("span",{class:"mt wrap-any"}, d.title), decTaskBtn(d, back)))
           .concat(L.decLines.map(x => h("li",{class:"mi","data-line":String(x.i)},
             h("span",{class:"tag todo"},"Not recorded"), h("span",{class:"mt wrap-any"}, x.text),
             editDec ? h("button",{class:"btn sm primary",type:"button",disabled:recording.has(m.id+"\n"+x.i),
-              onclick:(e)=>{ e.currentTarget.disabled = true; recordDecision(m, x); }},"Record decision") : null)));
+              onclick:(e)=>{ e.currentTarget.disabled = true; recordDecision(m, x, (d) => openDecDialog(d, {back})); }},"Record decision") : null)));
       const taskItems = seeTasks ? L.tasks.slice().sort((a,b)=>(a.status==="done")-(b.status==="done") || (a.due||"9").localeCompare(b.due||"9")).map(t => {
         const late = isOverdue(t, today);
         return h("li",{class:"mi click","data-task":t.id,role:"button",tabindex:"0",title:"Open task",onclick:()=>openTaskDialog(t, {back}),
@@ -3837,21 +3904,39 @@ select:disabled{background-image:none !important;padding-right:11px !important}
     modal(m0.title, body, null, { wide:true, extra: canEdit("meetings") ? h("button",{class:"btn primary",type:"button",
       onclick:()=>openMeetingDialog(meetingById(id) || m0, late ? {status:"held"} : null)}, late ? "Add the notes" : "Edit") : null });
   }
-  /** A decision line from a meeting -> an agreed decision linked to it (the id the bot would have used when free).
-      A line that already has its decision (even under a changed title) is never written again, and a click while
-      the first write is still on its way does nothing. */
+  /** A decision line from a meeting -> an agreed decision linked to it. Its id is the one the bot uses (<meeting>-<line>) when
+      that is free; when another decision holds it, "md" + 10 letters and digits from the meeting, the line and n, so two people
+      recording the same line ask for the same id and the server's "create" lets only one of them write it. A line that already
+      has its decision (even under a changed title) is never written again, and a click while the first write is still on its
+      way does nothing. show(decision): opens the decision someone else recorded first. */
   const recording = new Set();
-  async function recordDecision(m, x){
+  async function recordDecision(m, x, show){
     if (!canEdit("decisions")) return false;
     const key = m.id+"\n"+x.i;
     if (recording.has(key)) return false;
     if (!meetingLinks(m).decLines.some(y => y.i === x.i)) return false;
+    if (!writable()){ toast("The board isn't connected yet."); return false; }
     const title = x.text.slice(0,160);
     const body = { title, area:"Meeting", status:"agreed", outcome:m.title+(m.date ? " · "+m.date : ""), owner:"", due:"", meeting:m.id, source:"board", created:stamp(), updated:stamp() };
-    const id = m.id+"-"+x.i;
-    const free = /^[A-Za-z0-9_-]{1,80}$/.test(id) && !state.decisions.some(d => d.id === id);
     recording.add(key); if (meetPanel) meetPanel.draw();
-    const ok = await write(() => free ? state.db.doc('decisions/'+id).set(body) : state.db.collection('decisions').add(body), "Decision recorded");
+    let ok = false, said = false;
+    for (const n of DEC_TRIES){
+      const id = decisionId(m, x, n);
+      // held by a decision in this list: another one (this line's own would have taken the line off the list)
+      if (state.decisions.some(d => d.id === id)) continue;
+      try { await state.db.doc('decisions/'+id).create(body); toast("Decision recorded"); ok = true; break; }
+      catch(e){
+        if (e && e.code === "exists"){
+          // written first by someone else; the list was reloaded. A decision of this meeting at this line's id is this line's:
+          // show it. Another meeting's decision: the next id.
+          const d = state.decisions.find(d => d.id === id);
+          if (d && !decOfMeeting(d, m)) continue;
+          toast("Already recorded"); if (d && show) show(d); ok = true; break;
+        }
+        console.warn(e); toast("Couldn't save"+(e && e.message ? ": "+e.message : ". Check your connection and try again.")); said = true; break;
+      }
+    }
+    if (!ok && !said) toast("Couldn't save: every id for this line is taken. Reload the board and try again.");
     // after a good write the line stays pending until the new decision arrives, so it can't be recorded twice
     if (!ok){ recording.delete(key); if (meetPanel) meetPanel.draw(); }
     return ok;

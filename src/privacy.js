@@ -7,8 +7,10 @@
 // Emails, Thai phone numbers however they are grouped, and "+country" numbers. It does not know
 // LINE ids or numbers spelled in words.
 
+// Letters of any script on both sides of the @ ("ทีม@example.test", "ครู@ตัวอย่าง.ไทย.example"). Thai is written
+// without spaces, so a Thai word right before the address is hidden with it (too much, never too little).
 // (The look-behind only makes the search start once per word, so a long run of letters or digits is not read again and again.)
-const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const EMAIL = /(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+@[\p{L}\p{M}\p{N}.-]+\.[\p{L}\p{M}]{2,}/giu;
 
 // ---- phone numbers -----------------------------------------------------------------------
 // No list of groupings: a candidate is a lead ("0", "66", "+66", "0066", "(+66)", "+66 (0)") and then
@@ -29,14 +31,26 @@ const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 // A candidate is at most 17 digits long (no number is longer), so a page of digits costs no more
 // time than its length.
 // A bare run of 9-10 digits is masked on purpose (BARE), whatever it starts with.
+// Domestic numbers abroad (DOMESTIC), 9-15 digits in phone groups: an area code in brackets
+// ("(202) 555-0100", "(020) 7946 0958"), 3-3-4 ("202-555-0100", "202.555.0100", "202 555 0100") or a
+// leading 0 and groups of 3-4 ("020 7946 0958"). Two clock times or years at the end are a time range
+// ("(12) 0900-1030"), and a group right after another number is a list of numbers ("10 12 345 6789").
+// Money: a run of plain digits (no separators but thousands commas) right after or before a currency
+// word or sign (THB, baht, บาท, ฿, $, USD, EUR, £, €) is an amount ("THB 123456789"), not a phone number.
 // Not covered: numbers written in pairs ("08 12 34 56 78"), over several lines, with letters for
-// digits ("O81…"), and foreign numbers without "+".
+// digits ("O81…"), and foreign numbers without "+" in other groupings ("06 12 34 56 78").
 const DASH = String.raw`\-‐-―−`;
 const SEP = String.raw`[ \t ._/()${DASH}]{0,3}`;
 const THAI = new RegExp(String.raw`(?<![\d+])\(?(?:(?:\+|00)?66\)?(?:[ \t ]{0,2}\(0\))?|0(?![.,]\d))(?:${SEP}\d){1,16}`, 'g');
 const MID_DATE = new RegExp(String.raw`\d[/.${DASH}]$`);
 const INTL = new RegExp(String.raw`(?<![\w+])\(?\+(?!66)\d{1,3}\)?(?:${SEP}\d){1,16}`, 'g');
-const BARE = /(?<![\w.,/=+-])\d{9,10}(?![\w]|[.,]\d|-[A-Za-z])/g;
+const BARE = /(?<![\w.,/=+-])(?:[01]\d{10}|\d{9,10})(?![\w]|[.,]\d|-[A-Za-z])/g;
+// One separator between groups: spaces, or a dot / dash with at most a space on each side.
+const DSEP = String.raw`(?:[ \t ]{1,2}|[ \t ]?[.${DASH}][ \t ]?)`;
+const DOMESTIC = new RegExp(String.raw`(?<![\w+.,/$£€฿${DASH}]|\d[ \t ]{1,2})(?:1${DSEP})?(?:(?:\(\d{2,5}\)${DSEP}?|\d{2,5}${DSEP})\d{3,4}${DSEP}\d{3,4}(?:${DSEP}\d{3,4})?|0\d{4}${DSEP}\d{6})`, 'g');
+const CURRENCY = String.raw`(?:thb|baht|usd|eur|บาท|[฿$£€])`;
+const MONEY_BEFORE = new RegExp(String.raw`(?:^|[^\p{L}])${CURRENCY}[ \t ]{0,2}$`, 'iu');
+const MONEY_AFTER = new RegExp(String.raw`^[ \t ]{0,2}${CURRENCY}(?![\p{L}])`, 'iu');
 const HAS_DATE = /(?<!\d)(?:19|20|25)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.]\d{1,2}[-/.](?:19|20|25)\d{2}(?!\d)/;
 const isClock = (g) => Number(g.slice(0, 2)) < 24 && Number(g.slice(2)) < 60 && Number(g.slice(2)) % 5 === 0;
 const isYear = (g) => /^(?:19|20|21|25)\d{2}$/.test(g);
@@ -79,6 +93,43 @@ function otherNumber(groups) {
   return groups.length === 1 || (groups.length >= 3 && groups[0].length <= 3);
 }
 
+/** A domestic number: see DOMESTIC above. `piece` is the text of the candidate, `after` the text right after it. */
+function domesticNumber(groups, piece, after = '') {
+  // "1-202-555-0100", "1 (202) 555-0100": the US / Canada trunk 1, then the number.
+  if (groups.length >= 4 && groups[0] === '1') { groups = groups.slice(1); piece = piece.replace(/^1[^(\d]*/, ''); }
+  const n = groups.join('').length;
+  if (n < 9 || n > 15) return false;
+  const [last, prev] = [groups.at(-1), groups.at(-2)];
+  if (last.length === 4 && prev.length === 4 && ((isClock(prev) && isClock(last)) || (isYear(prev) && isYear(last)))) return false;
+  if (piece.startsWith('(')) return groups.length >= 3;
+  if (groups.length === 3 && groups[0].length === 3 && groups[1].length === 3 && groups[2].length === 4) {
+    // Round numbers with only spaces between are scores or amounts ("SAT 650 700 1350"), not a number to call.
+    if (!/[^\d \t ]/.test(piece) && groups.every((g) => g.endsWith('0'))) return false;
+    return /^[2-9]/.test(groups[0]) && /^[2-9]/.test(groups[1]);
+  }
+  // China mobile 3-4-4 ("138 0013 8000"); round numbers with only spaces between are scores.
+  if (groups.length === 3 && /^1[3-9]\d$/.test(groups[0]) && groups[1].length === 4 && groups[2].length === 4) {
+    return /[^\d \t ]/.test(piece) || !groups.every((g) => g.endsWith('0'));
+  }
+  if (!groups[0].startsWith('0') || n < 10 || n > 12) return false;
+  // "0xxxx xxxxxx" (UK 5-6).
+  if (groups.length === 2) return groups[0].length === 5 && groups[1].length === 6;
+  // A list of 4-digit codes ("IGCSE 0580 0606 0620", "0800 0915 1032"): no phone is written 4-4-4,
+  // and a candidate followed by one more 4-digit group is a list too.
+  if (groups.every((g) => g.length === 4)) return false;
+  return !new RegExp(String.raw`^${DSEP},?\d{4}(?!\d)|^,${DSEP}?\d{4}(?!\d)`).test(after);
+}
+/** Plain digits (thousands commas allowed) right after or before a currency word or sign: an amount. */
+// A phone-shaped run is never money, whatever stands next to it ("500 บาท 0812345678" is a PromptPay
+// number): 0 and 9-12 digits (no amount starts with 0), 66 and 10-11 digits, 1 and 11 digits, or a
+// 10-digit North American number ("USD 2025550100"; round amounts like 2500000000 have a 0 there).
+const PHONE_SHAPED = /^(?:0\d{8,11}|66\d{8,9}|1\d{10}|[2-9]\d{2}[2-9]\d{6})$/;
+function isMoney(s, from, to) {
+  const v = s.slice(from, to);
+  if (!/^\d{1,3}(?:,\d{3})+$|^\d+$/.test(v) || PHONE_SHAPED.test(v)) return false;
+  return MONEY_BEFORE.test(s.slice(Math.max(0, from - 8), from)) || MONEY_AFTER.test(s.slice(to, to + 8));
+}
+
 /** Where the phone numbers are: [[from, to], …] in order, never overlapping. */
 function phoneSpans(text) {
   const s = text.replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))); // Thai digits, same length
@@ -97,7 +148,7 @@ function phoneSpans(text) {
         const piece = m[0].slice(0, end);
         const next = s.slice(m.index + end, m.index + end + 2);
         if (/^\d|^:\d/.test(next) || HAS_DATE.test(piece)) continue; // inside a longer number, "… 09:00", a written date
-        if (ok(groups.slice(0, n).map((g) => g[0]), piece)) hit = end;
+        if (ok(groups.slice(0, n).map((g) => g[0]), piece, s.slice(m.index + end, m.index + end + 8))) hit = end;
       }
       if (!hit) { re.lastIndex = m.index + 1; continue; }
       // "(0812345678)": a bracket that is not closed inside the number is not part of it.
@@ -109,9 +160,10 @@ function phoneSpans(text) {
   scan(THAI, (groups, piece) => thaiNumber(groups, /^\(?(?:\+|00)?66/.test(piece), /^(?:\(|\+|00)/.test(piece)));
   scan(INTL, (groups) => otherNumber(groups));
   scan(BARE, () => true);
+  scan(DOMESTIC, (groups, piece, after) => domesticNumber(groups, piece, after));
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   const out = [];
-  for (const sp of spans) { if (!out.length || sp[0] >= out.at(-1)[1]) out.push(sp); else out.at(-1)[1] = Math.max(out.at(-1)[1], sp[1]); }
+  for (const sp of spans.filter(([from, to]) => !isMoney(s, from, to))) { if (!out.length || sp[0] >= out.at(-1)[1]) out.push(sp); else out.at(-1)[1] = Math.max(out.at(-1)[1], sp[1]); }
   return out;
 }
 

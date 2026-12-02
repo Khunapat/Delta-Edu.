@@ -6,8 +6,8 @@
 
 import { understand } from './ai/brain.js';
 import { AiOff, AiResting } from './ai/index.js';
-import { command, detectUpdate, matchTasks, namesTask, ownUpdate } from './rules.js';
-import { addDays, clock12, clockNow, diffDays, formatDay, formatStamp, formatWhen, isDayKey, isTime, looseTime, normalizeDate, dayQuestion, saidIn, pinsDay, parseDateInMessage, parseDayAfterTo, parseDateRange, parseThaiDate, parseTimes, parseTimesInMessage, saysClockInWords } from './dates.js';
+import { command, detectUpdate, asksOnly, matchTasks, namesTask, ownUpdate } from './rules.js';
+import { addDays, clock12, clockNow, diffDays, formatDay, formatStamp, formatWhen, isDayKey, isTime, looseTime, normalizeDate, dayQuestion, saidIn, pinsDay, parseDateInMessage, parseDayAfterTo, parseDateRange, parseThaiDate, parseTimes, parseTimesInMessage, saysClockInWords, unsaidDays, unsaidTimes, whichOfDays, dayMentions, historyRange, timeSaidAsTopic, todayKey } from './dates.js';
 import { newId, ownersOf, byDue, normName, normBrand, BRANDS, DEFAULT_BRAND, STATUS_LABEL } from './team.js';
 import * as F from './flex.js';
 import { mentionText } from './line.js';
@@ -15,7 +15,7 @@ import { readMeeting } from './ai/meeting.js';
 import { forAi, imageMime, MAX_AUDIO_BYTES, MAX_PHOTO_BYTES } from './media.js';
 import { timingSafeEqual } from 'node:crypto';
 import { upcomingClasses, decisionLists, ladderBands, payout, thb } from './classes.js';
-import { can, canWrite, atLeast } from './roles.js';
+import { can, canWrite, atLeast, pageOfPath, PAGE_NAMES } from './roles.js';
 import { logDetail, taskChange, visibleActivity, subjects, LOGGED } from './activity.js';
 import { plannedMeetings, actionTaskId, sameLine } from './meetings.js';
 import { withLock } from './lock.js';
@@ -61,19 +61,53 @@ const ITEM_COLL = { meeting: 'meetings', class: 'classes', decision: 'decisions'
 const ITEM_PAGE_NAME = { meeting: 'Meetings', class: 'Classes', decision: 'Decisions', milestone: 'Timeline', note: 'Notes' };
 const UPDATE_ACTIONS = { done: 'done', postpone: 'postpone', blocked: 'blocked', unblock: 'unblock', start: 'start', assign: 'assign' };
 const NOT_YOURS = "This isn't your task. The owner or an admin can update it.";
+/** Meeting notes: words that point to a day still to come, never the day it was held. */
+const HELD_LATER = /\b(?:next|coming|upcoming|tomorrow|following|later)\b|พรุ่งนี้|หน้า/i;
+/** ... and what stands before a day that is a due day or the next meeting ("by Friday", "next one on Friday"). */
+const HELD_BEFORE = /(?:\b(?:on|met|held|was|were|had)\s+(?:on\s+)?(?:the\s+)?|เมื่อ\s*(?:วัน)?)$/i;
+const NOT_HELD_BEFORE = /\b(?:by|due|before|until|till|deadline|next\s+(?:one|meeting|time|session|sync|call)(?:\s+is)?(?:\s+on)?|meet\s+again(?:\s+on)?|again\s+on)\s*$/i;
 /**
  * A question about why / who / when / what happened (about the past, or why something is as it is).
  * It is never the team overview card, and when the AI leaves it without an answer the bot answers
  * from the log and the task list itself. Not for "who is doing what" (the overview) or "when is
  * the next class" (the future: the log can't answer that).
  */
-const ASKS_WHY = /\b(?:why|how come|what happened|what did \S+ do|who (?:did|moved|blocked|unblocked|marked|changed|made|set|gave|assigned|added|created|deleted|removed|renamed|finished|started|postponed|is blocking)|when (?:did|was|were))\b|ทำไม|ใครเป็นคน|เกิดอะไรขึ้น/i;
+// "why not move it?" / "why don't we …" suggest something: not history questions.
+// English: only where a clause starts (the start, after , . ; : ! ? or a filler like "so" / "and"):
+// "who booked" in "call the parents who booked the trial" is part of the task, not a question.
+const ASKS_WHY_EN = /(?:why(?!\s+(?:not|don['’]?t|doesn['’]?t)\b)|how come|what happened|what did \S+ do|who (?:did|moved|blocked|unblocked|marked|changed|made|set|gave|assigned|added|created|deleted|removed|renamed|finished|started|postponed|is blocking|[a-z]+ed)|when (?:did|was|were)|did(?=\s+\S))\b/iy;
+const CLAUSE_START = /(?:^|[,.;:!?\n(])\s*(?:(?:so|and|but|ok(?:ay)?|hey|hi|then|also|um+|delta|@delta|[\p{L}]+,)\s+)*$/iu;
+// Thai: the question words themselves (Thai has no relative "who").
+const ASKS_WHY_TH = /ทำไม|ใครเป็นคน|ใคร\s*(?:ทำ|เปลี่ยน|เลื่อน|ย้าย|ปิด|กด|ลบ|เพิ่ม|สร้าง|มาร์ค|ติ๊ก|ให้)|เกิดอะไรขึ้น/;
+/**
+ * Is this a history question (read-only, answered from the Log)? A why / who <verb>ed / when did /
+ * what happened / did … that starts a clause, or the Thai question words; never an explicit ask to
+ * add something ("new task: …", "add task: …", "note: ask Best why …") or a "why" inside the work
+ * itself ("find out why").
+ */
+export function asksHistory(text) {
+  const s = String(text || '');
+  if (/^\s*(?:(?:create|add|make)\s+(?:a\s+)?(?:new\s+)?task|new task|task|todo|to-do|note|meeting|milestone|decision|class|งานใหม่)\s*[:：]/i.test(s)) return false;
+  const v = s.replace(/\b(?:find out|ask \S+|check|figure out|explain|learn|see|write up|review)\s+(?:why|who|when|what happened)\b/gi, ' ');
+  if (ASKS_WHY_TH.test(v)) return true;
+  for (let i = 0; i < v.length; i++) {
+    if (i && /[\p{L}\d]/u.test(v[i - 1])) continue;
+    ASKS_WHY_EN.lastIndex = i;
+    if (ASKS_WHY_EN.test(v) && CLAUSE_START.test(v.slice(Math.max(0, i - 40), i))) return true;
+  }
+  return false;
+}
+/** Intents that show or change tasks (a group where not everyone may see Tasks gets none of them). */
+const TASK_INTENTS = new Set(['create_tasks', 'update_task', 'my_tasks', 'brief', 'team_status']);
+/** What a history question may never do, whatever the AI read into it: every intent that writes. */
+const WRITE_INTENTS = new Set(['create_tasks', 'add_item', 'update_task']);
 /** Question words too common to tell which task or person a question is about. */
 const COMMON = new Set(('the and for with from what why who when how got did was are you our one team task tasks done blocked moved this that new plan '
   + 'not yet today yesterday now happened happen changed change still does has have had been were get gets his her their your about everyone anyone someone '
   + 'everybody anybody all any its but can could would should will there they them she him into out off doing gave give given made make marked mark set '
   + 'added add deleted removed renamed finished started postponed unblocked assigned blocking stuck waiting being just already after before then than too '
-  + 'very much many some two week last time day days late due move where which whose come something anything thing delta').split(' '));
+  + 'very much many some two week last time day days late due move where which whose come something anything thing delta '
+  + 'jan feb mar apr may jun jul aug sep oct nov dec mon tue wed thu fri sun monday tuesday wednesday thursday friday saturday sunday tonight lately recently').split(' '));
 /** When the AI gave nothing for a message that is not a history question: say so, never "there is nothing in the data". */
 const NO_ANSWER = "Sorry, I couldn't get an answer for that. Try asking it another way.";
 /** Said once, in the same reply, when a typed message held a phone number or email on its way to the AI. */
@@ -106,6 +140,13 @@ export class Bot {
   // ======================================================================
   async handle(event) {
     const src = event.source || {};
+    // Someone joined or left a group (or room): its size, the cost of a push there and who may read a
+    // group answer, is asked again from LINE before the next push (src/line.js). No reply, no push.
+    if (event.type === 'memberJoined' || event.type === 'memberLeft') {
+      const id = src.groupId || src.roomId || '';
+      if (id && typeof this.line.forgetGroupSize === 'function') this.line.forgetGroupSize(id);
+      return;
+    }
     const chat = src.type === 'group' ? 'group' : src.type === 'user' ? 'direct' : null;
     if (!chat) return;
     const c = {
@@ -153,7 +194,7 @@ export class Bot {
     if (c.hidContact && list.length < 5) { c.hidContact = false; add(F.textMsg(HID_CONTACT)); }
     if (c.chat === 'group' && c.isTeamGroup && list.length < 5) {
       // Piggy-back queued ✓ lines on a free reply instead of a paid push.
-      const notices = await this.takeNotices();
+      const notices = await this.takeNotices(c.chatId);
       if (notices) add(F.noticesMessage(notices));
     }
     try {
@@ -399,6 +440,8 @@ export class Bot {
     const today = this.today();
     switch (cmd.cmd) {
       case 'mine': {
+        // In the group everyone reads the card: only when everyone there may see Tasks (as "team").
+        if (!(await this.groupMay(c, 'tasks'))) return this.reply(c, F.textMsg(PRIVATE_HERE('Your tasks')));
         const mine = await this.team.openTasksOf(c.member.nickname);
         return this.reply(c, F.taskListMessage(mine, today, { alt: `${c.member.nickname}'s tasks` }));
       }
@@ -476,6 +519,8 @@ export class Bot {
 
   /** The "today" card. `c` = the chat it is shown in: in the group, meetings only when everyone there may see them. */
   async brief(member, c = null) {
+    // The day card lists the member's tasks: in a group, only when everyone there may see Tasks.
+    if (c && !(await this.groupMay(c, 'tasks'))) return F.textMsg(PRIVATE_HERE('Your tasks'));
     const today = this.today();
     const mine = await this.team.openTasksOf(member.nickname);
     const overdue = mine.filter((x) => x.due && x.due < today && x.status !== 'blocked');
@@ -522,7 +567,8 @@ export class Bot {
     const activity = visibleActivity(log, pages, { max: 40 }).map((a) => `${formatStamp(a.at, this.cfg.timeZone)} | ${a.who} | ${a.where} | ${a.text}`);
     // Without the Tasks page: in 1:1 only the sender's own tasks; in the group none.
     const tasks = seeTasks ? allTasks : c.chat === 'direct' ? allTasks.filter((x) => ownersOf(x).includes(c.member.nickname)) : [];
-    const milestones = seeTasks ? allMilestones : [];
+    // Milestones are on the Timeline page: they need that page, not Tasks.
+    const milestones = atLeast(pages.timeline, 'view') ? allMilestones : [];
     const myTasks = c.chat === 'direct' ? tasks.filter((x) => x.status !== 'done' && ownersOf(x).includes(c.member.nickname)).sort(byDue) : null;
     let out;
     try {
@@ -550,16 +596,23 @@ export class Bot {
     // One fallback for every intent that ended with nothing: a why / who / when / what-happened
     // message is answered from the log and the task list (no second AI call), and only when nothing
     // matches does the bot say so. A real ask (a task, a note, an update, a question back) wins.
-    const asksWhy = ASKS_WHY.test(text);
+    const asksWhy = asksHistory(text);
     const said = out.answer || out.clarify;
-    const history = () => this.reply(c, this.activityAbout(text, log, pages, { members, tasks, sender: c.member.nickname }));
+    // The days a history question is about ("today", "yesterday", "on 1 Dec"): our parser, Bangkok days.
+    const range = asksWhy ? historyRange(text, today) : null;
+    const history = () => this.reply(c, this.activityAbout(text, log, pages, { members, tasks, sender: c.member.nickname, range }));
+    // A history question is read-only: "who marked the worksheet done?" never marks anything, makes a
+    // task, a card or a meeting, whatever the AI read into it. It is answered from the Log; so is one
+    // about a day (the AI's own answer could mix up the days).
+    if (asksWhy && (WRITE_INTENTS.has(out.intent) || range)) return history();
+    // A group where not everyone may see Tasks: no task cards there (new, changed, listed), the same
+    // rule as "team". The sender is pointed to 1:1, where the role decides.
+    if (TASK_INTENTS.has(out.intent) && !asksWhy && !(await this.groupMay(c, 'tasks'))) return this.reply(c, F.textMsg(PRIVATE_HERE('Tasks')));
     switch (out.intent) {
       case 'create_tasks':
         if (out.tasks.length) return this.startDraft(c, out.tasks, { text, mentioned, members, streams, clarify: out.clarify });
-        if (asksWhy && !said) return history();
         return this.reply(c, F.textMsg(out.clarify || 'What is the task, who does it, and when is it due?'));
       case 'add_item':
-        if (asksWhy && !said && !F.ITEM_KINDS[out.item?.kind]) return history();
         return this.startItem(c, out.item, { text, members, clarify: out.clarify });
       case 'team_status':
         // Only for "show the whole team". A why / who / what-happened question never gets the team card.
@@ -573,7 +626,6 @@ export class Bot {
         if (asksWhy) return out.answer ? this.reply(c, F.textMsg(out.answer)) : history();
         return this.reply(c, await this.brief(c.member, c));
       case 'update_task':
-        if (asksWhy && !said && !UPDATE_ACTIONS[out.update?.action]) return history();
         return this.onAiUpdate(c, out, { tasks, members, text });
       default:
         if (said) return this.reply(c, F.textMsg(said));
@@ -589,10 +641,11 @@ export class Bot {
    *   - no entry but a task matches: what the task shows now, and that the history has nothing;
    *   - the question names something and nothing matches: it says so;
    *   - the question names nothing ("what happened today"): the latest entries.
-   * Matching is on whole words against what a row is about (its titles and people), never its days
-   * or reasons: "SAT plan" is not "moved to Sat 21 Nov".
+   * Matching is on whole words against what a row is about (its titles and people), never the days
+   * or reasons written in it: "SAT plan" is not "moved to Sat 21 Nov". A day the question says
+   * ("today", "on 1 Dec": `range`, read by our parser) only limits WHEN the rows were written.
    */
-  activityAbout(text, log, pages, { members = [], tasks = [], sender = '' } = {}) {
+  activityAbout(text, log, pages, { members = [], tasks = [], sender = '', range = null } = {}) {
     const low = String(text).toLowerCase();
     const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const has = (hay, w) => new RegExp(`(?<![\\p{L}\\p{M}\\d])${esc(w)}(?![\\p{L}\\p{M}\\d])`, 'iu').test(hay);
@@ -605,8 +658,12 @@ export class Bot {
     const whose = (list) => list.some((x) => people.some((p) => has(String(x).toLowerCase(), p.toLowerCase())));
     const pick = (test) => visibleActivity(log, pages, { max: 200, keep: (_item, row) => test(subjects(row)) });
     // A task named in the question is more exact than a person: its rows first, else the person's.
-    let rows = words.length ? pick((s) => about(s.titles)) : [];
-    if (!rows.length && people.length) rows = pick((s) => whose(s.people));
+    let all = words.length ? pick((s) => about(s.titles)) : [];
+    if (!all.length && people.length) all = pick((s) => whose(s.people));
+    // "today", "yesterday", "on 1 Dec": only the rows of those Bangkok days (23:59 on 2 Dec is not 3 Dec).
+    const dayOf = (item) => todayKey(this.cfg.timeZone, new Date(item.at));
+    const inRange = (item) => !range || (dayOf(item) >= range.from && dayOf(item) <= range.to);
+    const rows = all.filter(inRange);
 
     // How it stands now: the tasks named, else the named person's open tasks (the blocked ones when that is the question).
     const named = words.length ? tasks.filter((x) => about([x.title])) : [];
@@ -616,8 +673,17 @@ export class Bot {
     const lines = now.slice(0, 4).map((x) => `"${x.title}" (${ownersOf(x).join(', ') || 'nobody yet'}): ${STATUS_LABEL[x.status] || x.status}${x.status === 'blocked' ? (x.blocker ? `: ${x.blocker}` : ', no reason given') : ''}${x.due && x.status !== 'done' ? ` · due ${formatDay(x.due, today)}` : ''}`);
 
     const card = (items, title, extra = {}) => F.activityMessage(items.slice(-10).reverse(), { timeZone: this.cfg.timeZone, boardUri: this.boardUri(), title, ...extra });
-    if (rows.length) return card(rows, 'What the history says', { now: lines });
-    if (lines.length) return F.textMsg(`${lines.join('\n')}\nThe history has nothing on who changed it or when.`);
+    if (rows.length) return card(rows, range ? `What the history says · ${range.label}` : 'What the history says', { now: lines });
+    if (range && all.length) {
+      // Nothing on those days: say so, and what the last entry was (with its own day).
+      const last = all.at(-1);
+      return F.textMsg(`Nothing ${people.length ? `from ${people.join(', ')}` : 'about that'} ${range.label}. Last: ${last.text} on ${formatDay(dayOf(last), today)}.`);
+    }
+    if (range && !words.length && !people.length) {
+      const items = visibleActivity(log, pages, { max: 400 }).filter(inRange);
+      return items.length ? card(items, `What happened · ${range.label}`) : F.textMsg(`Nothing in the history ${range.label}.`);
+    }
+    if (lines.length) return F.textMsg(`${lines.join('\n')}\nThe history has nothing on who changed it or when${range ? ` (${range.label})` : ''}.`);
     if (words.length || people.length) return F.textMsg('I can\'t find anything about that in the tasks or the history. Type "activity" to see the latest changes.');
     return card(visibleActivity(log, pages, { max: 10 }), 'What happened lately');
   }
@@ -635,17 +701,22 @@ export class Bot {
   /**
    * Names the AI gives -> team nicknames ("@me" = the sender). Names not on the team list come back
    * in `unknown`. With `text` (the message), a name counts only when the message really has it (the
-   * nickname or an alias; the sender's own name counts like "@me"): a person is never guessed.
+   * nickname or an alias), and the sender ("@me") only when it says me / I / we / us … (saysSelf):
+   * a person is never guessed.
    */
   resolvePeople(raw, members, sender, text = null) {
     const names = []; const unknown = [];
+    // The sender ("@me", or their own name) only when the message puts them in it: "for Kiak" is Kiak only.
+    // A person the message rules out ("but not Best", "without Best", "Best can't come") never counts.
+    if (text !== null) text = unsaidPeople(text, members);
+    const self = text === null || saysSelf(text);
     for (const r of raw || []) {
       const v = String(r || '').trim();
       if (!v) continue;
-      if (/^@?(me|myself|i)$/i.test(v)) { if (!names.includes(sender)) names.push(sender); continue; }
+      if (/^@?(me|myself|i)$/i.test(v)) { if (self && !names.includes(sender)) names.push(sender); continue; }
       const n = normName(v);
       const m = members.find((x) => normName(x.nickname) === n || x.aliases.some((al) => normName(al) === n));
-      if (text !== null && m?.nickname !== sender && !(m ? [m.nickname, ...m.aliases] : [v]).some((name) => saidIn(name, text))) continue;
+      if (text !== null && !(m?.nickname === sender && self) && !(m ? [m.nickname, ...m.aliases] : [v]).some((name) => saidIn(name, text))) continue;
       if (m) { if (!names.includes(m.nickname)) names.push(m.nickname); } else if (!unknown.includes(v)) unknown.push(v);
     }
     return { names, unknown };
@@ -675,13 +746,30 @@ export class Bot {
     // asked. A day somewhere else in the message is never taken ("the client call on 10 Dec was
     // cancelled, so postpone my budget sheet" names no new day). The AI's own date only goes with
     // words that are there, and is used only when those words pin one day (applyUpdate).
-    const day = action === 'postpone' ? saidIn(u.date_text, text) : '';
+    // A negated day ("to Friday, not Monday") never counts; two or more days named means asking which.
+    const clean = unsaidDays(text, this.today());
+    // "move it from Friday to Monday": the day after "from" (and the day it is due now) is the old
+    // day, not a choice for the new one.
+    const newDays = action === 'postpone' ? clean.replace(/\bfrom\s+(?:the\s+)?[^,;.!?]{1,20}?(?=\s+(?:to|into|until|till)\b)/gi, (x) => ' '.repeat(x.length)) : clean;
+    const picked = action === 'postpone' ? saidIn(u.date_text, newDays) : '';
+    const several = picked ? whichOfDays(newDays, this.today(), { skip: task?.due ? [task.due] : [] }) : null;
+    const day = several?.options.length ? '' : picked;
     // A blocker's reason is the sender's, never the AI's: see reasonSaid.
     const reason = action === 'blocked' ? this.reasonSaid(u.reason, text, members) : '';
     // No day from the AI's words, but one stands right after "to / into / until" in the message: it
     // is offered as a button on the "which day?" question, never applied by itself.
-    const offer = action === 'postpone' && !day ? parseDayAfterTo(text, this.today()) : null;
+    const offer = action === 'postpone' && !day ? (several?.options.length ? several : parseDayAfterTo(newDays, this.today())) : null;
     const opts = { text: action === 'postpone' ? day : reason, aiDate: day ? u.date : '', reason, people, offer };
+    // A question ("is the flyer done?", "have I finished it?", "เสร็จหรือยัง") never changes a task by
+    // itself, whatever the AI read into it: the Yes / Cancel card asks first (or, for a task this
+    // member can't change, how it stands now). A polite request ("can you move it to Friday?") is not one.
+    const asked = asksOnly(text);
+    const decide = async (t) => {
+      if (asked && !await this.canEdit(c, t)) return this.reply(c, F.textMsg(this.statusLine(t)));
+      if (action !== 'assign' && !asked && ownersOf(t).includes(me)) return this.applyUpdate(c, t, action, opts);
+      if (!await this.canEdit(c, t)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
+      return this.confirmUpdate(c, t, action, { ...opts, asked });
+    };
     if (!task) {
       // "move the pricing sync to Friday" about a planned meeting is not a task update: say where to
       // change it instead of offering tasks to pick from.
@@ -707,17 +795,16 @@ export class Bot {
       if (!pool.length) pool = mine;
       if (!pool.length) { for (const x of open) if (await this.canEdit(c, x)) pool.push(x); }
       if (!pool.length) return this.reply(c, F.textMsg("You don't have any open tasks."));
-      if (pool.length === 1 && (whose || ids.size)) { // one task left that can be meant: still a confirm when it isn't theirs
-        const only = pool[0];
-        if (action !== 'assign' && ownersOf(only).includes(me)) return this.applyUpdate(c, only, action, opts);
-        if (!await this.canEdit(c, only)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
-        return this.confirmUpdate(c, only, action, opts);
-      }
+      if (pool.length === 1 && (whose || ids.size)) return decide(pool[0]); // one task left that can be meant: still a confirm when it isn't theirs
       return this.askWhichTask(c, pool.slice(0, 12), action, opts.text, { people, aiDate: opts.aiDate, reason: opts.reason, offer, whose });
     }
-    if (action !== 'assign' && ownersOf(task).includes(me)) return this.applyUpdate(c, task, action, opts);
-    if (!await this.canEdit(c, task)) return this.reply(c, F.textMsg(can(c.member, 'tasks', 'edit') ? NOT_YOURS : NO_TASK_EDIT));
-    return this.confirmUpdate(c, task, action, opts);
+    return decide(task);
+  }
+
+  /** How a task stands now, in one line: '"Flyer" (Kiak): To do · due Sat 5 Dec' (no change made). */
+  statusLine(task) {
+    const today = this.today();
+    return `"${task.title}" (${ownersOf(task).join(', ') || 'nobody yet'}): ${STATUS_LABEL[task.status] || task.status}${task.status === 'blocked' && task.blocker ? `: ${task.blocker}` : ''}${task.due && task.status !== 'done' ? ` · due ${formatDay(task.due, today)}` : ''}`;
   }
 
   /**
@@ -760,7 +847,7 @@ export class Bot {
   }
 
   /** 'Mark "X" (Pure) done?' Yes / Cancel, before changing a task that isn't the sender's (or handing one over). */
-  async confirmUpdate(c, task, action, { text = '', aiDate = '', reason = '', people = [] } = {}) {
+  async confirmUpdate(c, task, action, { text = '', aiDate = '', reason = '', people = [], asked = false } = {}) {
     const today = this.today();
     const owners = ownersOf(task).join(', ');
     const name = `"${task.title}"${owners ? ` (${owners})` : ''}`;
@@ -779,6 +866,8 @@ export class Bot {
     } else if (action === 'assign') title = `Give "${task.title}" to ${people.join(', ')}?${owners ? ` Now: ${owners}.` : ''}`;
     else title = { done: `Mark ${name} done?`, start: `Mark ${name} as started?`, unblock: `Mark ${name} as unblocked?` }[action];
     lines.unshift(`${task.stream || DEFAULT_BRAND} · ${task.due ? `due ${formatDay(task.due, today)}` : 'no due date'}${task.status === 'blocked' ? ' · blocked' : ''}`);
+    // Asked as a question: say how it stands now, then offer the change.
+    if (asked) lines.unshift(`Now: ${STATUS_LABEL[task.status] || task.status}`);
     const id = newId();
     await this.db.kvSet('upd:' + id, { taskId: task.id, action, text, aiDate, reason, people, by: c.member.nickname, chat: c.chatId, at: Date.now() });
     return this.reply(c, F.infoMessage({
@@ -828,12 +917,15 @@ export class Bot {
     // The words the AI says it copied count only when the message really has them (saidIn): an
     // invented or translated "Friday" is dropped, and the message is read by our own parser.
     let date = ''; let end = ''; let dateOptions = null; let laterEnd = '';
-    const said = saidIn(it.date_text, text);
-    const saidEnd = saidIn(it.end_date_text, text);
+    // A day the message says is NOT meant ("on Friday, not Monday") is blanked out first: it never
+    // counts, whoever copied it.
+    const clean = unsaidDays(text, today);
+    const said = saidIn(it.date_text, clean);
+    const saidEnd = saidIn(it.end_date_text, clean);
     // The AI missed the date words: a day in the message itself counts only where it clearly says
     // when ("on Friday", "tomorrow 3 pm"), never as part of the topic ("the Monday post").
-    const inText = !said && k.needsDate ? parseDateInMessage(text, today) : null;
-    const range = kind === 'meeting' ? (parseDateRange([said, saidEnd].filter(Boolean).join(' to '), today) || (inText ? parseDateRange(text, today) : null)) : null;
+    const inText = !said && k.needsDate ? parseDateInMessage(clean, today) : null;
+    const range = kind === 'meeting' ? (parseDateRange([said, saidEnd].filter(Boolean).join(' to '), today) || (inText ? parseDateRange(clean, today) : null)) : null;
     if (range) ({ date, end } = range);
     else {
       const p = parseThaiDate(said, today) || inText;
@@ -846,7 +938,7 @@ export class Bot {
       else if (said && kind === 'decision') notes.push(`"${said.slice(0, 30)}" is not a day I can read, so "Decide by" is empty. Tap "Date" to pick one.`);
       if (kind === 'meeting' && ((date && date >= today) || p?.ambiguous)) {
         // A last day: the AI's words, or what follows "to / until" after the first day in the text.
-        const src = said || (inText ? text : '');
+        const src = said || (inText ? clean : '');
         const at = p?.word ? src.toLowerCase().indexOf(p.word.trim()) : -1;
         const tail = at >= 0 ? /^\s*(?:to|until|till|through|thru|-|–|—|ถึง)\s*(.{1,40})/i.exec(src.slice(at + p.word.trim().length))?.[1] || '' : '';
         const tailDay = parseThaiDate(tail, today);
@@ -860,13 +952,29 @@ export class Bot {
           // Last-day words that are no day ("end of next month") are said, not guessed; a piece of the first day's words ("10" of "10 Dec") is just dropped.
           if (!last && !e && saidEnd && !said.toLowerCase().includes(saidEnd.toLowerCase())) notes.push(`I couldn't tell which day the last day ("${saidEnd.trim().slice(0, 30)}") is, so I left it out. Type the days again, e.g. "10 Dec to 12 Dec".`);
           if (last > date && diffDays(date, last) <= 60) end = last;
-          else if (last && last !== date) {
-            // Never dropped silently: "from 11 Dec to 10 Dec".
-            const back = last < date;
-            notes.push(`The last day ("${endWords.trim().slice(0, 30)}") is ${back ? 'before the first day' : 'more than 60 days after the first'}, so I left it out. Type the days again if that is wrong.`);
+          else if (last && last < date) {
+            // "from 11 Dec to 10 Dec": never saved as a guess. Asked, and Save waits for the answer.
+            const dm = (d) => formatDay(d, today).replace(/^\S+ /, '');
+            dateOptions = {
+              word: '', question: 'The end is before the start. Which is right?',
+              options: [
+                ...(last >= today ? [{ date: last, end: date, label: `${dm(last)} to ${dm(date)}` }] : []),
+                { date, label: `Only ${dm(date)}` },
+                ...(last >= today ? [{ date: last, label: `Only ${dm(last)}` }] : []),
+              ],
+            };
+            date = '';
+          } else if (last && last !== date) {
+            notes.push(`The last day ("${endWords.trim().slice(0, 30)}") is more than 60 days after the first, so I left it out. Type the days again if that is wrong.`);
           }
         }
       }
+    }
+    // Two or more different days named ("on Friday or Monday") and one of them picked: which one is
+    // asked, never chosen (a range like "10 Dec to 12 Dec" is one answer, not two).
+    if ((date || (said && !dateOptions)) && !end && !range) {
+      const several = whichOfDays(clean, today);
+      if (several && several.options.length) { date = ''; dateOptions = several; }
     }
     // Something already agreed has no "decide by" day (a day in the message is when it was decided).
     if (kind === 'decision' && it.state === 'agreed') { date = ''; dateOptions = null; }
@@ -880,13 +988,20 @@ export class Bot {
     if (k.hasTime) {
       // Time words the AI says it copied count only when the message has them ("9 pm" for a typed
       // "at 9" is dropped). Then the message itself is read; a bare "at 9" at its end is asked am / pm.
-      const saidTime = saidIn(it.time_text, text);
+      // ... and only where they say when: "about the 7 pm class" names the topic, so its time is dropped.
+      // A time the message rules out ("not at 7 pm", "7 pm doesn't work") never counts (unsaidTimes).
+      const timeText = unsaidTimes(text);
+      const copiedTime = saidIn(it.time_text, timeText);
+      const saidTime = copiedTime && !timeSaidAsTopic(timeText, copiedTime, { kind }) ? copiedTime : '';
       const ours = parseTimes(saidTime);
       // No time words from the AI: a time in the message counts only where it says when ("Friday 7 pm",
       // "at 7 pm"), never as part of the topic ("about the 7 pm class"): then "What time?" is asked.
-      const found = ours.length ? ours : saidTime ? [] : parseTimesInMessage(text, today);
+      const inMsg = parseTimesInMessage(timeText, today, { kind });
+      const found = ours.length ? ours : saidTime ? [] : inMsg;
       [time = '', endTime = ''] = found;
-      const bare = !time && !saidTime ? /(?:^|\s)(?:at|@)\s*(\d{1,2}(?:[:.][0-5]\d)?)[\s.!,?]*$/i.exec(text)?.[1] : '';
+      // The AI copied only the start of "from 9 pm to 7 pm": the end is read from the message too.
+      if (ours.length === 1 && inMsg.length === 2 && inMsg[0] === time) endTime = inMsg[1];
+      const bare = !time && !saidTime ? /(?:^|\s)(?:at|@)\s*(\d{1,2}(?:[:.][0-5]\d)?)[\s.!,?]*$/i.exec(timeText)?.[1] : '';
       const words = saidTime || (bare ? `at ${bare}` : '');
       if (!time && words) {
         const loose = looseTime(words);
@@ -894,11 +1009,19 @@ export class Bot {
         else if (loose?.options) timeOptions = { word: loose.word.slice(0, 30), options: loose.options };
         else if (!/[\d๐-๙]/.test(saidTime) && saysClockInWords(saidTime) && isTime(it.time)) { time = it.time; endTime = isTime(it.end_time) ? it.end_time : ''; }
       }
+      if (time && endTime && endTime < time) {
+        // "from 9 pm to 7 pm": never cut to one time. Asked, like a reversed range of days.
+        timeOptions = {
+          word: '', question: 'The end is before the start. Which is right?',
+          options: [{ time: endTime, end: time, label: `${clock12(endTime)} to ${clock12(time)}` }, { time, label: `Only ${clock12(time)}` }, { time: endTime, label: `Only ${clock12(endTime)}` }],
+        };
+        time = ''; endTime = '';
+      }
       if (endTime && endTime <= time) endTime = '';
     }
 
     // A planned meeting with the same name already exists: Save would add a second one, not move it.
-    if (kind === 'meeting' && title !== 'Meeting') {
+    if (kind === 'meeting' && title !== 'Meeting' && !(await this.itemHidden(c, kind))) {
       const same = plannedMeetings(await this.boardDocs().catch(() => ({})), today, '9999-12-31').find((m) => normName(m.title) === normName(title));
       if (same) notes.push(`There is already a planned meeting "${same.title}" on ${formatWhen(same, today)}. To move or cancel it, edit it on the board (Meetings page); Save here adds a second one.`);
     }
@@ -929,9 +1052,10 @@ export class Bot {
 
   /** Save the draft, show its card, and ask the next thing that is missing (one question at a time). */
   async showItem(c, draft, { members = null, extra = [] } = {}) {
-    const q = this.itemQuestion(draft, members || await this.team.members());
+    const hidden = await this.itemHidden(c, draft.kind);
+    const q = this.itemQuestion(draft, members || await this.team.members(), { hidden });
     await this.db.kvSet('item:' + draft.id, draft);
-    return this.reply(c, [F.itemDraftMessage(draft, this.today()), ...extra.slice(0, 2), q]);
+    return this.reply(c, [F.itemDraftMessage(draft, this.today(), { hidden }), ...extra.slice(0, 2), q]);
   }
 
   /**
@@ -940,27 +1064,36 @@ export class Bot {
    * or class. A meeting's people are required like a class's tutor (asked again at Save): nobody
    * picked is never saved as "everyone".
    */
-  itemQuestion(draft, members) {
+  itemQuestion(draft, members, { hidden = '' } = {}) {
     const k = F.ITEM_KINDS[draft.kind];
     const today = this.today();
     const id = draft.id;
+    // In a group that may not see the item's page, its title is not repeated in the questions either.
+    const name = hidden ? `the ${draft.kind}` : `"${draft.title}"`;
     if (draft.dateOptions && !draft.date) {
       return F.textMsg(dayQuestion(draft.dateOptions), F.quickReply([
-        ...draft.dateOptions.options.map((o) => F.postback(o.label, `a=ids&k=${id}&v=${o.date}`, o.label)),
+        ...draft.dateOptions.options.map((o) => F.postback(o.label, `a=ids&k=${id}&v=${o.date}${o.end ? `&e=${o.end}` : ''}`, o.label)),
         F.datePicker('Pick a date', `a=idt&k=${id}`, { min: today }),
       ]));
     }
     if (k.needsDate && !draft.date) {
-      const what = draft.kind === 'meeting' && draft.title === 'Meeting' ? 'the meeting' : `"${draft.title}"`;
+      const what = draft.kind === 'meeting' && draft.title === 'Meeting' ? 'the meeting' : name;
       return F.textMsg(`Which day is ${what}?`, F.quickReply([F.datePicker('Pick a date', `a=idt&k=${id}`, { initial: today, min: today })]));
     }
-    if (draft.kind === 'class' && !draft.people.length) return this.itemPeoplePicker(draft, members, `Who teaches "${draft.title}"?`);
+    if (draft.kind === 'class' && !draft.people.length) return this.itemPeoplePicker(draft, members, `Who teaches ${name}?`);
     if (draft.kind === 'class' && !['Uni', 'LITE'].includes(draft.brand)) {
-      return F.textMsg(`Is "${draft.title}" a Uni or a LITE class?`, F.quickReply([
+      return F.textMsg(`Is ${name} a Uni or a LITE class?`, F.quickReply([
         F.postback('Uni (δelta Edu.)', `a=ibr&k=${id}&v=Uni`, 'Uni'), F.postback('LITE', `a=ibr&k=${id}&v=LITE`, 'LITE'),
       ]));
     }
     if (draft.kind === 'meeting' && !draft.people.length) return this.itemPeoplePicker(draft, members, 'Who is in it? Tap the people, or "Whole team".');
+    if (k.hasTime && !draft.time && draft.timeOptions?.question) {
+      // "The end is before the start. Which is right?": asked until answered (Save waits too).
+      return F.textMsg(draft.timeOptions.question, F.quickReply([
+        ...draft.timeOptions.options.filter((o) => isTime(o.time)).map((o) => F.postback(o.label, `a=its&k=${id}&v=${o.time}${isTime(o.end) ? `&e=${o.end}` : ''}`, o.label)),
+        F.timePicker('Pick time', `a=itm&k=${id}`, { initial: draft.timeOptions.options[0]?.time || '19:00' }),
+      ]));
+    }
     if (k.hasTime && !draft.time && !draft.timeAsked) {
       draft.timeAsked = true; // asked once: Save after this keeps "no time yet"
       const two = (draft.timeOptions?.options || []).filter(isTime).slice(0, 2);
@@ -998,7 +1131,8 @@ export class Bot {
     if (!this.store) return this.reply(c, F.textMsg("I can't save that yet (the board isn't ready)."));
     if (!canWrite(c.member, path)) return this.reply(c, F.textMsg(`Your role can't add ${draft.kind === 'class' ? 'classes' : draft.kind + 's'}. Ask a partner if you need it.`));
     const members = await this.team.members();
-    const q = this.itemQuestion(draft, members);
+    const hidden = await this.itemHidden(c, draft.kind);
+    const q = this.itemQuestion(draft, members, { hidden });
     if (q) {
       await this.db.kvSet('item:' + id, draft);
       return this.reply(c, q);
@@ -1037,7 +1171,7 @@ export class Bot {
     await this.db.log(c.member.nickname, c.chat, 'item_saved', logDetail({ kind: draft.kind, title: draft.autoTitle ? '' : draft.title, when: formatWhen(draft, today) }));
     const uri = this.boardUri();
     return this.reply(c, [
-      F.itemDraftMessage(draft, today, { saved: true }),
+      F.itemDraftMessage(draft, today, { saved: true, hidden }),
       uri ? F.textMsg(`See it on the board: ${ITEM_PAGE_NAME[draft.kind]} page.`, F.quickReply([{ type: 'uri', label: 'Open board', uri }])) : null,
     ]);
   }
@@ -1068,6 +1202,9 @@ export class Bot {
           const last = e?.date || '';
           if (last > v && diffDays(v, last) <= 60) draft.end = last;
         }
+        // "The end is before the start. Which is right?": the swapped range comes with its last day.
+        const e = a === 'ids' ? p.get('e') : '';
+        if (isDayKey(e) && e > v && diffDays(v, e) <= 60 && draft.kind === 'meeting') draft.end = e;
         delete draft.endWords;
         draft.date = v;
         delete draft.dateOptions;
@@ -1079,6 +1216,9 @@ export class Bot {
         if (!isTime(v)) return;
         draft.time = v;
         delete draft.timeOptions;
+        // "7 pm to 9 pm" (the answer to a reversed time range) comes with its end.
+        const e = a === 'its' ? p.get('e') : '';
+        if (isTime(e) && e > v) draft.end_time = e;
         if (draft.end_time && draft.end_time <= draft.time) draft.end_time = '';
         return this.showItem(c, draft);
       }
@@ -1103,7 +1243,7 @@ export class Bot {
         }
         draft.people = draft.people.includes(m.nickname) ? draft.people.filter((x) => x !== m.nickname) : [...draft.people, m.nickname];
         await this.db.kvSet('item:' + draft.id, draft);
-        return this.reply(c, [F.itemDraftMessage(draft, today), this.itemPeoplePicker(draft, members, draft.people.length ? `Now: ${draft.people.join(', ')} (tap to add / remove)` : 'Nobody yet (tap to add)')]);
+        return this.reply(c, [F.itemDraftMessage(draft, today, { hidden: await this.itemHidden(c, draft.kind) }), this.itemPeoplePicker(draft, members, draft.people.length ? `Now: ${draft.people.join(', ')} (tap to add / remove)` : 'Nobody yet (tap to add)')]);
       }
       case 'ipa': {
         // "Whole team": everyone on the team list now, written out by name (a later joiner is not added).
@@ -1129,13 +1269,18 @@ export class Bot {
     const draft = { id: newId(), chat: c.chatId, by: c.member.nickname, created: Date.now(), tasks: [] };
     const questions = [];
     const unknown = [];
+    // The sender is an owner only when the message says me / I / we … (or their name): never guessed.
+    if (source !== null) source = unsaidPeople(source, members); // "not Best", "without Best": never an owner
+    const self = source === null || saysSelf(source);
+    // Negated days ("by Friday, not Monday") never count.
+    const clean = source === null ? null : unsaidDays(source, today);
     for (const a of aiTasks.slice(0, 5)) {
       const owners = [];
       for (const raw of a.owners || []) {
-        if (/^@?me$/i.test(raw)) { owners.push(c.member.nickname); continue; }
+        if (/^@?me$/i.test(raw)) { if (self && !owners.includes(c.member.nickname)) owners.push(c.member.nickname); continue; }
         const m = members.find((x) => normName(x.nickname) === normName(raw) || x.aliases.some((al) => normName(al) === normName(raw)));
         // An owner the AI names counts only when the message has that name: never a guessed person.
-        if (source !== null && m?.nickname !== c.member.nickname && !(m ? [m.nickname, ...m.aliases] : [raw]).some((name) => saidIn(name, source))) continue;
+        if (source !== null && !(m?.nickname === c.member.nickname && self) && !(m ? [m.nickname, ...m.aliases] : [raw]).some((name) => saidIn(name, source))) continue;
         if (m) { if (!owners.includes(m.nickname)) owners.push(m.nickname); } else unknown.push(raw);
       }
       if (!owners.length && mentioned.length) owners.push(...mentioned);
@@ -1145,10 +1290,13 @@ export class Bot {
       let due = '';
       let dueOptions = null;
       // The due words count only when the message has them (an invented "Friday" is dropped).
-      const said = source === null ? String(a.due_text || '').trim() : saidIn(a.due_text, source);
+      const said = source === null ? String(a.due_text || '').trim() : saidIn(a.due_text, clean);
       // If the AI missed the date words, our parser may still find them in a one-task message.
       // ("by Friday", not the topic "the Monday post"). A day that has passed is asked again.
-      const parsed = parseThaiDate(said, today) || (!said && aiTasks.length === 1 ? parseDateInMessage(text, today) : null);
+      let parsed = parseThaiDate(said, today) || (!said && aiTasks.length === 1 ? parseDateInMessage(unsaidDays(text, today), today) : null);
+      // One task, two or more different days named ("by Friday or Monday"): which one is asked.
+      const several = parsed && aiTasks.length === 1 && !a.meeting && source !== null ? whichOfDays(clean, today) : null;
+      if (several?.options.length) parsed = several;
       if (parsed?.date) due = parsed.date >= today ? parsed.date : '';
       else if (parsed?.ambiguous) dueOptions = parsed.options;
       // Words our parser can't read ("asap", "soon", "next month"): the AI's date only when the words
@@ -1161,7 +1309,7 @@ export class Bot {
       if (a.meeting && a.action) task.action = String(a.action).slice(0, 300); // and to its line there (kept when the title is edited)
       if (!task.title) continue;
       draft.tasks.push(task);
-      if (dueOptions) questions.push({ kind: 'date', i: draft.tasks.length - 1, word: parsed.word, options: dueOptions, passed: parsed.passed || '' });
+      if (dueOptions) questions.push({ kind: 'date', i: draft.tasks.length - 1, word: parsed.word, options: dueOptions, passed: parsed.passed || '', question: parsed.question || '' });
     }
     if (!draft.tasks.length) return this.reply(c, F.textMsg(clarify || "I'm not sure what the task is. Could you type it again?"));
     await this.db.kvSet('draft:' + draft.id, draft);
@@ -1368,9 +1516,13 @@ export class Bot {
     if (c.chat === 'group') {
       return this.reply(c, F.resultMessage({ kind: 'done', task: doneTask, today: this.today(), headline: `${ownersOf(task).join(', ')} finished this 🎉` }));
     }
-    await this.queueNotice(line);
+    // The ✓ line goes to the group only when everyone there may see Tasks; the reply says which.
+    const group = await this.db.kvGet('team_group', '');
+    const posted = !!group && await this.groupSees(group, 'tasks');
+    if (posted) await this.queueNotice(line);
     return this.reply(c, F.resultMessage({
-      kind: 'done', task: doneTask, today: this.today(), headline: 'Nice work! 🎉', note: 'The group will see it as a ✓', noteColor: '#5F6B5B',
+      kind: 'done', task: doneTask, today: this.today(), headline: 'Nice work! 🎉', noteColor: '#5F6B5B',
+      note: posted ? 'The group will see it as a ✓' : group ? 'Not posted in the group: not everyone there can see Tasks.' : undefined,
       buttons: [F.say('My tasks', 'my tasks')],
     }));
   }
@@ -1406,12 +1558,15 @@ export class Bot {
     const blocked = { ...task, status: 'blocked', blocker: reason };
     const groupCard = this.blockedCard(blocked, reason, { by: c.member.nickname });
     if (c.chat === 'group') return this.reply(c, groupCard);
+    // The group is asked for help only when everyone there may see Tasks; the reply says which.
+    const group = await this.db.kvGet('team_group', '');
+    const posted = !!group && await this.groupSees(group, 'tasks');
     await this.reply(c, F.resultMessage({
-      kind: 'blocked', task: blocked, today, headline: "Saved · I'll ask the group who can help", note: reason,
+      kind: 'blocked', task: blocked, today, note: reason,
+      headline: posted || !group ? "Saved · I'll ask the group who can help" : 'Saved. Not posted in the group: not everyone there can see Tasks.',
       buttons: [F.postback('Unblocked', `a=tu&t=${task.id}`, 'Unblocked')],
     }));
-    const group = await this.db.kvGet('team_group', '');
-    if (group) await this.line.push(group, groupCard, { essential: true, kind: 'blocked' });
+    if (posted) await this.line.push(group, groupCard, { essential: true, kind: 'blocked' });
   }
 
   // ======================================================================
@@ -1458,40 +1613,82 @@ export class Bot {
     if (!out.isMeeting) return this.reply(c, F.textMsg(`That doesn't look like meeting notes. If it is, type a short summary: what you discussed, who does what. ${planHint(c, this.name)}`));
     const memberOf = (raw) => { const n = normName(raw); return members.find((x) => normName(x.nickname) === n || x.aliases.some((al) => normName(al) === n)); };
     const isMe = (raw) => /^@?(?:me|myself|i)$/i.test(String(raw).trim());
-    const nick = (raw) => (isMe(raw) ? c.member.nickname : memberOf(raw)?.nickname || String(raw).trim());
+    // Only people on the team list (nickname or alias) are attendees or owners; other names are
+    // listed on the card ("Not on the team list: Pat"), never saved as people.
+    const nick = (raw) => (isMe(raw) ? c.member.nickname : memberOf(raw)?.nickname || '');
     // Typed notes: a person the AI lists counts only when the notes name them (nickname or alias),
     // like the day words: an invented attendee or owner is dropped (an action then shows "?" and the
-    // task card asks who). The sender, who wrote the notes, counts like "@me" (the same rule as the
-    // task card). A voice note or photo has no text to compare with.
-    const named = (raw) => !text || nick(raw) === c.member.nickname
-      || (memberOf(raw) ? [memberOf(raw).nickname, ...memberOf(raw).aliases] : [String(raw)]).some((name) => saidIn(name, text));
+    // task card asks who). The sender only when the notes say me / I / we … or their name (saysSelf,
+    // the same rule as the task card). A voice note or photo has no text to compare with.
+    // "Best not there", "without Best": that person is no attendee (unsaidPeople).
+    const heard = text ? unsaidPeople(text, members) : '';
+    const self = !text || saysSelf(heard);
+    const named = (raw) => {
+      if (!text) return true;
+      if (isMe(raw)) return self;
+      const mem = memberOf(raw);
+      if (mem?.nickname === c.member.nickname && self) return true;
+      return (mem ? [mem.nickname, ...mem.aliases] : [String(raw)]).some((name) => saidIn(name, heard));
+    };
     // The meeting already happened: a weekday means the latest one up to today.
     // ("on 20 Nov" typed on 2 Dec comes back from the parser as a passed day: that is the day meant here.)
-    const heldOn = (words) => { const p = parseThaiDate(words, today); const d = p?.passed || p?.date; return d && d <= today ? d : parseThaiDate(words, addDays(today, -6))?.date || ''; };
-    // Typed notes: the AI's "copied" date words count only when the notes have them. A voice note or
-    // photo has no text to compare with, so there the words are taken as given (still a card to confirm).
-    const copied = (words) => (text ? saidIn(words, text) : String(words || '').trim());
+    // Words that point ahead ("next Monday", "tomorrow") or a day still to come ("10 Dec") are no
+    // meeting day: none, and the card asks "When was this meeting?".
+    const heldOn = (words) => {
+      if (HELD_LATER.test(words)) return '';
+      const p = parseThaiDate(words, today); const d = p?.passed || p?.date;
+      if (d && d <= today) return d;
+      const back = parseThaiDate(words, addDays(today, -6))?.date || '';
+      return back && back <= today ? back : '';
+    };
+    // Typed notes: the AI's "copied" date words count only when the notes have them, and never a day
+    // the notes rule out ("not today", "not Monday": unsaidDays). A voice note or photo has no text to
+    // compare with, so there the words are taken as given (still a card to confirm).
+    const clean = text ? unsaidDays(text, today) : '';
+    const copied = (words) => (text ? saidIn(words, clean) : String(words || '').trim());
     const dateWords = copied(out.dateText);
-    const said = dateWords ? (normalizeDate(dateWords) || heldOn(dateWords)) : '';
+    let said = dateWords ? (normalizeDate(dateWords) || heldOn(dateWords)) : '';
+    if (said && text) {
+      // The days the notes name where they say when it was held ("today", "yesterday", "last
+      // Monday", "on Monday", "met Monday"; not "by Friday", "next one on Friday", "Saturday
+      // mornings"): two of them, or one that is not the AI's, and the day is asked, never picked.
+      const low = clean.toLowerCase();
+      const held = new Set(dayMentions(clean, today).filter((d) => d.date).filter((d) => {
+        const at = low.indexOf(d.word);
+        const before = low.slice(Math.max(0, at - 30), Math.max(0, at));
+        if (HELD_LATER.test(d.word) || NOT_HELD_BEFORE.test(before)) return false;
+        return /^(?:today|tonight|yesterday|last\s|วันนี้|เมื่อวาน)/.test(d.word) || HELD_BEFORE.test(before);
+      }).map((d) => heldOn(d.word)).filter(Boolean));
+      if (held.size >= 2 || (held.size === 1 && !held.has(said))) said = '';
+    }
     const m = {
       id: newId(), chat: c.chatId, by: c.member.nickname, created: Date.now(),
-      title: out.title || 'Team meeting', date: said && said <= today ? said : today,
-      attendees: [...new Set(out.attendees.filter(named).map(nick))], summary: out.summary,
+      // The day only from a day said in the notes; none: the card asks "When was this meeting?".
+      title: out.title || 'Team meeting', date: said && said <= today ? said : '',
+      attendees: [...new Set(out.attendees.filter(named).map(nick).filter(Boolean))],
+      unknown: [...new Set(out.attendees.filter((r) => !isMe(r) && !memberOf(r) && named(r)).map((r) => cut(String(r).trim(), 40)))].slice(0, 8),
+      summary: out.summary,
       decisions: out.decisions.slice(0, 15), questions: out.questions.slice(0, 10),
       actions: out.actions.slice(0, 10).map((a) => {
         const words = copied(a.due_text);
         const p = parseThaiDate(words, today);
         // "next month", "soon": no day. The AI's date only for words that pin one day ("the 20th").
         const due = p ? (p.date >= today ? p.date : '') : (pinsDay(words, a.due_date, today) ? a.due_date : '');
-        return { title: cut(String(a.title).trim(), 120), owners: [...new Set((a.owners || []).filter(named).map(nick))], due };
+        return { title: cut(String(a.title).trim(), 120), owners: [...new Set((a.owners || []).filter(named).map(nick).filter(Boolean))], due };
       }),
     };
     await this.db.kvSet('meeting:' + m.id, m);
     await this.db.log(c.member.nickname, c.chat, 'meeting_read', scrub(`${m.title} (${media || 'text'})`));
     // The decided lines only where every reader may view Decisions: the sender's role, and in the
     // group everyone's there (the same rule as "@Delta decisions" and the AI's knowledge).
-    const card = F.meetingMessage(m, today, await this.decisionsOnCard(c));
+    const view = await this.meetingCardView(c);
+    const card = F.meetingMessage(m, today, view);
     if (!out.actions.length) return this.reply(c, card);
+    // In a group where not everyone may see Meetings (the action lines are the meeting's) or Tasks,
+    // the action items get no task cards there: they are made in 1:1 or on the board.
+    if (view.hidden || !(await this.groupMay(c, 'tasks'))) {
+      return this.reply(c, [card, F.textMsg('To make the action items tasks, use our 1:1 chat or the board (Meetings page).')]);
+    }
     // Action items become task cards to confirm, with the usual questions about people and dates.
     // Each task also keeps its action line as the board will show it, so the line counts as made
     // even after the title is changed on the card.
@@ -1508,6 +1705,8 @@ export class Bot {
     const m = id ? await this.db.kvGet('meeting:' + id, null) : null;
     if (!m || m.chat !== c.chatId || Date.now() - (m.created || 0) > MEETING_TTL_MS) return this.reply(c, F.textMsg('This meeting card was already saved or cancelled, or it expired (24 h).'));
     if (!canWrite(c.member, `meetings/${m.id}`)) return this.reply(c, F.textMsg(NO_MEETING_EDIT));
+    // No day yet (an older card, or a Save tapped anyway): the card asks again; nothing is saved.
+    if (save && !isDayKey(m.date)) return this.reply(c, F.meetingMessage(m, this.today(), await this.meetingCardView(c)));
     if (!save) {
       await this.db.kvDel('meeting:' + id);
       return this.reply(c, F.textMsg('Meeting summary cancelled.'));
@@ -1542,9 +1741,22 @@ export class Bot {
     await this.db.log(c.member.nickname, c.chat, 'meeting_saved', scrub(m.title));
     const liffId = this.cfg.board?.liffId;
     return this.reply(c, [
-      F.meetingMessage(m, this.today(), { saved: true, ...(await this.decisionsOnCard(c)), recorded: addDecisions }),
+      F.meetingMessage(m, this.today(), { saved: true, ...(await this.meetingCardView(c)), recorded: addDecisions }),
       liffId ? F.textMsg(addDecisions ? 'See it on the board: Meetings and Decisions pages.' : 'See it on the board: Meetings page.', F.quickReply([{ type: 'uri', label: 'Open board', uri: `https://liff.line.me/${liffId}` }])) : null,
     ]);
+  }
+
+  /** "When was this meeting?" answered (Today / Yesterday / Pick a day): the same checks as Save. */
+  async setMeetingDay(c, id, day) {
+    const m = id ? await this.db.kvGet('meeting:' + id, null) : null;
+    if (!m || m.chat !== c.chatId || Date.now() - (m.created || 0) > MEETING_TTL_MS) return this.reply(c, F.textMsg('This meeting card was already saved or cancelled, or it expired (24 h).'));
+    if (!canWrite(c.member, `meetings/${m.id}`)) return this.reply(c, F.textMsg(NO_MEETING_EDIT));
+    const today = this.today();
+    if (!isDayKey(day)) return;
+    if (day > today) return this.reply(c, F.textMsg('That day is still to come. Pick the day the meeting was held.'));
+    m.date = day;
+    await this.db.kvSet('meeting:' + m.id, m);
+    return this.reply(c, F.meetingMessage(m, today, await this.meetingCardView(c)));
   }
 
   /**
@@ -1554,14 +1766,42 @@ export class Bot {
    */
   async decisionsOnCard(c) {
     const own = can(c.member, 'decisions');
-    const all = own && await this.groupMay(c, 'decisions');
+    const all = await this.groupCanSee(c, 'decisions');
     return { showDecisions: all, hiddenForGroup: own && !all };
+  }
+
+  /**
+   * How the meeting card may look in this chat: the decided lines by decisionsOnCard, and the rest
+   * (title, people, summary, action lines, questions) only when everyone here may see Meetings
+   * (`hidden`: the page name otherwise, the same rule as the item cards).
+   */
+  async meetingCardView(c) {
+    const hidden = (await this.groupCanSee(c, 'meetings')) ? '' : PAGE_NAMES.meetings;
+    return { ...(await this.decisionsOnCard(c)), hidden };
+  }
+
+  /**
+   * May everyone who reads this chat see `page`? The one rule for what Delta repeats under its own
+   * name: 1:1, the member's role; the group, also everyone there (the least access, groupPages).
+   */
+  async groupCanSee(c, page) {
+    return can(c.member, page) && await this.groupMay(c, page);
+  }
+
+  /** '' when this chat may see the page of a typed item; else that page's name (its card hides title and words). */
+  async itemHidden(c, kind) {
+    const page = pageOfPath(`${ITEM_COLL[kind]}/x`);
+    return page && !(await this.groupCanSee(c, page)) ? PAGE_NAMES[page] : '';
   }
 
   /** In the group everyone reads the reply: may everyone there see this page? (1:1: true) */
   async groupMay(c, page) {
     if (c.chat !== 'group') return true;
     return atLeast((await this.groupPages(c.chatId))[page], 'view');
+  }
+  /** May everyone in this group see `page` (a group post: the least access there)? */
+  async groupSees(groupId, page) {
+    return atLeast((await this.groupPages(groupId))[page], 'view');
   }
   /** The pages everyone in this group may see (team.groupPages with LINE's head count). */
   async groupPages(groupId, members = null) {
@@ -1591,9 +1831,11 @@ export class Bot {
    * "pay 10 students 10h 300": the tutor share by the ladder on the board. Private
    * money talk, so only in the 1:1 chat. Never guesses a missing number.
    */
-  async payCard(c, { students, hours, price }) {
+  async payCard(c, { students, hours, price, problem = '' }) {
     if (!can(c.member, 'finance')) return F.textMsg(NO_ACCESS('pay or money'));
     if (c.chat === 'group') return F.textMsg('Pay is private: ask me in our 1:1 chat, e.g. "pay 10 students 10h 300".');
+    // Zero, a negative number or part of a student (parsePay): said as it is, never asked as "missing".
+    if (problem) return F.textMsg(`${problem} e.g. "pay 10 students 10h 300"`);
     const bands = ladderBands((await this.boardDocs())['settings/pay']);
     if (!bands.length) return F.textMsg('No pay ladder yet. Add the bands your partners agreed on the board (Classes page > Pay ladder), then ask again.');
     const missing = [students == null && 'number of students', hours == null && 'hours', price == null && 'price per student-hour (THB)'].filter(Boolean);
@@ -1665,7 +1907,7 @@ export class Bot {
     if (task.status === 'done' && before?.status !== 'done') await this.queueNotice(`✓ ${ownersOf(task).join(', ')} · ${task.title}`);
     if (task.status === 'blocked' && before?.status !== 'blocked') {
       const group = await this.db.kvGet('team_group', '');
-      if (group) await this.line.push(group, this.blockedCard(task, task.blocker, { by: member.nickname }), { essential: true, kind: 'blocked' });
+      if (group && await this.groupSees(group, 'tasks')) await this.line.push(group, this.blockedCard(task, task.blocker, { by: member.nickname }), { essential: true, kind: 'blocked' });
     }
   }
 
@@ -1717,9 +1959,15 @@ export class Bot {
 
     // ---- meeting card buttons ----
     if (a === 'mok' || a === 'mx') return this.finishMeeting(c, p.get('m'), a === 'mok');
+    if (a === 'mdy' || a === 'mdp') return this.setMeetingDay(c, p.get('m'), a === 'mdy' ? p.get('v') : params.date);
 
     // ---- meeting / class / decision / milestone / note to confirm ----
     if (['iok', 'ix', 'idt', 'ids', 'itm', 'its', 'int', 'ibr', 'ipp', 'ips', 'ipa'].includes(a)) return this.onItemPostback(c, a, p, params);
+
+    // ---- task buttons in a group where not everyone may see Tasks: nothing about the task there ----
+    if (c.chat === 'group' && (a === 'uy' || a === 'pick' || p.get('t') || (a?.startsWith('d') && p.get('d'))) && !(await this.groupMay(c, 'tasks'))) {
+      return this.reply(c, F.textMsg(PRIVATE_HERE('Tasks')));
+    }
 
     // ---- "Mark X (Pure) done?" Yes / Cancel ----
     if (a === 'uy' || a === 'un') {
@@ -1834,9 +2082,11 @@ export class Bot {
   async queueNotice(line) {
     await this.db.kvUpdate('group_notices', (list) => [...(list || []), line].slice(-30), []);
   }
-  async takeNotices() {
+  /** The queued ✓ lines, for `groupId`: they name tasks, so only when everyone there may see Tasks (else they wait). */
+  async takeNotices(groupId = '') {
     const list = await this.db.kvGet('group_notices', []);
     if (!list?.length) return '';
+    if (groupId && !(await this.groupSees(groupId, 'tasks'))) return '';
     await this.db.kvDel('group_notices');
     return list.join('\n');
   }
@@ -1863,6 +2113,44 @@ export function stripMentions(text, mentionees, botName, nickByUid = {}) {
   s = s.replace(typedMention(botName), '');
   // "@Delta, team" / "@Delta: my tasks": what is left starts with the command, not with ", ".
   return s.replace(/^[\s,:;.!\-–—]+/, '').trim();
+}
+
+// A person the message rules out: "not / but not / without / except / no / other than Best",
+// "Best not there / wasn't there / can't come / is out / absent", Thai "ยกเว้น Best", "Best ไม่มา".
+const NOT_BEFORE = String.raw`(?:(?<![\p{L}\p{M}\d])(?:not|without|except(?:\s+for)?|excluding|minus|other\s+than|apart\s+from|no)\s+@?|ยกเว้น\s*@?|ไม่เอา\s*@?)`;
+const NOT_AFTER = String.raw`(?:\s*(?:is|was|['’]s)?\s*(?:not\s+(?:there|here|in\s+it|coming|joining)|(?:was|is)n['’]t\s+(?:there|here|coming|joining)|absent|away|out|missed\s+it|(?:(?:couldn|can|didn|wouldn)['’]t|(?:could|can|did|would)\s+not)\s+(?:come|make\s+it|join|attend)|cannot\s+(?:come|make\s+it|join|attend))(?![\p{L}\p{M}])|\s*(?:ไม่มา|ไม่ได้มา|ไม่อยู่|ไม่ว่าง|ไม่ได้เข้า|ไม่เข้า))`;
+/**
+ * The message with every person it rules out blanked (same length): "with Kiak but not Best" ->
+ * "with Kiak but        ". Also "not me" / "without us" (then the sender is not in it either).
+ */
+export function unsaidPeople(text, members = []) {
+  let s = String(text ?? '');
+  const names = [...new Set(members.flatMap((m) => [m.nickname, ...(m.aliases || [])]).map((n) => String(n || '').trim()).filter(Boolean)), 'me', 'myself', 'us'];
+  for (const n of names) {
+    const e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`${NOT_BEFORE}${e}(?![\\p{L}\\p{M}\\d])|(?<![\\p{L}\\p{M}\\d])${e}${NOT_AFTER}`, 'giu');
+    s = s.replace(re, (x) => ' '.repeat(x.length));
+  }
+  return s;
+}
+
+/**
+ * Does the message put the sender in it: me / I / us / we / myself / our / my / let's, or Thai
+ * ผม / ฉัน / เรา (whole words)? "a meeting for Kiak" does not: "@me" from the AI is dropped then.
+ * "I" right after a capitalised word is a course number ("Thermo I"), not the sender.
+ */
+export function saysSelf(text) {
+  const s = String(text ?? '');
+  for (const m of s.matchAll(/(?<![\p{L}\p{M}\d'’])(?:me|us|we|we['’](?:re|ll)|myself|our|ours|ourselves|my|mine|let['’]?s)(?![\p{L}\p{M}\d])/giu)) {
+    // "US" (the country) is never "us"; "Us" only where a sentence starts.
+    if (m[0] === 'US' || (m[0] === 'Us' && !/(?:^|[.!?:])\s*$/.test(s.slice(0, m.index)))) continue;
+    return true;
+  }
+  if (/ผม|ฉัน|เรา/.test(s)) return true;
+  for (const m of s.matchAll(/(?<![\p{L}\p{M}\d])[Ii](?:['’](?:m|ll|d|ve))?(?![\p{L}\p{M}\d])/gu)) {
+    if (!/\p{Lu}[\p{L}\p{M}]*\s+$/u.test(s.slice(0, m.index))) return true;
+  }
+  return false;
 }
 
 export function addToken(list, token) {

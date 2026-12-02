@@ -11,6 +11,11 @@
 
 export const PAGES = ['dashboard', 'brands', 'tasks', 'classes', 'finance', 'timeline', 'decisions', 'meetings', 'notes', 'feedback', 'team'];
 export const LEVELS = { none: 0, view: 1, edit: 2 };
+/** Each page's name as the board shows it ("not everyone here can see Decisions"). */
+export const PAGE_NAMES = {
+  dashboard: 'Dashboard', brands: 'Brands', tasks: 'Tasks', classes: 'Classes', finance: 'Finance', timeline: 'Timeline',
+  decisions: 'Decisions', meetings: 'Meetings', notes: 'Notes', feedback: 'Feedback', team: 'Team',
+};
 export const ROLES_PATH = 'settings/roles';
 
 const allPages = (level) => Object.fromEntries(PAGES.map((p) => [p, level]));

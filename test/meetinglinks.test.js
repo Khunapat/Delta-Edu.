@@ -8,7 +8,7 @@ import { Db, MemoryBackend, SCHEMA } from '../src/sheets.js';
 import { normalizeRoles } from '../src/roles.js';
 
 const AI_MEETING = {
-  is_meeting: true, title: 'Thermo I launch', date_text: '', attendees: ['J', 'Kiakky'],
+  is_meeting: true, title: 'Thermo I launch', date_text: 'today', attendees: ['J', 'Kiakky'],
   summary: 'Planned the first Thermodynamics I cohort.',
   decisions: ['Start Thermo I in January', 'Classes on Saturday mornings'],
   action_items: [
@@ -20,7 +20,8 @@ const AI_MEETING = {
 
 async function readMeeting(w, who = 'Jai') {
   w.provider.next(AI_MEETING);
-  const r = await w.dm(who, 'meeting notes: Thermo I in January, Saturday mornings. Kiak does lesson 1 slides by friday, Best posts the schedule tomorrow.');
+  // The day is said in the notes ("today"): a meeting card without one asks for it before Save.
+  const r = await w.dm(who, 'meeting notes: today we planned Thermo I in January, Saturday mornings. Kiak does lesson 1 slides by friday, Best posts the schedule tomorrow.');
   const save = postbacks(r).find((d) => d.startsWith('a=mok'));
   const id = new URLSearchParams(save).get('m');
   return { r, save, id, cancel: postbacks(r).find((d) => d.startsWith('a=mx')), confirm: postbacks(r).find((d) => d.startsWith('a=dok')) };

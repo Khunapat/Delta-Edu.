@@ -36,14 +36,21 @@ test('typed meeting notes -> meeting card + task cards; save puts it on the boar
   assert.match(flat(r[0]), /Kiak/, 'names mapped to the team list');
   assert.match(r[1].altText, /New task to confirm: Thermo I lesson 1 slides, Post the class schedule/);
 
-  const save = postbacks(r).find((d) => d.startsWith('a=mok'));
+  // Round 3: no day in the notes, so the card asks "When was this meeting?" (no Save until one is set),
+  // and only team names are attendees: Pim is listed as not on the team list; Jai (the writer) is in
+  // it only when the notes say "I / we / me" ("Thermo I" is a course, not the sender).
+  assert.match(flat(r[0]), /When was this meeting\?/);
+  assert.match(flat(r[0]), /Not on the team list: Pim/);
+  assert.ok(!postbacks(r).some((d) => d.startsWith('a=mok')), 'no Save before the day');
+  const day = await w.tap('Jai', postbacks(r).find((d) => d.startsWith('a=mdy') && d.endsWith('2026-11-16')));
+  const save = postbacks(day).find((d) => d.startsWith('a=mok'));
   const saved = await w.tap('Jai', save);
   assert.match(saved[0].altText, /^Meeting saved/);
   const docs = (await w.store.snapshot()).docs;
   const meeting = Object.entries(docs).find(([p]) => p.startsWith('meetings/'))[1];
   assert.equal(meeting.title, 'Thermo I launch');
   assert.equal(meeting.date, '2026-11-16');
-  assert.equal(meeting.attendees, 'Jai, Kiak, Pim', 'team names mapped; unknown spellings kept as written');
+  assert.equal(meeting.attendees, 'Kiak', 'team names mapped; names not on the team are not attendees');
   assert.equal(meeting.decisions, 'Start Thermo I in January');
   assert.match(meeting.actions, /^Kiak: Thermo I lesson 1 slides \(2026-11-20\)/);
   assert.match(meeting.notes, /Open questions:\n- What is the class price\?/);

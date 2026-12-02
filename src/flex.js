@@ -10,7 +10,7 @@
 // (setAssetBase, set from the first request the server gets). Without it, cards
 // simply have no banner.
 
-import { formatDay, relDays, diffDays, formatStamp, formatWhen, isDayKey, isTime } from './dates.js';
+import { addDays, formatDay, relDays, diffDays, formatStamp, formatWhen, isDayKey, isTime } from './dates.js';
 import { ownersOf, STATUS_LABEL } from './team.js';
 import { cut, label as btnLabel } from './privacy.js';
 
@@ -61,9 +61,9 @@ const dot = (color, size = '8px') => box('vertical', [filler()], { width: size, 
 
 // Button labels go through label(): shortened like cut(), but never empty (LINE refuses an empty label).
 export const postback = (label, data, displayText) => ({ type: 'postback', label: btnLabel(label, 20), data, ...(displayText ? { displayText: cut(displayText, 300) } : {}) });
-export const datePicker = (label, data, { initial, min } = {}) => ({
+export const datePicker = (label, data, { initial, min, max } = {}) => ({
   type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'date',
-  ...(initial ? { initial } : {}), ...(min ? { min } : {}),
+  ...(initial ? { initial } : {}), ...(min ? { min } : {}), ...(max ? { max } : {}),
 });
 /** LINE's clock picker (the answer arrives as postback params.time, "HH:mm"). */
 export const timePicker = (label, data, { initial } = {}) => ({
@@ -295,8 +295,14 @@ export function createdMessage(tasks, today, by) {
  * `hiddenForGroup`: the reader's own role may see them, but not everyone in this group may.
  * `recorded` (saved card): the lines were also put on the Decisions page.
  */
-export function meetingMessage(m, today, { saved = false, showDecisions = true, hiddenForGroup = false, recorded = false } = {}) {
+/**
+ * The meeting card. `hidden` (a page name): in a group where not everyone may see that page, the
+ * card keeps the day, the day question and the buttons, but not the title, people, summary, lines or questions.
+ */
+export function meetingMessage(m, today, { saved = false, showDecisions = true, hiddenForGroup = false, recorded = false, hidden = '' } = {}) {
   const n = m.decisions.length;
+  // No day in the notes: asked on the card (Today / Yesterday / Pick a day); no Save until it is set.
+  const noDay = !saved && !isDayKey(m.date);
   const decided = `${n} decided ${n === 1 ? 'line' : 'lines'}`;
   const hiddenLine = !hiddenForGroup ? `${decided} kept for the partners to record on the board.`
     : saved ? `${decided} saved${recorded ? ' (Decisions page on the board)' : ''}. Not shown here: not everyone in this group may see decisions.`
@@ -334,13 +340,23 @@ export function meetingMessage(m, today, { saved = false, showDecisions = true, 
     m.questions.length ? head('? Open questions', m.questions.length, C.warn) : null,
     ...sectionRows(m.questions, '?', C.warn),
     !m.decisions.length && !m.actions.length && !m.questions.length ? t('No decisions or action items found in these notes.', { size: 'xs', color: C.muted, margin: 'md' }) : null,
+    m.unknown?.length ? t(`Not on the team list: ${m.unknown.join(', ')}`, { size: 'xs', color: C.muted, margin: 'md' }) : null,
+    noDay ? t('When was this meeting?', { size: 'sm', weight: 'bold', color: C.blocked, margin: 'lg' }) : null,
   ].filter(Boolean);
-  const sub = [m.date ? formatDay(m.date, today) : '', m.attendees.length ? m.attendees.join(', ') : ''].filter(Boolean).join(' · ');
-  return flex(`${saved ? 'Meeting saved' : 'Meeting summary · to save'}: ${m.title}`, bubble({
+  const sub = [m.date ? formatDay(m.date, today) : '', !hidden && m.attendees.length ? m.attendees.join(', ') : ''].filter(Boolean).join(' · ');
+  const title = hidden ? 'Meeting' : m.title || 'Team meeting';
+  return flex(`${saved ? 'Meeting saved' : 'Meeting summary · to save'}: ${title}`, bubble({
     size: 'mega',
-    header: hero({ kicker: saved ? 'δELTA EDU. · MEETING · SAVED ✓' : 'δELTA EDU. · MEETING · TO SAVE', title: m.title || 'Team meeting', sub }),
-    body,
-    footer: saved ? [] : [
+    header: hero({ kicker: saved ? 'δELTA EDU. · MEETING · SAVED ✓' : 'δELTA EDU. · MEETING · TO SAVE', title, sub }),
+    body: hidden ? [t(hiddenNote(hidden), { size: 'sm', color: C.muted }), noDay ? t('When was this meeting?', { size: 'sm', weight: 'bold', color: C.blocked, margin: 'lg' }) : null].filter(Boolean) : body,
+    footer: saved ? [] : noDay ? [
+      pillRow(
+        pill(postback('Today', `a=mdy&m=${m.id}&v=${today}`, 'Today')),
+        pill(postback('Yesterday', `a=mdy&m=${m.id}&v=${addDays(today, -1)}`, 'Yesterday')),
+      ),
+      pill(datePicker('Pick a day', `a=mdp&m=${m.id}`, { initial: today, max: today })),
+      pill(postback('Cancel', `a=mx&m=${m.id}`, 'Cancel'), 'ghost'),
+    ] : [
       pill(postback('Save to board', `a=mok&m=${m.id}`, 'Save meeting'), 'primary'),
       pill(postback('Cancel', `a=mx&m=${m.id}`, 'Cancel'), 'ghost'),
     ],
@@ -891,6 +907,9 @@ export function meetingsMessage(meetings, today, { title = 'Meetings · next 14 
   }));
 }
 
+/** Said where a group may not read a page: "Details hidden in the group: not everyone here can see Decisions. …" */
+export const hiddenNote = (page) => `Details hidden in the group: not everyone here can see ${page}. Open it in 1:1 or on the board.`;
+
 // ---- adding a meeting / class / decision / milestone / note by typing ---------
 export const ITEM_KINDS = {
   meeting: { label: 'Meeting', people: 'Who attends', needsDate: true, hasTime: true },
@@ -904,8 +923,11 @@ export const ITEM_KINDS = {
  * The card to confirm before something is put on the board (or, with saved, the result).
  * draft: { id, kind, by, title, people[], date, end, time, end_time, brand, state, detail }
  */
-export function itemDraftMessage(draft, today, { saved = false } = {}) {
+export function itemDraftMessage(draft, today, { saved = false, hidden = '' } = {}) {
   const k = ITEM_KINDS[draft.kind] || ITEM_KINDS.note;
+  // `hidden` (a page name, e.g. "Decisions"): the card is in a group where not everyone may see that
+  // page, so its title and words stay off the card (kind, day, people and buttons stay).
+  if (hidden) draft = { ...draft, title: '', detail: '' };
   const when = formatWhen(draft, today);
   const noDate = !isDayKey(draft.date);
   const noTutor = draft.kind === 'class' && !draft.people.length;
@@ -931,6 +953,7 @@ export function itemDraftMessage(draft, today, { saved = false } = {}) {
       : null,
     noBrand && !saved ? row('🏷', 'Uni or LITE? Pick the brand', C.blocked) : null,
     draft.detail ? t(clip(draft.detail, 300), { size: 'sm', color: C.muted, margin: 'lg' }) : null,
+    hidden ? t(hiddenNote(hidden), { size: 'xs', color: C.muted, margin: 'lg' }) : null,
   ];
   const id = draft.id;
   const footer = saved ? [] : [

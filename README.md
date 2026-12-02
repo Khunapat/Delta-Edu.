@@ -109,6 +109,11 @@ own count and LINE's, and the lower of `PUSH_MONTHLY_LIMIT` and LINE's quota:
 - the 18:00 ✓ round-up also waits when the month is ahead of pace; its ✓ lines
   ride on the next free group reply instead.
 
+Two pushes at the same moment can't cross the cap together: the check and an
+in-process reservation of the cost are one step. A group's size (the cost of a push
+there) is LINE's member count, kept 6 hours and asked again when someone joins or
+leaves. When LINE can't say, it is the largest of the last count, the team size and 5.
+
 **Team only**: the bot is a public LINE account, so a nickname is not enough.
 Before the team group exists, only an admin can link, and only with the
 one-time **setup code** that `setup.sh` prints at the end in Cloud Shell (kept in
@@ -139,11 +144,18 @@ This is done in two places only, so no message can skip it (`src/privacy.js`):
 - What counts as a phone number: a Thai number **however it is grouped or separated**
   (`081-234-5678`, `0812-345-678`, `053-123456`, `0-2123-4567`, `081/234/5678`,
   `+66 (0) 81 234 5678`, `(66) 81 234 5678`, Thai digits), a `+country` number of 10
-  to 15 digits, and any plain run of 9 to 10 digits. The digits decide, not the
-  grouping. Left alone: dates, clock times, amounts (`+15000`, `1500000`), `UTC+7`,
-  and a day followed by two times (`Mon 07 1900-2100`).
+  to 15 digits, a domestic number in phone groups (`(202) 555-0100`, `202-555-0100`,
+  `020 7946 0958`, `07700 900123`, `138 0013 8000`), any plain run of 9 to 10 digits,
+  and 11 digits starting with 0 or 1 (`07700900123`). The digits decide, not the
+  grouping. Emails with Thai or other letters (`ทีม@example.test`) too.
+- **Money stays**: plain digits next to THB, baht, บาท, ฿, $, USD, EUR, £ or € are an
+  amount (`THB 123456789`), unless they have a phone's shape: a leading 0, 66…, 1 and
+  10 more digits, or a 10-digit North American number (`โอน 500 บาท 0812345678` hides
+  the number). Also left alone: dates, clock times, `+15000`, `UTC+7`, a day and two
+  times (`Mon 07 1900-2100`), lists of 4-digit codes (`IGCSE 0580 0606 0620`) and
+  round scores (`SAT 650 700 1350`).
 - **Not recognised**: LINE ids, numbers spelled in words, numbers written in pairs
-  (`08 12 34 56 78`) or over several lines, and foreign numbers without a `+`.
+  (`08 12 34 56 78`) or over several lines, and other foreign groupings without a `+`.
 
 ## Roles (who sees what)
 
@@ -194,6 +206,15 @@ Timeline, `classes`, `finance` + `settings/budget` + `settings/pay` → Finance,
   When LINE counts more people in the group than are linked (someone not on the list,
   or someone removed), or can't say, the Tutor role is the floor too. Ask in the 1:1
   chat for more.
+- **Group cards follow the same rule, page by page** (`groupCanSee`): a meeting,
+  class, decision, milestone or note card (draft and saved) and the meeting-notes card
+  keep the day and the buttons but hide the title and words ("Details hidden in the
+  group: not everyone here can see Decisions. Open it in 1:1 or on the board.").
+  Where not everyone may see Tasks, `today`, `my tasks`, task cards and buttons and
+  meeting action items as task cards are not shown there ("ask me in our 1:1 chat");
+  in 1:1 a done or blocked task then says "Not posted in the group". The Monday post
+  shows each part only by its page; Friday, the overdue tag, the ✓ round-up and
+  blocked posts need Tasks for everyone there. AI milestones need Timeline.
 - "Admin" in the bot (set up the team group, change anyone's task) = a partner (or,
   on an old row with no *access* yet, a *role* text of exactly `admin`).
 - Names: the board shows "Nickname (LINE name)" with the LINE profile picture. They
@@ -215,16 +236,22 @@ things that are not tasks, and change tasks, so there is little clicking:
 
 Rules (the AI only suggests, like for tasks):
 
-- **People** must be on the team list (nickname or alias; "me" is the sender) **and
-  in your message**: a name the AI adds that you didn't type is dropped. Other names
-  you typed are listed back and left out. A class has exactly one tutor.
+- **People** must be on the team list (nickname or alias) **and in your message**: a
+  name the AI adds that you didn't type is dropped. You are in it only when you say
+  me / I / we / us / our / let's (ผม / ฉัน / เรา): "meeting with Kiak" is Kiak only,
+  "US" (the country) is not "us". Someone you rule out ("but not Best", "without
+  Best", "Best can't come") is never added. Other names you typed are listed back and
+  left out. A class has exactly one tutor.
 - **Days** are read by the bot's own parser (`src/dates.js`), also ranges
   ("from 10 Dec to 11 Dec", "10-11 Dec", "from 10 of December to 11 of December").
   When the AI copied no day words, a day in the message counts only where it clearly
   says when ("on Friday", "tomorrow 3 pm", at the end), never as part of the topic
   ("the Monday post"); tasks follow the same rule. A day that has passed ("last
-  Friday", "yesterday") is left empty and said; a last day before the first is left
-  out and said.
+  Friday", "yesterday") is left empty and said. A day you rule out never counts ("not
+  Monday", "any day but Monday", "Kiak can't do Monday", "Monday doesn't work",
+  "วันจันทร์ไม่ได้"). Two different days ("Friday or Monday") get "Which day: Fri 4 Dec
+  or Mon 7 Dec?". A last day before the first gets "The end is before the start.
+  Which is right?", and Save waits for the answer.
   The day, last-day, time and due words the AI says it copied count only when they
   really are in your message (case, spaces and punctuation aside; Thai too); else
   they are ignored and Delta reads the message itself or asks. What stands around the
@@ -245,9 +272,11 @@ Rules (the AI only suggests, like for tasks):
   asked: **9 am / 9 pm / Pick time / No time yet**; am or pm is never taken from the
   AI. "nine pm" / "nine thirty pm" are read by the parser; the AI's time is used only
   for a clock time in words the parser can't turn into digits ("สามทุ่ม").
-  When the AI copied no time words, a time in the message counts only where it says
-  when ("Friday 7 pm", "at 7 pm", at the start or end), never as part of the topic
-  ("about the 7 pm class"): then "What time?" is asked.
+  A time counts only where it says when ("Friday 7 pm", "at 7 pm", "a 7 pm meeting",
+  "9 pm call"), never as part of the topic ("about the 7 pm class", "moving the 9 pm
+  session"): then "What time?" is asked. A time you rule out ("not at 7 pm", "7 pm
+  doesn't work") never counts, and "from 9 pm to 7 pm" is asked like a reversed day
+  range (**7 pm to 9 pm / Only 9 pm / Only 7 pm**).
 - **Missing things are asked, not guessed**: the day (date picker), a class's tutor
   and brand, a meeting's people, and once "What time?" (**Pick time / No time yet**).
 - **Who is in a meeting**: only the people named. If you ask for "a meeting with Best"
@@ -277,7 +306,12 @@ get buttons to pick: the tasks the AI listed as possible, else the named teammat
 ("mark Pure's task done" → Pure's tasks), else your own. Words our parser calls
 unclear ("next week") are never given a day on the card: Delta asks after Yes.
 A task only moves to a day that is in your message; when the AI names a day you
-didn't type, Delta asks "to which day?" instead.
+didn't type, Delta asks "to which day?" instead. "from Friday to Monday" moves it to
+Monday (the day after "from" and the current due day are not choices); two new days
+are asked. **A question never changes a task**: "is the flyer done?", "have I
+finished it?", "เสร็จหรือยัง" get the **Yes / Cancel** card with how the task stands
+now (someone else's task you can't change: just how it stands). A polite request
+("can you move the flyer to Friday?") is not a question.
 
 ## Activity: who did what, when
 
@@ -296,9 +330,15 @@ gave it, or just as "a note"). Three ways to read it:
   took the message for), Delta answers without it: the log lines about the task or
   person you named (**What the history says**) plus how that task stands now; with no
   log line, what the task shows now; and when nothing matches, it says so. Titles
-  and people are matched as whole words, never days ("SAT" is not "Sat 21 Nov").
-  Never the Team card, a task list or the day card, and a real ask (a task, a note)
-  is never taken over.
+  and people are matched as whole words, never against the days written in a row
+  ("SAT" is not "Sat 21 Nov"). A day the question says where it says when ("what did
+  Best do today / yesterday / this week / on 1 Dec / since Monday") limits which rows
+  count (Bangkok days); "moved the flyer **to** today" names the due day, not when.
+  Nothing in that range: Delta says so, with the last entry.
+  Never the Team card, a task list or the day card. A history question is read-only:
+  it never makes, changes or plans anything, whatever the AI read into it. It counts
+  only where a clause starts ("why…", "who moved…", "Kiak, did you…"): "call the
+  parents who booked the trial" or "add task: write up what happened" is a request.
 - The board: `GET /api/board/activity` feeds the Dashboard's **Recent activity**.
 
 Each line belongs to a page (tasks, meetings, decisions, classes, timeline, team,
@@ -324,7 +364,12 @@ reads them; none of them uses the AI or extra pushes.
   band's % applies only to the students inside it, like tax brackets. In the 1:1
   chat, `pay 10 students 10h 300` (students, hours, THB per student-hour) shows
   the split per band, the tutor total, the company share and the effective %.
-  Missing numbers are asked for. The ladder is never in the code or the repo and
+  A number counts only when labelled (`6 students`, `2h`, `1h30` = 1.5 h, `300 baht`,
+  `฿300`, `price 300`, `at 300`, `x300`) or in order (students, hours, price). A clock
+  time (`at 7pm`), a number owned by another word (`cohort 12`, `week 3`), a range
+  (`300-400`), a choice (`300 or 350`), a label said twice with different numbers, or
+  `x 2` next to a bare `300` never fill a field: that one is asked. Zero or a negative
+  number is said ("The hours must be more than 0."). The ladder is never in the code or the repo and
   is never sent to the AI. The board has the same calculator, per class or per course.
 
 ## The Sheet
@@ -418,7 +463,10 @@ Tasks, Timeline, Classes, Finance, Brands, Notes, Feedback, Team** (each shown o
 when your role may see it). Tasks and Timeline sit next to each other, and both page
 heads have a **Board | Calendar | Timeline** switch that keeps the same brand / owner
 filter. Page switches are instant (short transitions; none with reduced motion; numbers
-count up only on the first page of a visit). Pages:
+count up only on the first page of a visit). Bars grow in only the first time they are
+shown in a visit (or when their value changes), and reduced motion is followed live:
+turning it on stops the board's motion at once, the banner slabs and the live dot
+(`::before` / `::after`) too. Pages:
 
 - **Dashboard**: KPI cards, brand progress (one horizontal bar per brand; Uni,
   LITE and Both always listed, an empty track at 0%), next milestone, deadlines, classes
@@ -482,6 +530,14 @@ count up only on the first page of a visit). Pages:
   one line with the same title (and owners). A decision line counts as recorded when
   `decisions/<meeting id>-<n>` exists (any title, also from bot builds without the
   `meeting` field) or a linked decision has its title; it is never recorded twice.
+  **Record decision** saves with `create` under `<meeting>-<line>`, or a fixed `md…` id
+  worked out from the meeting and the line when that id is held by another decision,
+  so two people recording the same line make one decision; the second gets "Already
+  recorded" and sees it. An agreed decision has **Make task** (in its dialog and in the
+  meeting's Decisions list, for anyone who can edit Tasks): Add task with its title and
+  its meeting; the task links back through `meeting` only (tasks have no decision column).
+  Make task in the decision dialog saves what you typed there first (nothing changed:
+  nothing is written; no title: the dialog stays; moved away from Agreed: saved, no task).
   The list shows "3 tasks · 1 done" and "2 decisions" per meeting. Without Decisions
   view a meeting shows no decisions at all (see Roles).
   The task and decision dialogs have a **From meeting** pick; linked tasks and
@@ -508,7 +564,8 @@ always needs the LINE sign-in below.
   their name once (same rules as in the chat), which also links them for the
   bot's messages. The session is a signed cookie that holds a keyed hash and an
   expiry, never the LINE user id; unlinking or re-linking someone ends their old
-  session. Sessions from before this change (their cookie held the LINE id) are
+  session. LIFF itself keeps LINE's own ID token in the signed-in person's browser
+  (that is how LIFF works); our cookie and our pages never hold the LINE user id. Sessions from before this change (their cookie held the LINE id) are
   refused: after the update everyone signs in again once. Opening the board from
   LINE does that by itself; a tab that was left open shows "Signed out". The board gets a read-only
   member list (`members/m-<nick>`: nickname, aliases, label, role, LINE name and picture,
@@ -557,7 +614,13 @@ within 30 minutes: a photo, a voice note, `@Delta <notes>`, or text starting wit
 `meeting notes:`. Any other text without `@Delta` stays chat, and the first notes
 received end the wait.
 For typed notes, a due day or meeting day the AI gives counts only when the notes
-have those words. An action item confirmed in LINE and the same line made a task on
+have those words and don't rule them out ("not today", "by Friday, not Monday"). The
+meeting day comes only from the notes and must be a day it was held: "next Monday",
+"10 Dec" (still to come), or two held days ("met on Monday, next one on Friday" with
+the AI picking Friday) leave it empty, and the card asks **When was this meeting?**
+(Today / Yesterday / Pick a day; no Save until it is set). Attendees and owners are
+team members the notes name; others are listed ("Not on the team list: Pat"), and
+"Best not there" leaves Best out. An action item confirmed in LINE and the same line made a task on
 the board are one task (same id); LINE then says "Already a task on the board".
 
 `meeting` (one word) is this notes flow for a meeting that **happened**. A meeting
@@ -633,15 +696,15 @@ are skipped, and the test name says so.
 
 ## Code map
 
-- `src/bot.js`: group and 1:1 handling, drafts, buttons, task updates, classes / decisions / pay commands, things added by typing (`startItem` … `saveItem`), confirm cards for other people's tasks, the quoted photo
+- `src/bot.js`: group and 1:1 handling, drafts, buttons, task updates, classes / decisions / pay commands, things added by typing (`startItem` … `saveItem`), confirm cards for other people's tasks, the quoted photo; history questions (`asksHistory`), the sender and people ruled out (`saysSelf`, `unsaidPeople`), what a group may see (`groupCanSee`)
 - `src/activity.js`: Log rows → "who did what" lines, filtered by role (card, AI context, board feed)
 - `src/meetings.js`: planned meetings (pure helpers for the card, the reminders and the AI); the id of a task made from a meeting's action line
 - `src/privacy.js`: phone numbers and emails masked at the two exits (every AI call, every group message)
 - `src/classes.js`: classes, decisions and the progressive pay ladder (pure helpers)
 - `src/scheduler.js`: daily digest, overdue tag, weekly posts, evening round-up
 - `src/flex.js`: cards in the δelta Edu. style; `scripts/cards/`: sample cards + a LINE-like preview
-- `src/dates.js`: English and Thai dates ("next fri", "20 Nov", "ศุกร์หน้า"), date ranges and clock times ("9 pm", "3 ทุ่ม"); ambiguous ones and days that just passed become questions; `saidIn` checks that words the AI "copied" are in the message, `pinsDay` that its own date is used only for words like "the 20th"; a day or time in a whole message counts only where it says when (`parseDateInMessage`, `parseTimesInMessage`); "SAT" is never Saturday
-- `src/rules.js`: commands and update phrases that need no AI
+- `src/dates.js`: English and Thai dates ("next fri", "20 Nov", "ศุกร์หน้า"), date ranges and clock times ("9 pm", "3 ทุ่ม"); ambiguous ones and days that just passed become questions; `saidIn` checks that words the AI "copied" are in the message, `pinsDay` that its own date is used only for words like "the 20th"; a day or time in a whole message counts only where it says when (`parseDateInMessage`, `parseTimesInMessage`); days and times the message rules out (`unsaidDays`, `unsaidTimes`), two days named (`whichOfDays`), the days a history question is about (`historyRange`); "SAT" is never Saturday
+- `src/rules.js`: commands and update phrases that need no AI, the pay numbers (`parsePay`), questions (`isQuestion`, `asksOnly`)
 - `src/ai/`: Gemini / Claude providers, model fallback, usage counter, prompts + JSON schemas (`brain.js`, `meeting.js`)
 - `src/knowledge.js`, `knowledge/delta-edu.md`: what the AI knows for questions
 - `src/research.js`: Google Form responses → the board's Feedback page

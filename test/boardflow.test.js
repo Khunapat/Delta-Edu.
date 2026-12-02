@@ -99,22 +99,24 @@ function meetingHelpers(members = [{ nickname: 'Jai', aliases: [] }, { nickname:
     block('function parseAction(line, fromLine)'),
     block('function splitNames(s)'),
     block('function decOfMeeting(d, m)'),
+    block('function actionTaskId(meetingId, line, n)'),
+    lineOf('const DEC_TRIES ='),
+    block('function decisionId(m, x, n)'),
     block('function meetingLinks(m)'),
     block('function alike(a, b)'),
     block('function sameItem(a, b)'),
     block('function editedActions(m, actions)'),
     'const recording = new Set();',
-    block('async function recordDecision(m, x)'),
-    'const meetingById = (id) => (id ? state.meetings.find((m) => m.id === id) || null : null);',
     'const writable = () => !!state.db;',
-    block('function actionTaskId(meetingId, line, n)'),
+    block('async function recordDecision(m, x, show)'),
+    'const meetingById = (id) => (id ? state.meetings.find((m) => m.id === id) || null : null);',
     lineOf('const ACTION_TAKEN ='),
     lineOf('const ACTION_CHANGED ='),
     block('async function makeActionTask(body)'),
   ].join('\n');
   env.toast = extra.toast || (() => {});
   env.console = { warn() {} };
-  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording, actionTaskId, makeActionTask, alike, sameItem, editedActions, actionKey') };
+  return { state, ...run(src, env, 'parseAction, meetingLinks, sameText, recordDecision, recording, actionTaskId, decisionId, makeActionTask, alike, sameItem, editedActions, actionKey') };
 }
 
 test('board meeting flow: action lines -> task presets; decisions and tasks linked by meeting id', () => {
@@ -172,9 +174,8 @@ test('board meeting flow: decision lines are recorded once (changed title, old b
   let release; const gate = new Promise((r) => { release = r; });
   const { state, meetingLinks, recordDecision } = meetingHelpers(undefined, {
     state: { db: {
-      doc: (p) => ({ set: async (d) => { writes.push(['set', p, d]); } }),
+      doc: (p) => ({ create: async (d) => { await gate; writes.push(['create', p, d]); } }),
       collection: (c) => ({ add: async (d) => { writes.push(['add', c, d]); } }) } },
-    write: async (fn) => { await gate; await fn(); return true; },
   });
   // m1-0 was saved by the bot and later retitled: line 0 is recorded; 2 lines -> 2 decisions in the list count
   state.decisions = [{ id: 'm1-0', title: 'Open SAT in January', meeting: 'm1' }];
@@ -199,16 +200,16 @@ test('board meeting flow: decision lines are recorded once (changed title, old b
 
 test('board meeting flow: Record decision and Make task send the contract bodies', async () => {
   const writes = [];
-  const { recordDecision } = meetingHelpers(undefined, { state: { decisions: [{ id: 'g1-0', title: 'Open SAT', meeting: 'g2' }], db: {
-    doc: (p) => ({ set: async (d) => { writes.push(['set', p, d]); } }),
+  const { recordDecision, decisionId } = meetingHelpers(undefined, { state: { decisions: [{ id: 'g1-0', title: 'Open SAT', meeting: 'g2' }], db: {
+    doc: (p) => ({ create: async (d) => { writes.push(['create', p, d]); } }),
     collection: (c) => ({ add: async (d) => { writes.push(['add', c, d]); } }) } } });
   const m = { id: 'g1', title: 'Weekly partners meeting', date: '2026-12-01', decisions: 'Open SAT\nPrice the LITE course' };
   assert.equal(await recordDecision(m, { text: 'Price the LITE course', i: 1 }), true);
-  assert.deepEqual(writes.at(-1), ['set', 'decisions/g1-1', { title: 'Price the LITE course', area: 'Meeting', status: 'agreed', outcome: 'Weekly partners meeting · 2026-12-01',
+  assert.deepEqual(writes.at(-1), ['create', 'decisions/g1-1', { title: 'Price the LITE course', area: 'Meeting', status: 'agreed', outcome: 'Weekly partners meeting · 2026-12-01',
     owner: '', due: '', meeting: 'g1', source: 'board', created: 'now', updated: 'now' }]);
-  // the id the bot would use is held by another meeting's decision: a new id instead of overwriting
+  // the id the bot would use is held by another meeting's decision: the line's fixed fallback id instead of overwriting
   assert.equal(await recordDecision(m, { text: 'Open SAT', i: 0 }), true);
-  assert.equal(writes.at(-1)[0], 'add');
+  assert.deepEqual(writes.at(-1).slice(0, 2), ['create', 'decisions/' + decisionId(m, { text: 'Open SAT', i: 0 }, 1)]);
 
   // Make task opens the task dialog prefilled with the meeting and its line; the dialog saves both
   const read = block('function openMeetingRead(m0)');
@@ -244,7 +245,7 @@ test('board motion: page switches are instant (no exit wait, no blur, no stagger
   // numbers count up on the first page only; a page switch shows the real numbers at once
   assert.match(enter, /if \(!counted\)\{ counted = true; root\.querySelectorAll\(.*countUp\(el, MOTION\.count\)\); \}/);
   assert.equal((enter.match(/countUp\(/g) || []).length, 1);
-  assert.match(PAGE, /@media \(prefers-reduced-motion: reduce\)\{\*\{transition:none !important;animation:none !important\}/);
+  assert.match(PAGE, /@media \(prefers-reduced-motion: reduce\)\{\*,\*::before,\*::after\{transition:none !important;animation:none !important\}/);
 });
 
 /** The page's meeting helpers, with today fixed. */
@@ -628,7 +629,9 @@ test('board meeting edit: saving an edited action line updates its task, so the 
 test('board Make task: only a task made from an action line uses create; every other new task keeps add', () => {
   const dlg = block('function openTaskDialog(t, preset)');
   assert.match(dlg, /if \(isNew && t\.action && body\.meeting === t\.meeting\) body\.action = t\.action;\n\s*if \(isNew\)\{\n\s*body\.created = stamp\(\);\n\s*if \(body\.action\) return makeActionTask\(body\);[^\n]*\n\s*return write\(\(\)=>state\.db\.collection\('tasks'\)\.add\(body\), preset\.parent \? "Subtask added" : "Task added"\);/);
-  assert.equal((PAGE.match(/\.create\(/g) || []).length, 1, 'create is used in one place');
+  // create: a task from an action line, and a decision from a decision line (round 3); nowhere else
+  assert.equal((PAGE.match(/\.create\(/g) || []).length, 2, 'create is used in two places');
+  assert.match(block('async function recordDecision(m, x, show)'), /state\.db\.doc\('decisions\/'\+id\)\.create\(body\)/);
   assert.match(block('async function makeActionTask(body)'), /state\.db\.doc\('tasks\/'\+actionTaskId\(body\.meeting, body\.action, n\)\)\.create\(body\)/);
   assert.match(PAGE, /const ACTION_TAKEN = "Someone already made this a task";/);
 });
@@ -672,9 +675,11 @@ function meetingDialogs(pages, { meetings, decisions = [], tasks = [] }, extra =
   };
   const src = [
     block('const sameText = (a,b) =>') + ';', lineOf('const actionKey ='), block('function parseAction(line, fromLine)'), block('function splitNames(s)'),
-    block('function decOfMeeting(d, m)'), block('function meetingLinks(m)'), block('function alike(a, b)'), block('function sameItem(a, b)'), block('function editedActions(m, actions)'),
+    block('function decOfMeeting(d, m)'), block('function actionTaskId(meetingId, line, n)'), lineOf('const DEC_TRIES ='), block('function decisionId(m, x, n)'),
+    block('function meetingLinks(m)'), block('function alike(a, b)'), block('function sameItem(a, b)'), block('function editedActions(m, actions)'),
     block('function cleanTime(v)'),
     'const recording = new Set(); let meetPanel = null;',
+    block('function decisionTask(d, back)'), block('function decTaskBtn(d'),
     block('function openMeetingRead(m0)'), block('function openMeetingDialog(m, preset)'),
   ].join('\n');
   return { state, shown, sent, toasts, ...run(src, env, 'openMeetingRead, openMeetingDialog') };
@@ -758,4 +763,17 @@ test('board meeting dialog without Decisions view: editing or adding a meeting n
   await p.shown.at(-1).onSave();
   assert.equal(p.sent[0][2].decisions, HELD.decisions);
   assert.match(treeText(p.shown.at(-1).fields).join('\n'), /Held: write what was decided and who does what, one per line\./);
+});
+
+test('board meeting read view: an agreed decision has Make task (Tasks edit only), opening Add task with its title and meeting', () => {
+  const decs = [{ id: 'g1-0', title: 'Refund 80 percent before class two', status: 'agreed', meeting: 'g1' }, { id: 'g1-1', title: 'Raise the sample price in March', status: 'open', meeting: 'g1' }];
+  const p = meetingDialogs(PARTNER, { meetings: [HELD], decisions: decs });
+  p.openMeetingRead(HELD);
+  const rows = treeFind(p.shown.at(-1).fields, (e) => e.attrs['data-dec']);
+  const btns = (row) => treeFind(row, (e) => e.tag === 'button' && e.kids.includes('Make task'));
+  assert.deepEqual(rows.map((r) => [r.attrs['data-dec'], btns(r).length]), [['g1-0', 1], ['g1-1', 0]], 'agreed only');
+  // a role that can view Decisions but only view Tasks gets no button
+  const v = meetingDialogs({ meetings: 'view', decisions: 'view', tasks: 'view' }, { meetings: [HELD], decisions: decs });
+  v.openMeetingRead(HELD);
+  assert.equal(treeFind(v.shown.at(-1).fields, (e) => e.tag === 'button' && e.kids.includes('Make task')).length, 0);
 });

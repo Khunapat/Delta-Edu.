@@ -76,14 +76,18 @@ test('history fallback: other wordings, the sender, an alias, Thai; a named task
   assert.match(fin[0].altText, /^What the history says: Jai marked "Budget sheet" done/);
   assert.doesNotMatch(flat(fin), /Marketing plan/);
   const did = await ask('Best', 'what did Kiak do today', EMPTY.team_status);
-  assert.match(did[0].altText, /^What the history says: Kiak marked "Marketing plan" blocked/, 'the prompt\'s own example is not the Team card');
-  // Names nothing in particular: the latest entries.
+  assert.match(did[0].altText, /^What the history says · today: Kiak marked "Marketing plan" blocked/, 'the prompt\'s own example is not the Team card');
+  // Names nothing in particular: the entries of that day (round 3: "today" reads only today's rows).
   const all = await ask('Best', 'what happened today', EMPTY.other);
-  assert.match(all[0].altText, /^What happened lately: Jai marked "Budget sheet" done \/ Kiak marked/);
+  assert.match(all[0].altText, /^What happened · today: Jai marked "Budget sheet" done \/ Kiak marked/);
+  const lately = await ask('Best', 'what happened lately', EMPTY.other);
+  assert.match(lately[0].altText, /^What happened lately: Jai marked "Budget sheet" done \/ Kiak marked/);
   // The log is empty and the question names nothing.
   const fresh = await makeWorld();
   fresh.provider.next(EMPTY.question);
-  assert.match((await fresh.dm('Jai', 'what happened today'))[0].altText, /^What happened lately: nothing recorded yet/);
+  assert.equal((await fresh.dm('Jai', 'what happened today'))[0].text, 'Nothing in the history today.');
+  fresh.provider.next(EMPTY.question);
+  assert.match((await fresh.dm('Jai', 'what happened lately'))[0].altText, /^What happened lately: nothing recorded yet/);
 });
 
 test('history fallback: "SAT" is the exam, never Saturday; a title word never matches a day or a reason in another row', async () => {

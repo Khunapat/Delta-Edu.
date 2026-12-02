@@ -11,6 +11,15 @@
 //              pace (more than 90% × day/days-in-month used), so the budget
 //              lasts to the end of the month
 //
+// Concurrent pushes (two scheduler jobs, a push from a webhook at the same time): the check and an
+// in-process reservation of the cost happen in one synchronous step, so two pushes that both read
+// 269/270 can't both send. A reservation is held until the counter is written, or given back when
+// the send fails. (Within one Cloud Run instance; the bot runs as one.)
+//
+// Group size (the cost of a group push): LINE's member count, cached 6 hours and forgotten when the
+// bot is told a member joined or left (forgetGroupSize). When LINE can't say: the largest of the last
+// count, the team size and 5, never fewer.
+//
 // Privacy: this is also the one place every outgoing message passes. Anything sent to a
 // group (a reply there, or a push to a C… / R… id) has phone numbers and emails masked in its
 // visible text (src/privacy.js maskForGroup). 1:1 messages are sent as built.
@@ -19,6 +28,7 @@ import { messagingApi } from '@line/bot-sdk';
 import { maskForGroup } from './privacy.js';
 
 const LINE_COUNT_TTL_MS = 10 * 60_000;
+const GROUP_SIZE_TTL_MS = 6 * 3600_000;
 
 export class Line {
   constructor({ token, db, monthlyLimit = 300, client = null, timeZone = 'Asia/Bangkok', now = () => new Date() }) {
@@ -29,8 +39,10 @@ export class Line {
     this.limit = monthlyLimit;
     this.tz = timeZone;
     this.now = now;
-    this.sizes = new Map();
+    this.sizes = new Map(); // group / room id -> { n, at } (at = 0: to be asked again)
     this.lineCount = null; // { at, month, used, limit }
+    this.reserved = 0;     // cost of pushes checked but not yet counted (in this process)
+    this.counted = 0;      // cost of all pushes this process counted so far (only goes up)
   }
 
   monthKey(now = this.now()) {
@@ -84,16 +96,34 @@ export class Line {
     await this.client.replyMessage({ replyToken, messages: direct ? list : maskForGroup(list) });
   }
 
+  /** The cost of a push: 1, or the people in the group / room (see the top of this file). */
   async recipients(to) {
     if (!to.startsWith('C') && !to.startsWith('R')) return 1;
-    if (this.sizes.has(to)) return this.sizes.get(to);
-    let n = 5;
+    const hit = this.sizes.get(to);
+    if (hit?.at && this.now().getTime() - hit.at < GROUP_SIZE_TTL_MS) return hit.n;
     try {
       const r = to.startsWith('C') ? await this.client.getGroupMemberCount(to) : await this.client.getRoomMemberCount(to);
-      n = Math.max(1, (r?.count ?? 6) - 0);
-    } catch (err) { console.warn('member count failed', err?.message || err); }
-    this.sizes.set(to, n);
-    return n;
+      const n = Number(r?.count);
+      if (!Number.isFinite(n) || n < 1) throw new Error('no member count');
+      this.sizes.set(to, { n, at: this.now().getTime() });
+      return n;
+    } catch (err) {
+      console.warn('member count failed', err?.message || err);
+      // Not cached as fresh: asked again next time. People not on the Members tab can be in the
+      // group, so never fewer than 5 (the old default) either.
+      return Math.max(hit?.n || 0, await this.teamSize(), 5);
+    }
+  }
+
+  /** People on the team list (the Members tab), 0 when it can't be read. */
+  async teamSize() {
+    try { return (await this.db.all('Members')).filter((m) => String(m.nickname || '').trim()).length; } catch { return 0; }
+  }
+
+  /** A member joined or left the group / room: its size is asked again before the next push. */
+  forgetGroupSize(id) {
+    const hit = this.sizes.get(id);
+    if (hit) this.sizes.set(id, { n: hit.n, at: 0 }); // the last count stays as the floor when LINE can't be asked
   }
 
   /** How many people are in a group right now (free call, not cached; the bot itself not counted). null when LINE can't say. */
@@ -101,7 +131,9 @@ export class Line {
     if (!groupId || !String(groupId).startsWith('C')) return null;
     try {
       const n = Number((await this.client.getGroupMemberCount(groupId))?.count);
-      return Number.isFinite(n) ? n : null;
+      if (!Number.isFinite(n)) return null;
+      if (n >= 1) this.sizes.set(groupId, { n, at: this.now().getTime() });
+      return n;
     } catch (err) { console.warn('group count failed', err?.message || err); return null; }
   }
 
@@ -114,7 +146,11 @@ export class Line {
     if (!to || !list.length) return false;
     const cost = await this.recipients(to);
     const key = this.monthKey();
-    const { used, limit } = await this.budget();
+    const counted = this.counted;
+    const { used: read, limit } = await this.budget();
+    // From here to the reservation: no await, so no other push can check in between. Pushes counted
+    // while the budget was being read may be missing from it: they are added (a little too much, never too little).
+    const used = read + (this.counted - counted) + this.reserved;
     const after = used + cost;
     const why = after > limit ? 'limit'
       : !essential && after > limit * 0.9 ? '90%'
@@ -124,11 +160,22 @@ export class Line {
       await this.db.log('bot', to, 'push_skipped', `${kind} ${why} ${used}/${limit}`);
       return false;
     }
-    // A group or room: phone numbers and emails never appear there.
-    const group = to.startsWith('C') || to.startsWith('R');
-    await this.client.pushMessage({ to, messages: group ? maskForGroup(list) : list });
-    await this.db.kvUpdate(key, (n) => (Number(n) || 0) + cost, 0);
-    if (this.lineCount?.month === key) this.lineCount.used += cost;
+    this.reserved += cost;
+    let sent = false;
+    try {
+      // A group or room: phone numbers and emails never appear there.
+      const group = to.startsWith('C') || to.startsWith('R');
+      await this.client.pushMessage({ to, messages: group ? maskForGroup(list) : list });
+      sent = true;
+      await this.db.kvUpdate(key, (v) => (Number(v) || 0) + cost, 0);
+    } finally {
+      // One synchronous step: the reservation becomes a counted push (or is given back when the send failed).
+      this.reserved -= cost;
+      if (sent) {
+        this.counted += cost;
+        if (this.lineCount?.month === key) this.lineCount.used += cost;
+      }
+    }
     return true;
   }
 

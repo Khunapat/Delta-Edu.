@@ -28,8 +28,9 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   to the AI: masked at the two exits only (`src/privacy.js`: `Ai.extract` for every AI
   call, `Line.reply` / `Line.push` for every group message), never per call site. 1:1,
   the Sheet and the board keep what was typed; voice notes and photos can't be masked.
-  LINE user ids never reach the browser (the board cookie holds a keyed hash, not the id;
-  cookies from before that are refused, so after that update everyone signs in again once).
+  LINE user ids never reach the browser from us (the board cookie holds a keyed hash, not the
+  id; cookies from before that are refused, so after that update everyone signs in again once;
+  LIFF itself keeps LINE's own ID token in the signed-in person's browser, that is LIFF).
 - LINE free plan: 300 pushes a month; a group push costs one per member. Prefer
   replies over pushes; keep the push counter and its limits (`src/line.js`).
 - Save AI quota: no AI for commands and buttons; in the group the AI runs only on
@@ -106,9 +107,12 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   just passed this year is asked ("1 Dec has passed. Do you mean 1 Dec 2027?"), never
   moved to next year, unless the year was written or the coming day is nearer; a why /
   who / when / what-happened message with no AI answer (any intent) is answered from the
-  Log and the tasks (`activityAbout`: whole title words and people, never days), and says
-  so when nothing matches; the prompt has one rule for team facts (DATA, KNOWLEDGE,
-  RECENT ACTIVITY).
+  Log and the tasks (`activityAbout`: whole title words and people, never the days written
+  in a row; a day the question says where it says when, read by `historyRange` in Bangkok
+  time, only limits when the rows were written, and "to today" / "due today" is no such
+  day), and says so when nothing matches (with the last entry); a history question never
+  runs a write intent (`asksHistory`, only where a clause starts); the prompt has one rule
+  for team facts (DATA, KNOWLEDGE, RECENT ACTIVITY).
 - Second review round (tests in `test/round2.test.js`, `test/privacy.test.js`):
   the phone mask goes by the digits, not by a list of groupings (`phoneSpans` in
   `src/privacy.js`: any Thai grouping or separator, "+country" 10 to 15 digits; dates, times,
@@ -133,6 +137,36 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   button is role- and chat-checked; a Yes / Cancel card is used up only by someone who may
   change the task; `logDetail` masks phones and emails before a Log row is written; the AI
   context has `NOW`; `/board?demo=1` is served without the LINE SDK and LIFF id.
+- Third review round (tests in `test/round3a.test.js`, `test/round3b.test.js`,
+  `test/round3c.test.js`, board: `test/round3board.test.js`):
+  - Mask: domestic phone groups ("(202) 555-0100", "020 7946 0958", "07700 900123",
+    "138 0013 8000"), 11 digits from 0 / 1, emails with Thai letters; plain digits next to
+    THB / baht / บาท / ฿ / $ / USD / EUR / £ / € are money unless phone-shaped (`PHONE_SHAPED`:
+    "500 บาท 0812345678" hides the number); 4-digit code lists ("IGCSE 0580 0606 0620") and
+    round scores stay whole.
+  - Pay (`parsePay`): labelled or in order; clock times, other words' numbers, ranges, "or",
+    a label twice, "x 2" next to a bare number never fill a field (asked); "1h30" is 1.5;
+    zero / negative is said (`problem`, shown by `payCard`).
+  - Push budget: check + in-process reservation in one step; group size cached 6 h,
+    forgotten on memberJoined / memberLeft (`line.forgetGroupSize`); unknown = max(last
+    count, team size, 5), never fewer.
+  - Group by page (`groupCanSee`, `groupMay`, `groupSees`): item and meeting-notes cards hide
+    title / words with "Details hidden in the group…" (`meetingCardView`); without Tasks for
+    everyone there: no `today` / `my tasks` / task intents / task buttons / action-item task
+    cards in the group, Friday / overdue / ✓ / blocked posts held, and the 1:1 done / blocked
+    reply says "Not posted in the group"; AI milestones need Timeline.
+  - A question never changes a task (`asksOnly` in `src/rules.js`: Yes / Cancel card with
+    "Now: …"; "can you …" is a request, "can't" is no question).
+  - Never guess: negated days, times and people never count (`unsaidDays` incl. "any day
+    but", "can't do", "<day> doesn't work", "วันจันทร์ไม่ได้"; `unsaidTimes`; `unsaidPeople`);
+    two days named → "Which day: …?" (`whichOfDays`; a postpone skips the "from" day and the
+    current due day); topic times dropped (`timeSaidAsTopic`) but "a 7 pm meeting" / "9 pm
+    call" is the meeting's time; reversed day or time ranges are asked; the sender only with
+    me / I / we / us / our / let's (`saysSelf`; "US" is not "us").
+  - Minutes: the day only from the notes and only a held day (no "next …", no day still to
+    come, not two held days; `HELD_LATER`, `NOT_HELD_BEFORE`), else "When was this
+    meeting?" (Today / Yesterday / Pick a day, no Save until set); attendees and owners are
+    named team members (others "Not on the team list"); action dues skip ruled-out days.
 - Questions: small talk, team facts only from team data (knowledge file + board
   notes, decisions, meetings, upcoming classes), general knowledge labelled.
 - Feedback: Google Form responses → board Feedback page hourly + Monday line.
@@ -153,6 +187,12 @@ agreed, open partner decisions, roadmap). Don't commit the institution PDF.
   Phone layout (360 to 480 px): no sideways page scroll, compact 7-column month with a
   day sheet on tap, SVG / CSS arrows with 40 px tap targets, a scrolling menu strip that
   names the current page, dialogs that fit the screen.
+- Board, third round: decision ids are fixed (`<meeting>-<line>`, else `md…` from meeting +
+  line) and written with `create` ("Already recorded"); the menu pill is measured again on
+  resize; bars grow once per visit; reduced motion is followed live and also stops
+  `::before` / `::after`; **Make task** on an agreed decision opens Add task with its title
+  and meeting (linked through `meeting` only); in the decision dialog it saves typed edits
+  first (`decTaskBtn(d, back, first)`).
 - Demo mode for outside reviewers: `/board?demo=1` (`&role=tutor` for the tutor view).
   Made-up data (Alex, Bam, Chai, Dao, Fern; invented money and pay bands) kept in memory
   by `board/client.js`; no `/api/board/*` or LIFF call is ever made, nothing is saved, a

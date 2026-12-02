@@ -189,23 +189,27 @@ test('typed meeting notes: an attendee or owner the notes do not name is on neit
   assert.doesNotMatch(flat(r.slice(0, 2)), /Best|Kiak/, 'no invented name on the meeting card or the task card');
   assert.match(flat(r[0]), /No owner yet/);
   const [m] = await kv(w, 'meeting:');
-  assert.deepEqual(m.attendees, ['Jai'], 'the sender, who wrote the notes');
+  // Round 3: the writer is an attendee only when the notes say "I / we / me" (or their name).
+  assert.deepEqual(m.attendees, [], 'nobody named, not even the sender');
   assert.deepEqual(m.actions.map((a) => a.owners), [[], []]);
   const d = await lastDraft(w);
   assert.deepEqual(d.tasks.map((t) => t.owners), [[], []]);
   assert.deepEqual(d.tasks.map((t) => t.action), ['?: Flyer', '?: Price list'], 'the task is tied to the line as it is saved');
   assert.match(r.at(-1).text, /Who does "Flyer"\?/);
-  await w.tap('Jai', postbacks(r).find((p) => p.startsWith('a=mok')));
+  // No day in the notes: one tap on Today, then Save.
+  const day = await w.tap('Jai', postbacks(r).find((p) => p.startsWith('a=mdy') && p.endsWith(T)));
+  await w.tap('Jai', postbacks(day).find((p) => p.startsWith('a=mok')));
   const doc = Object.entries((await w.store.snapshot()).docs).find(([p]) => p.startsWith('meetings/'))[1];
-  assert.equal(doc.attendees, 'Jai');
+  assert.equal(doc.attendees, '');
   assert.equal(doc.actions, '?: Flyer\n?: Price list');
 
-  // Named in the notes (nickname, alias, a guest who is not on the team list): kept.
+  // Named in the notes (nickname, alias): kept. A guest who is not on the team list is listed, not an attendee (round 3).
   w.provider.next({ is_meeting: true, title: 'Launch sync', date_text: '', attendees: ['Best', 'Kiakky', 'Pim'], summary: 's', decisions: [],
     action_items: [{ title: 'Flyer', owners: ['Kiakky'], due_text: '', due_date: '' }, { title: 'Notes', owners: ['me'], due_text: '', due_date: '' }], open_questions: [] });
   await w.dm('Jai', 'meeting notes: me, Best, Kiakky and Pim. Kiakky makes the flyer, I write up the notes.');
   const m2 = (await kv(w, 'meeting:')).sort((a, b) => a.created - b.created).at(-1);
-  assert.deepEqual(m2.attendees, ['Best', 'Kiak', 'Pim']);
+  assert.deepEqual(m2.attendees, ['Best', 'Kiak']);
+  assert.deepEqual(m2.unknown, ['Pim']);
   assert.deepEqual(m2.actions.map((a) => a.owners), [['Kiak'], ['Jai']]);
 
   // A voice note has no text to compare with: the names are taken as heard (the card still has to be confirmed).
@@ -280,10 +284,13 @@ test('a meeting "with the whole team" / "with everyone": never a card for the se
   assert.match(flat(card[0]), /Ready ✓/);
   await w.tap('Jai', `a=iok&k=${d.id}`);
   assert.equal((await w.store.snapshot()).docs[`meetings/${d.id}`].attendees, 'Jai, Best, Kiak');
-  // A meeting that names people is as before.
+  // A meeting that names people is as before (round 3: the sender only when the message says me / we / let's).
+  w.provider.next({ intent: 'add_item', item: meeting({ people: ['@me', 'Kiak'], date_text: 'Friday', date: '2026-12-04', time_text: '9 pm', time: '21:00' }) });
+  await w.dm('Jai', "let's sync with Kiak on Friday 9 pm");
+  assert.deepEqual((await lastItem(w)).people, ['Jai', 'Kiak']);
   w.provider.next({ intent: 'add_item', item: meeting({ people: ['@me', 'Kiak'], date_text: 'Friday', date: '2026-12-04', time_text: '9 pm', time: '21:00' }) });
   await w.dm('Jai', 'sync with Kiak on Friday 9 pm');
-  assert.deepEqual((await lastItem(w)).people, ['Jai', 'Kiak']);
+  assert.deepEqual((await lastItem(w)).people, ['Kiak']);
 });
 
 // ---------------------------------------------------------------- 11. a blocker reason the AI made up
@@ -425,7 +432,10 @@ test('group meeting card: with someone in the group who may not view Decisions, 
   assert.match(r[0].altText, /^Meeting summary · to save: Pricing/);
   assert.doesNotMatch(flat(r), DECIDED, 'the card to save');
   assert.match(flat(r), /2 decided lines not shown here: not everyone in this group may see decisions\. Save puts them on the board; to read them first, tap Cancel and send the notes in our 1:1 chat\./);
-  const saved = await w.tap('Jai', postbacks(r).find((d) => d.startsWith('a=mok')), undefined, 'group');
+  // No day in the notes: the day is asked first (round 3); the card it brings back still hides the lines.
+  const day = await w.tap('Jai', postbacks(r).find((d) => d.startsWith('a=mdy') && d.endsWith(T)), undefined, 'group');
+  assert.doesNotMatch(flat(day), DECIDED, 'the card after the day is picked');
+  const saved = await w.tap('Jai', postbacks(day).find((d) => d.startsWith('a=mok')), undefined, 'group');
   assert.match(saved[0].altText, /^Meeting saved/);
   assert.doesNotMatch(flat(saved), DECIDED, 'the saved card');
   assert.match(flat(saved), /2 decided lines saved \(Decisions page on the board\)\. Not shown here/);

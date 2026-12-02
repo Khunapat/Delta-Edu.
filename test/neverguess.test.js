@@ -101,9 +101,13 @@ test('item: the AI\'s own date, last day, time in words and people count only wi
   r = await w.dm('Jai', 'add a Thermo I class on Friday 7 pm');
   assert.deepEqual((await lastItem(w)).people, []);
   assert.match(r.at(-1).text, /Who teaches "Thermo I"\?/);
-  // Typed as an alias, answered as the nickname: counts. The sender's own name is the same as "@me".
+  // Typed as an alias, answered as the nickname: counts. The sender's own name is the same as "@me":
+  // since round 3 it counts only when the message puts the sender in it ("me", "we", "let's" …).
   w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Slides', people: ['Jai', 'Kiak'], date_text: 'Friday', time_text: '9 pm' }) });
   await w.dm('Jai', 'meeting with Kiakky on Friday 9 pm');
+  assert.deepEqual((await lastItem(w)).people, ['Kiak']);
+  w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Slides', people: ['Jai', 'Kiak'], date_text: 'Friday', time_text: '9 pm' }) });
+  await w.dm('Jai', 'meeting for me with Kiakky on Friday 9 pm');
   assert.deepEqual((await lastItem(w)).people, ['Jai', 'Kiak']);
   // A name that is not on the team list is said back only when it was typed.
   w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Slides', people: ['@me', 'Somchai'], date_text: 'Friday', time_text: '9 pm' }) });
@@ -168,9 +172,9 @@ test('item: "from 28 Nov to 3 Dec" typed on 2 Dec asks about the first day and k
   await w.tap('Jai', postbacks(r).find((x) => x.startsWith('a=ids')));
   d = await lastItem(w);
   assert.deepEqual([d.date, d.end], ['2027-11-28', '2027-12-03'], 'the last day follows the day that was picked');
-  // The existing rule stays: a last day before the first is said, not dropped silently.
+  // A last day before the first is never dropped silently (round 3: it is asked, see round3b.test.js).
   w.provider.next({ intent: 'add_item', item: item({ kind: 'meeting', title: 'Retreat', people: ['@me'], date_text: '11 Dec', end_date_text: '10 Dec', time_text: '9 pm' }) });
-  assert.match(flat(await w.dm('Jai', 'retreat for me from 11 Dec to 10 Dec at 9 pm')), /is before the first day, so I left it out/);
+  assert.match(flat(await w.dm('Jai', 'retreat for me from 11 Dec to 10 Dec at 9 pm')), /The end is before the start\. Which is right\?/);
 });
 
 // ---------------------------------------------------------------- task drafts
@@ -294,8 +298,8 @@ test('typed meeting notes: due words and the meeting day count only when the not
   const d = await lastDraft(w);
   assert.deepEqual(d.tasks.map((t) => [t.title, t.owners.join(), t.due]), [['Flyer', 'Kiak', '2026-12-04'], ['Price list', 'Best', ''], ['Room', 'Kiak', ''], ['Poster', 'Jai', '']]);
   assert.match(r.at(-1).text, /1 Dec has passed\. Do you mean 1 Dec 2027\?/);
-  // An invented meeting day: today.
+  // An invented meeting day: no day (round 3: not today either); the card asks "When was this meeting?".
   w.provider.next({ is_meeting: true, title: 'Quick sync', date_text: 'yesterday', attendees: [], summary: 'Synced.', decisions: ['Keep the price'], action_items: [], open_questions: [] });
-  await w.dm('Jai', 'meeting notes: we agreed to keep the price as it is for now.');
-  assert.equal((await kv(w, 'meeting:')).find((x) => x.title === 'Quick sync').date, T);
+  assert.match(flat(await w.dm('Jai', 'meeting notes: we agreed to keep the price as it is for now.')), /When was this meeting\?/);
+  assert.equal((await kv(w, 'meeting:')).find((x) => x.title === 'Quick sync').date, '');
 });
